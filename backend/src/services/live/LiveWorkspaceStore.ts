@@ -1,9 +1,11 @@
 import type Database from 'better-sqlite3';
+import type { SqlChallenge } from '@interview-prep/shared';
 import { db } from '../db';
 import { envConfig } from '../../config/env';
 import { DEFAULT_VAD_PAUSE_MS, sanitizeVoiceName, clampVadPauseMs } from '../../config/liveDefaults';
 import { ChallengeResolutionInput, LiveSessionResolvedConfig, ResolvedChallengeContext } from './liveSessionConfigTypes';
 import { ProxySession } from './liveSessionTypes';
+import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
 import {
   FilePathMatchResult,
   normalizeWorkspacePath,
@@ -29,6 +31,7 @@ export interface ChallengeLookupRow {
   springTx?: Record<string, any> | null;
   bug?: Record<string, any> | null;
   question?: Record<string, any> | null;
+  sql?: SqlChallenge | null;
 }
 
 export interface WorkspaceChallengeCatalogPort {
@@ -64,12 +67,13 @@ export function createSqliteWorkspaceCatalogPort(database: Database.Database = d
           ).get(challengeId) as Record<string, any>) || null;
         } catch {}
       }
-      if (qId) {
+      const sql = !coding && !springTx && !bug && challengeId ? findSqlChallengeById(challengeId) : null;
+      if (qId && !sql) {
         try {
           question = (database.prepare('SELECT topic, question, answer FROM questions WHERE id = ? LIMIT 1').get(qId) as Record<string, any>) || null;
         } catch {}
       }
-      return coding || springTx || bug || question ? { coding, springTx, bug, question } : null;
+      return coding || springTx || bug || sql || question ? { coding, springTx, bug, sql, question } : null;
     }
   };
 }
@@ -168,6 +172,45 @@ export class LiveWorkspaceStore {
       if (!fixedCode) fixedCode = bRow.fixed_code || '';
       if (!codeSnippet) codeSnippet = bRow.code_snippet || '';
       if (!topic || topic === 'Java & Spring Framework' || topic === 'Тема') topic = bRow.subtopic || topic;
+    }
+
+    const sqlRow = record?.sql;
+    if (sqlRow) {
+      if (!topic || topic === 'Java & Spring Framework' || topic === 'Тема') {
+        const company = sqlRow.companyContext?.company;
+        topic = company === 'alfa'
+          ? 'Альфа-Банк PostgreSQL 16'
+          : company === 'raiffeisen'
+            ? 'Райффайзенбанк PostgreSQL 16'
+            : 'PostgreSQL 16';
+      }
+      if (!bugTitle) bugTitle = sqlRow.title || '';
+      const trapDesc = sqlRow.companyContext?.interviewTrapDescription || '';
+      if (!questionText) {
+        questionText = `${sqlRow.title}\n\n${sqlRow.instructionsMarkdown || ''}${trapDesc ? `\n\nЛовушка интервью: ${trapDesc}` : ''}`;
+      }
+      if (!referenceAnswer) referenceAnswer = `DDL:\n${sqlRow.schemaSql}\n\nSeed:\n${sqlRow.seedSql}`;
+      if (!bugExplanation) bugExplanation = trapDesc || sqlRow.explanationMarkdown || '';
+      if (!challengeCategory) challengeCategory = sqlRow.category || 'SQL';
+      if (!challengeTrack) challengeTrack = 'sql';
+      const queryContent = codeSnippet || sqlRow.initialEditorSql || '-- SELECT ...\n';
+      const sqlFiles = [
+        { path: 'query.sql', content: queryContent, isReadOnly: false },
+        { path: 'schema.sql', content: sqlRow.schemaSql || '', isReadOnly: true },
+        { path: 'seed.sql', content: sqlRow.seedSql || '', isReadOnly: true }
+      ];
+      const activeEntry = { path: activeFilePath || 'query.sql', content: queryContent, isReadOnly: false };
+      const secondary = sqlFiles.filter((f) => f.path !== activeEntry.path);
+      workspaceManifest = {
+        activeFile: activeEntry,
+        fileCount: sqlFiles.length,
+        projectTree: sqlFiles.map((f) => f.path),
+        secondaryFiles: secondary,
+        files: sqlFiles,
+        xmlManifest: buildManifestXml(activeEntry, sqlFiles, secondary)
+      };
+      if (!activeFilePath) activeFilePath = 'query.sql';
+      if (!codeSnippet) codeSnippet = queryContent;
     }
 
     const qRow = record?.question;

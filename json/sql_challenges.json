@@ -134,106 +134,193 @@
   },
   {
     "id": "sql-alfa-01",
-    "slug": "sql-alfa-01",
+    "slug": "sql-alfa-01-buyers-laptop-and-monitor-having-vs-intersect",
     "title": "Покупатели Laptop и Monitor одновременно (INTERSECT vs HAVING)",
-    "category": "relational_algebra",
+    "category": "traps",
     "difficulty": "middle",
     "tags": [
+      "PostgreSQL",
       "HAVING",
       "INTERSECT",
       "DISTINCT",
-      "Sets"
+      "Alfa Digital"
     ],
-    "companyContext": "Альфа-Банк (Alfa Digital) — SQL скрининг Middle / Middle+",
-    "instructionsMarkdown": "Вывести имена (`customer.name`) покупателей, каждый из которых приобрёл и **'Laptop'**, и **'Monitor'** в марте 2024 года. Запрещено дублировать строки. Сортировка по имени.",
-    "schemaSql": "CREATE TABLE customer (customer_key INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE product (product_key INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE purchase (customer_key INT, product_key INT, date DATE);",
-    "seedSql": "INSERT INTO customer VALUES (1, 'Иван Иванов'), (2, 'Петр Петров'), (3, 'Анна Смирнова'), (4, 'Ольга Сидорова');\nINSERT INTO product VALUES (10, 'Laptop'), (20, 'Monitor'), (30, 'Mouse');\nINSERT INTO purchase VALUES (1, 10, '2024-03-05'), (1, 20, '2024-03-12'), (2, 10, '2024-03-01'), (3, 20, '2024-03-15'), (4, 10, '2024-03-10'), (4, 20, '2024-03-11'), (4, 30, '2024-03-15');",
-    "expectedQuery": "SELECT c.name\nFROM customer c\nJOIN purchase p ON c.customer_key = p.customer_key\nJOIN product pr ON p.product_key = pr.product_key\nWHERE pr.name IN ('Laptop', 'Monitor')\n  AND p.date >= '2024-03-01' AND p.date < '2024-04-01'\nGROUP BY c.customer_key, c.name\nHAVING COUNT(DISTINCT pr.name) = 2\nORDER BY c.name;",
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "HIGH",
+      "interviewTrapDescription": "Ловушка фильтрации строк: условие WHERE pr.name = 'Laptop' AND pr.name = 'Monitor' всегда ложно внутри одной строки. Нужна реляционная проверка пересечения множеств (HAVING COUNT(DISTINCT ...) = 2 или EXISTS/INTERSECT) без дубликатов."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Alfa Digital)\nВыведите имена (`name`) покупателей из таблицы `customer`, каждый из которых приобрёл **и `'Laptop'`**, **и `'Monitor'`** в марте 2024 года (`2024-03-01` .. `2024-03-31`).\n\n#### Требования:\n1. Запрещено дублировать имена покупателей, даже если товаров было куплено больше двух.\n2. Учитывайте строго март 2024 года.\n3. Отсортируйте результат по `c.name` по возрастанию.",
+    "schemaSql": "CREATE TABLE customer (customer_key INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE product (product_key INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE purchase (customer_key INT REFERENCES customer(customer_key), product_key INT REFERENCES product(product_key), date DATE);",
+    "seedSql": "INSERT INTO customer VALUES (1, 'Иван Иванов'), (2, 'Петр Петров'), (3, 'Анна Смирнова'), (4, 'Ольга Сидорова'), (5, 'Сергей Козлов');\nINSERT INTO product VALUES (10, 'Laptop'), (20, 'Monitor'), (30, 'Mouse');\nINSERT INTO purchase VALUES (1, 10, '2024-03-05'), (1, 20, '2024-03-12'), (2, 10, '2024-03-01'), (3, 20, '2024-03-15'), (4, 10, '2024-03-10'), (4, 20, '2024-03-11'), (4, 30, '2024-03-15'), (5, 10, '2024-02-28'), (5, 20, '2024-03-04');",
+    "expectedQuery": "SELECT c.name\nFROM customer c\nJOIN purchase p ON c.customer_key = p.customer_key\nJOIN product pr ON p.product_key = pr.product_key\nWHERE pr.name IN ('Laptop', 'Monitor')\n  AND p.date >= '2024-03-01'\n  AND p.date < '2024-04-01'\nGROUP BY c.customer_key, c.name\nHAVING COUNT(DISTINCT pr.name) = 2\nORDER BY c.name;",
     "initialEditorSql": "-- Напишите запрос, возвращающий имена покупателей Laptop и Monitor в марте 2024\nSELECT c.name\nFROM customer c\n",
     "orderMatters": true,
-    "explanationMarkdown": "Использование GROUP BY + HAVING COUNT(DISTINCT pr.name) = 2 гарантирует однократное сканирование таблицы purchase без накладных расходов на материализацию множеств в INTERSECT."
+    "explanationMarkdown": "Использование `WHERE pr.name IN ('Laptop', 'Monitor')` с `GROUP BY c.customer_key, c.name` и `HAVING COUNT(DISTINCT pr.name) = 2` позволяет обойтись одним проходом (HashAggregate) по `purchase`, в отличие от двух отдельных сканов с `INTERSECT`. Важно группировать именно по `c.customer_key, c.name` на случай однофамильцев."
   },
   {
     "id": "sql-alfa-02",
-    "slug": "sql-alfa-02",
+    "slug": "sql-alfa-02-smartwatch-avg-age-join-fan-out",
     "title": "Средний возраст клиентов Smartwatch (Устранение JOIN Fan-Out)",
-    "category": "aggregation",
+    "category": "aggregations",
     "difficulty": "middle",
     "tags": [
+      "PostgreSQL",
       "JOIN Fan-Out",
       "EXISTS",
       "AVG",
-      "Subqueries"
+      "Alfa Digital"
     ],
-    "companyContext": "Альфа-Банк (Alfa Digital) — Аналитические ловушки при связях 1:M",
-    "instructionsMarkdown": "Рассчитайте средний возраст (`avg_age`, округлить до 2 знаков) клиентов, купивших хотя бы один `Smartwatch` в 2024 году. Защитите расчет от искажения из-за повторных покупок одним клиентом (JOIN Fan-Out).",
-    "schemaSql": "CREATE TABLE clients (id INT PRIMARY KEY, name VARCHAR(100), age INT);\nCREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE orders (id INT PRIMARY KEY, client_id INT, item_id INT, order_date DATE);",
-    "seedSql": "INSERT INTO clients VALUES (1, 'Алексей', 25), (2, 'Мария', 35), (3, 'Дмитрий', 45);\nINSERT INTO items VALUES (101, 'Smartwatch'), (102, 'Smartphone');\nINSERT INTO orders VALUES (1, 1, 101, '2024-02-10'), (2, 1, 101, '2024-05-15'), (3, 1, 101, '2024-08-20'), (4, 2, 101, '2024-03-01'), (5, 3, 102, '2024-04-10');",
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "CRITICAL",
+      "interviewTrapDescription": "Ловушка JOIN Fan-Out: прямой JOIN clients и orders размножает строки клиента по числу его заказов (Алексей с 3 заказами учитывается трижды в AVG(c.age)), искажая средний возраст по клиентской базе."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Alfa Digital)\nРассчитайте средний возраст (`avg_age`, округлить до 2 знаков с `ROUND(..., 2)`) уникальных клиентов, купивших хотя бы один товар `'Smartwatch'` в 2024 году.\n\n#### Требования:\n1. Защитите расчет от искажения из-за повторных покупок одним клиентом (**JOIN Fan-Out**).\n2. Фильтруйте заказы строго за 2024 год (`2024-01-01` .. `2024-12-31`).\n3. Выведите одно поле: `avg_age`.",
+    "schemaSql": "CREATE TABLE clients (id INT PRIMARY KEY, name VARCHAR(100), age INT);\nCREATE TABLE items (id INT PRIMARY KEY, name VARCHAR(100));\nCREATE TABLE orders (id INT PRIMARY KEY, client_id INT REFERENCES clients(id), item_id INT REFERENCES items(id), order_date DATE);",
+    "seedSql": "INSERT INTO clients VALUES (1, 'Алексей', 25), (2, 'Мария', 35), (3, 'Дмитрий', 45), (4, 'Екатерина', NULL);\nINSERT INTO items VALUES (101, 'Smartwatch'), (102, 'Smartphone');\nINSERT INTO orders VALUES (1, 1, 101, '2024-02-10'), (2, 1, 101, '2024-05-15'), (3, 1, 101, '2024-08-20'), (4, 2, 101, '2024-03-01'), (5, 3, 102, '2024-04-10');",
     "expectedQuery": "SELECT ROUND(AVG(c.age)::numeric, 2) AS avg_age\nFROM clients c\nWHERE EXISTS (\n    SELECT 1\n    FROM orders o\n    JOIN items i ON o.item_id = i.id\n    WHERE o.client_id = c.id\n      AND i.name = 'Smartwatch'\n      AND o.order_date >= '2024-01-01'\n      AND o.order_date < '2025-01-01'\n);",
     "initialEditorSql": "-- Рассчитайте средний возраст без искажения дубликатами\nSELECT ROUND(AVG(c.age)::numeric, 2) AS avg_age\nFROM clients c\n",
     "orderMatters": false,
-    "explanationMarkdown": "Обычный JOIN клиентов с заказами приводит к умножению строк клиента Алексея (3 заказа), сдвигая средний возраст в сторону его 25 лет. Фильтрация через EXISTS исключает Fan-Out."
+    "explanationMarkdown": "Обычный `JOIN clients c JOIN orders o` умножает строки клиента Алексея (3 заказа -> возраст 25 учитывается 3 раза, давая `(25*3 + 35)/4 = 27.50`). Полусоединение через `EXISTS` сохраняет исходную гранулярность таблицы `clients` (1 клиент = 1 строка), и корректное среднее составляет `(25 + 35) / 2 = 30.00`."
   },
   {
     "id": "sql-alfa-03",
-    "slug": "sql-alfa-03",
+    "slug": "sql-alfa-03-loan-funnel-conversion-nullif",
     "title": "Кредитная воронка: Конверсия view_offer в apply_loan",
-    "category": "funnel_analytics",
-    "difficulty": "middle_plus",
+    "category": "financial_analytics",
+    "difficulty": "senior",
     "tags": [
+      "PostgreSQL",
       "CTE",
       "NULLIF",
-      "Conversion",
-      "FinTech"
+      "Funnel",
+      "Alfa Digital"
     ],
-    "companyContext": "Альфа-Банк (Alfa Digital) — Расчет кредитных конверсий",
-    "instructionsMarkdown": "Рассчитайте число просмотров оффера (`views_count`), число поданных заявок (`applications_count`) и конверсию в процентах (`conversion_rate_pct`, округление до 2 знаков). Защитите формулу от деления на ноль.",
-    "schemaSql": "CREATE TABLE users (id INT PRIMARY KEY, registered_at TIMESTAMP);\nCREATE TABLE actions (id INT PRIMARY KEY, action_name VARCHAR(50));\nCREATE TABLE users_actions (id INT PRIMARY KEY, user_id INT, action_id INT, created_at TIMESTAMP);",
-    "seedSql": "INSERT INTO users VALUES (1, '2024-01-01 10:00:00'), (2, '2024-01-02 11:00:00'), (3, '2024-01-03 12:00:00');\nINSERT INTO actions VALUES (1, 'view_offer'), (2, 'apply_loan'), (3, 'sign_contract');\nINSERT INTO users_actions VALUES (1, 1, 1, '2024-01-01 10:05:00'), (2, 1, 2, '2024-01-01 10:15:00'), (3, 2, 1, '2024-01-02 11:05:00');",
-    "expectedQuery": "WITH views AS (\n    SELECT DISTINCT user_id FROM users_actions ua JOIN actions a ON ua.action_id = a.id WHERE a.action_name = 'view_offer'\n),\napplications AS (\n    SELECT DISTINCT user_id FROM users_actions ua JOIN actions a ON ua.action_id = a.id WHERE a.action_name = 'apply_loan'\n)\nSELECT \n    COUNT(v.user_id) AS views_count,\n    COUNT(a.user_id) AS applications_count,\n    ROUND((COUNT(a.user_id)::numeric / NULLIF(COUNT(v.user_id), 0)) * 100, 2) AS conversion_rate_pct\nFROM views v\nLEFT JOIN applications a ON v.user_id = a.user_id;",
-    "initialEditorSql": "-- Расчет воронки конверсии оффера в заявку\nWITH views AS (\n  SELECT DISTINCT user_id FROM users_actions\n)\n",
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "HIGH",
+      "interviewTrapDescription": "Ловушка целочисленного деления и дедупликации шагов воронки: в PostgreSQL COUNT/COUNT дает integer 0 вместо float, деление на пустую воронку падает без NULLIF(..., 0), а повторные клики завышают конверсию без DISTINCT."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Alfa Digital)\nКоманда кредитного конвейера строит воронку: сколько уникальных пользователей просмотрели оффер (`view_offer`), сколько из них подали заявку (`apply_loan`), и какова конверсия в процентах (`conversion_rate_pct`, округление до 2 знаков).\n\n#### Требования:\n1. Вывести поля: `views_count`, `applications_count`, `conversion_rate_pct`.\n2. Дедуплицировать повторные события одного пользователя на шаге.\n3. Учитывать в `applications_count` только пользователей, прошедших шаг `view_offer`.\n4. Защититься от целочисленного деления (`::numeric`) и деления на ноль (`NULLIF(..., 0)`).",
+    "schemaSql": "CREATE TABLE users (id INT PRIMARY KEY, registered_at TIMESTAMP);\nCREATE TABLE actions (id INT PRIMARY KEY, action_name VARCHAR(50));\nCREATE TABLE users_actions (id INT PRIMARY KEY, user_id INT REFERENCES users(id), action_id INT REFERENCES actions(id), created_at TIMESTAMP);",
+    "seedSql": "INSERT INTO users VALUES (1, '2024-01-01 10:00:00'), (2, '2024-01-02 11:00:00'), (3, '2024-01-03 12:00:00');\nINSERT INTO actions VALUES (1, 'view_offer'), (2, 'apply_loan'), (3, 'sign_contract');\nINSERT INTO users_actions VALUES (1, 1, 1, '2024-01-01 10:05:00'), (2, 1, 1, '2024-01-01 10:06:00'), (3, 1, 2, '2024-01-01 10:15:00'), (4, 2, 1, '2024-01-02 11:05:00'), (5, 3, 2, '2024-01-03 12:05:00');",
+    "expectedQuery": "WITH views AS (\n    SELECT DISTINCT ua.user_id\n    FROM users_actions ua\n    JOIN actions a ON ua.action_id = a.id\n    WHERE a.action_name = 'view_offer'\n),\napplications AS (\n    SELECT DISTINCT ua.user_id\n    FROM users_actions ua\n    JOIN actions a ON ua.action_id = a.id\n    WHERE a.action_name = 'apply_loan'\n)\nSELECT\n    COUNT(v.user_id) AS views_count,\n    COUNT(a.user_id) AS applications_count,\n    ROUND((COUNT(a.user_id)::numeric / NULLIF(COUNT(v.user_id), 0)) * 100, 2) AS conversion_rate_pct\nFROM views v\nLEFT JOIN applications a ON v.user_id = a.user_id;",
+    "initialEditorSql": "-- Расчет воронки конверсии оффера в заявку\nWITH views AS (\n    SELECT DISTINCT ua.user_id\n    FROM users_actions ua\n)\n",
     "orderMatters": false,
-    "explanationMarkdown": "Использование CTE для изолированной дедупликации пользователей на шагах воронки и NULLIF гарантирует корректность метрик и защиту от Division by Zero."
+    "explanationMarkdown": "Изоляция шагов воронки через CTE с `DISTINCT user_id` и соединением `views LEFT JOIN applications` гарантирует, что пользователь #3 (который каким-то образом отправил `apply_loan` без `view_offer`) не исказит воронку `views -> applications`, а `::numeric` и `NULLIF(..., 0)` защищают от integer division и ошибки `division by zero`."
   },
   {
     "id": "sql-alfa-04",
-    "slug": "sql-alfa-04",
+    "slug": "sql-alfa-04-top-3-cashback-dense-rank",
     "title": "Топ-3 категории по кэшбэку за июнь 2025 года (DENSE_RANK)",
     "category": "window_functions",
     "difficulty": "middle",
     "tags": [
+      "PostgreSQL",
       "DENSE_RANK",
       "Window Functions",
       "Anti-LIMIT",
-      "Banking"
+      "Alfa Digital"
     ],
-    "companyContext": "Альфа-Банк (Alfa Digital) — Программа лояльности и кэшбэк",
-    "instructionsMarkdown": "Вывести категории с суммой кэшбэка (`category_name`, `total_cashback`, `rnk`), входящие в Топ-3 за июнь 2025 года. Использовать `DENSE_RANK()`, так как `LIMIT 3` отсекает категории с равными выплатами.",
-    "schemaSql": "CREATE TABLE cashback_operations (id INT PRIMARY KEY, category_name VARCHAR(100), cashback_amount NUMERIC(12,2), operation_date DATE);",
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "HIGH",
+      "interviewTrapDescription": "Ловушка LIMIT 3 при равных суммах: LIMIT отсекает категории с одинаковой суммой кэшбэка недетерминированно, а RANK оставляет дыры в нумерации. В банке требуется DENSE_RANK() <= 3."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Alfa Digital)\nВыведите категории программы лояльности с суммой выплаченного кэшбэка (`category_name`, `total_cashback`, `rnk`), входящие в **Топ-3** за июнь 2025 года (`2025-06-01` .. `2025-06-30`).\n\n#### Требования:\n1. Используйте `DENSE_RANK() OVER (ORDER BY SUM(cashback_amount) DESC)` — при совпадении сумм все равноправные категории должны попасть в Топ-3.\n2. Отфильтруйте майские и более поздние операции.\n3. Отсортируйте по `rnk ASC, category_name ASC`.",
+    "schemaSql": "CREATE TABLE cashback_operations (id INT PRIMARY KEY, category_name VARCHAR(100), cashback_amount NUMERIC(12, 2), operation_date DATE);",
     "seedSql": "INSERT INTO cashback_operations VALUES (1, 'Супермаркеты', 5000.00, '2025-06-05'), (2, 'Рестораны', 5000.00, '2025-06-10'), (3, 'АЗС', 4200.00, '2025-06-12'), (4, 'Аптеки', 4200.00, '2025-06-15'), (5, 'Такси', 3100.00, '2025-06-20'), (6, 'Одежда', 1500.00, '2025-06-25'), (7, 'Супермаркеты', 1200.00, '2025-05-20');",
-    "expectedQuery": "WITH ranked_categories AS (\n    SELECT \n        category_name,\n        SUM(cashback_amount) AS total_cashback,\n        DENSE_RANK() OVER (ORDER BY SUM(cashback_amount) DESC) AS rnk\n    FROM cashback_operations\n    WHERE operation_date >= '2025-06-01' AND operation_date < '2025-07-01'\n    GROUP BY category_name\n)\nSELECT category_name, total_cashback, rnk\nFROM ranked_categories\nWHERE rnk <= 3\nORDER BY rnk, category_name;",
+    "expectedQuery": "WITH ranked_categories AS (\n    SELECT\n        category_name,\n        SUM(cashback_amount) AS total_cashback,\n        DENSE_RANK() OVER (ORDER BY SUM(cashback_amount) DESC) AS rnk\n    FROM cashback_operations\n    WHERE operation_date >= '2025-06-01' AND operation_date < '2025-07-01'\n    GROUP BY category_name\n)\nSELECT category_name, total_cashback, rnk\nFROM ranked_categories\nWHERE rnk <= 3\nORDER BY rnk, category_name;",
     "initialEditorSql": "-- Напишите запрос с DENSE_RANK() для ранжирования категорий\n",
     "orderMatters": true,
-    "explanationMarkdown": "В банках LIMIT 3 не детерминирован при совпадении сумм. DENSE_RANK() гарантирует, что все категории, разделившие 1, 2 или 3 призовые места, попадают в отчет."
+    "explanationMarkdown": "При наличии двух категорий с суммой 5000.00 и двух с суммой 4200.00, `LIMIT 3` отрезал бы «Аптеки», а `RANK()` поставил бы «Такси» на 5-е место вместо 3-го. `DENSE_RANK()` корректно возвращает все 5 категорий рангов 1, 2 и 3."
   },
   {
     "id": "sql-alfa-05",
-    "slug": "sql-alfa-05",
+    "slug": "sql-alfa-05-fifth-purchase-by-city-row-number",
     "title": "Оконные функции: 5-я покупка по городам (ROW_NUMBER)",
     "category": "window_functions",
-    "difficulty": "middle_plus",
+    "difficulty": "senior",
     "tags": [
+      "PostgreSQL",
       "ROW_NUMBER",
       "PARTITION BY",
-      "Window Functions"
+      "Window Functions",
+      "Alfa Digital"
     ],
-    "companyContext": "Альфа-Банк (Alfa Digital) — Партиционирование оконных функций",
-    "instructionsMarkdown": "Для каждого города (`town`) вывести стоимость ровно 5-й по счету покупки (`fifth_purchase_amount`). Города с менее чем 5 покупками не выводить. Сортировка по городу.",
-    "schemaSql": "CREATE TABLE city_purchases (id INT PRIMARY KEY, town VARCHAR(100), amount NUMERIC(10,2), purchase_date TIMESTAMP);",
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "HIGH",
+      "interviewTrapDescription": "Ловушка фильтрации по оконной функции и тай-брейкам: оконные функции нельзя писать напрямую в WHERE (нужен CTE/подзапрос), а при одинаковом timestamp ORDER BY обязан иметь детерминированный tie-breaker по id."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Alfa Digital)\nДля каждого города (`town`) выведите сумму **ровно 5-й по хронологии** покупки (`fifth_purchase_amount`). Города, где совершено менее 5 покупок, выводить не нужно.\n\n#### Требования:\n1. Результирующие колонки: `town`, `fifth_purchase_amount`.\n2. При одинаковом `purchase_date` используйте детерминированный порядок по `id ASC`.\n3. Отсортируйте итог по `town` по возрастанию.",
+    "schemaSql": "CREATE TABLE city_purchases (id INT PRIMARY KEY, town VARCHAR(100), amount NUMERIC(10, 2), purchase_date TIMESTAMP);",
     "seedSql": "INSERT INTO city_purchases VALUES (1, 'Москва', 100.00, '2024-01-01 10:00:00'), (2, 'Москва', 200.00, '2024-01-01 11:00:00'), (3, 'Москва', 300.00, '2024-01-01 12:00:00'), (4, 'Москва', 400.00, '2024-01-01 13:00:00'), (5, 'Москва', 555.00, '2024-01-01 14:00:00'), (6, 'Москва', 600.00, '2024-01-01 15:00:00'), (7, 'Тула', 50.00, '2024-01-02 10:00:00'), (8, 'Тула', 60.00, '2024-01-02 11:00:00'), (9, 'Тула', 70.00, '2024-01-02 12:00:00'), (10, 'Тула', 80.00, '2024-01-02 13:00:00'), (11, 'Тула', 999.00, '2024-01-02 14:00:00'), (12, 'СПб', 10.00, '2024-01-03 10:00:00');",
-    "expectedQuery": "WITH numbered AS (\n    SELECT \n        town, \n        amount, \n        ROW_NUMBER() OVER (PARTITION BY town ORDER BY purchase_date) AS purchase_num\n    FROM city_purchases\n)\nSELECT town, amount AS fifth_purchase_amount\nFROM numbered\nWHERE purchase_num = 5\nORDER BY town;",
+    "expectedQuery": "WITH numbered AS (\n    SELECT\n        town,\n        amount,\n        ROW_NUMBER() OVER (PARTITION BY town ORDER BY purchase_date, id) AS purchase_num\n    FROM city_purchases\n)\nSELECT town, amount AS fifth_purchase_amount\nFROM numbered\nWHERE purchase_num = 5\nORDER BY town;",
     "initialEditorSql": "-- Оконная функция с PARTITION BY town\n",
     "orderMatters": true,
-    "explanationMarkdown": "ROW_NUMBER() OVER (PARTITION BY town ORDER BY purchase_date) независимо нумерует покупки внутри каждого города, позволяя точно отфильтровать 5-е событие."
+    "explanationMarkdown": "Оконные функции вычисляются после `FROM`/`WHERE`/`GROUP BY`, поэтому фильтровать `purchase_num = 5` можно только во внешнем запросе (через CTE). Добавление `id` в `ORDER BY purchase_date, id` делает выбор 5-й покупки детерминированным даже при совпадении времени."
+  },
+  {
+    "id": "sql-alfa-06",
+    "slug": "sql-alfa-06-atoken-abs-reconciliation-full-join-distinct",
+    "title": "Сверка реестров АБС и «А-Токен» (FULL OUTER JOIN & IS DISTINCT FROM)",
+    "category": "traps",
+    "difficulty": "senior",
+    "tags": [
+      "PostgreSQL",
+      "FULL OUTER JOIN",
+      "IS DISTINCT FROM",
+      "COALESCE",
+      "А-Токен",
+      "Alfa Digital"
+    ],
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "CRITICAL",
+      "interviewTrapDescription": "Ловушка сверки (Reconciliation) и NULL-сравнения: INNER JOIN теряет «потерянные» проводки одной из сторон, а оператор != возвращает UNKNOWN вместо TRUE, если одна из сумм или статусов NULL. Требуется FULL OUTER JOIN + IS DISTINCT FROM."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Платформа ЦФА «А-Токен»)\nНочью запускается сверка расчетов между банковской АБС (`abs_ledger`) и реестром ЦФА (`atoken_transfers`). Необходимо найти **все расхождения**:\n1. Проводка есть в АБС, но отсутствует в «А-Токен» (`discrepancy_type = 'MISSING_IN_ATOKEN'`).\n2. Проводка есть в «А-Токен», но отсутствует в АБС (`discrepancy_type = 'MISSING_IN_ABS'`).\n3. Проводка есть в обеих системах, но отличается сумма (`amount`) или статус (`status`), включая случаи с `NULL` (`discrepancy_type = 'MISMATCH'`).\n\n#### Требования:\n1. Вывести колонки: `tx_id`, `abs_amount`, `atoken_amount`, `discrepancy_type`.\n2. Исключить полностью совпавшие проводки (совпадают и `amount`, и `status`).\n3. Отсортировать результат по `tx_id` по возрастанию.",
+    "schemaSql": "CREATE TABLE abs_ledger (tx_id VARCHAR(32) PRIMARY KEY, amount NUMERIC(18, 2), status VARCHAR(20));\nCREATE TABLE atoken_transfers (tx_id VARCHAR(32) PRIMARY KEY, amount NUMERIC(18, 2), status VARCHAR(20));",
+    "seedSql": "INSERT INTO abs_ledger VALUES ('TX-101', 1500.00, 'SETTLED'), ('TX-102', 2400.00, 'SETTLED'), ('TX-103', 800.00, NULL), ('TX-104', 5000.00, 'PENDING');\nINSERT INTO atoken_transfers VALUES ('TX-101', 1500.00, 'SETTLED'), ('TX-102', 2450.00, 'SETTLED'), ('TX-103', 800.00, 'SETTLED'), ('TX-105', 900.00, 'SETTLED');",
+    "expectedQuery": "SELECT\n    COALESCE(a.tx_id, b.tx_id) AS tx_id,\n    a.amount AS abs_amount,\n    b.amount AS atoken_amount,\n    CASE\n        WHEN b.tx_id IS NULL THEN 'MISSING_IN_ATOKEN'\n        WHEN a.tx_id IS NULL THEN 'MISSING_IN_ABS'\n        ELSE 'MISMATCH'\n    END AS discrepancy_type\nFROM abs_ledger a\nFULL OUTER JOIN atoken_transfers b ON a.tx_id = b.tx_id\nWHERE a.tx_id IS NULL\n   OR b.tx_id IS NULL\n   OR a.amount IS DISTINCT FROM b.amount\n   OR a.status IS DISTINCT FROM b.status\nORDER BY tx_id;",
+    "initialEditorSql": "-- Сверка двух реестров без потери записей с NULL\nSELECT\n    COALESCE(a.tx_id, b.tx_id) AS tx_id\nFROM abs_ledger a\n",
+    "orderMatters": true,
+    "explanationMarkdown": "Обычное сравнение `a.status != b.status` при `TX-103` (`NULL != 'SETTLED'`) дает `UNKNOWN`, и расхождение молча пропадает из отчета! Оператор стандарта PostgreSQL `IS DISTINCT FROM` считает `NULL` сравнимым значением (`NULL IS DISTINCT FROM 'SETTLED'` -> `TRUE`, `NULL IS DISTINCT FROM NULL` -> `FALSE`), а `FULL OUTER JOIN` + `COALESCE` сохраняет потерянные проводки обеих систем."
+  },
+  {
+    "id": "sql-alfa-07",
+    "slug": "sql-alfa-07-read-committed-lost-update-audit",
+    "title": "Read Committed Lost Update: Аудит расхождений и SELECT FOR UPDATE",
+    "category": "financial_analytics",
+    "difficulty": "senior",
+    "tags": [
+      "PostgreSQL",
+      "Lost Update",
+      "READ COMMITTED",
+      "SELECT FOR UPDATE",
+      "MVCC",
+      "Alfa Digital"
+    ],
+    "companyContext": {
+      "company": "alfa",
+      "stage": "sql_and_databases",
+      "importance": "CRITICAL",
+      "interviewTrapDescription": "Ловушка READ COMMITTED Lost Update: если сервис читает баланс в память без SELECT ... FOR UPDATE (или без атомарного UPDATE ... WHERE balance >= amount), две конкурентные транзакции перезаписывают остаток друг друга. В SQL-аудите важно не забыть LEFT JOIN/COALESCE для счетов без операций."
+    },
+    "instructionsMarkdown": "### Задача собеседования в Альфа-Банк (Финансовая консистентность & MVCC)\nВ платежном сервисе по ошибке разработчика списания выполнялись по паттерну «прочитал баланс в Java -> проверил -> перезаписал» без `SELECT ... FOR UPDATE` при уровне изоляции `READ COMMITTED`. Это вызвало гонку **Lost Update**.\n\nДаны таблицы:\n- `accounts (id, owner, initial_balance, current_balance)` — начальный и текущий сохраненный баланс счета;\n- `debit_operations (id, account_id, amount, committed_at)` — журнал подтвержденных списаний.\n\n#### Требования:\n1. Посчитать реальный ожидаемый остаток каждого счета: `expected_balance = initial_balance - COALESCE(SUM(amount), 0)`.\n2. Вывести только те счета, где произошла аномалия Lost Update (`current_balance <> expected_balance`).\n3. Колонки: `account_id`, `owner`, `expected_balance`, `current_balance`, `lost_amount` (разница `current_balance - expected_balance`).\n4. Отсортировать по `account_id` по возрастанию.\n\n*(Подумайте и обсудите с AI-Напарником, почему `SELECT ... FOR UPDATE` при `READ COMMITTED` блокирует второй поток до коммита и предотвращает такой Lost Update.)*",
+    "schemaSql": "CREATE TABLE accounts (id INT PRIMARY KEY, owner VARCHAR(100), initial_balance NUMERIC(18, 2), current_balance NUMERIC(18, 2));\nCREATE TABLE debit_operations (id INT PRIMARY KEY, account_id INT REFERENCES accounts(id), amount NUMERIC(18, 2), committed_at TIMESTAMP);",
+    "seedSql": "INSERT INTO accounts VALUES (1, 'ИП Смирнов А.В.', 1000.00, 800.00), (2, 'ООО Вектор', 500.00, 250.00), (3, 'АО Тишина', 300.00, 300.00), (4, 'ООО Авангард', 2000.00, 1700.00);\nINSERT INTO debit_operations VALUES (10, 1, 300.00, '2026-11-01 10:00:01'), (11, 1, 200.00, '2026-11-01 10:00:02'), (12, 2, 100.00, '2026-11-01 11:00:00'), (13, 2, 150.00, '2026-11-01 11:05:00'), (14, 4, 300.00, '2026-11-01 12:00:00'), (15, 4, 400.00, '2026-11-01 12:00:01');",
+    "expectedQuery": "WITH account_debits AS (\n    SELECT\n        a.id AS account_id,\n        a.owner,\n        a.initial_balance - COALESCE(SUM(d.amount), 0) AS expected_balance,\n        a.current_balance\n    FROM accounts a\n    LEFT JOIN debit_operations d ON d.account_id = a.id\n    GROUP BY a.id, a.owner, a.initial_balance, a.current_balance\n)\nSELECT\n    account_id,\n    owner,\n    expected_balance,\n    current_balance,\n    current_balance - expected_balance AS lost_amount\nFROM account_debits\nWHERE current_balance <> expected_balance\nORDER BY account_id;",
+    "initialEditorSql": "-- Найдите счета, пострадавшие от Lost Update при READ COMMITTED\nWITH account_debits AS (\n    SELECT a.id AS account_id\n    FROM accounts a\n)\n",
+    "orderMatters": true,
+    "explanationMarkdown": "При `READ COMMITTED` PostgreSQL не блокирует чтение `SELECT balance`. Если две транзакции одновременно читают `1000.00`, одна записывает `700.00`, а вторая поверх пишет `800.00`, теряется списание на `300.00` (именно `lost_amount = 300.00` для счета #1 и `400.00` для счета #4). Исправление в коде: пессимистическая блокировка `SELECT balance FROM accounts WHERE id = $1 FOR UPDATE` (с детерминированным порядком блокировок `min -> max` при переводах) либо атомарное списание одной строкой `UPDATE accounts SET balance = balance - $2 WHERE id = $1 AND balance >= $2`."
   }
 ]

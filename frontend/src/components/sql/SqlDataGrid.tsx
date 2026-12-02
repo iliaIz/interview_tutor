@@ -1,108 +1,119 @@
 import React from 'react';
-import { Database, Clock, Layers } from 'lucide-react';
+import { Database } from 'lucide-react';
 
-interface SqlDataGridProps {
+export interface SqlDataGridProps {
   columns: string[];
-  rows: Record<string, unknown>[];
-  executionTimeMs?: number;
+  rows: Record<string, any>[];
+  columnTypes?: Record<string, string>;
   emptyMessage?: string;
+}
+
+function formatSqlCellValue(val: unknown): string {
+  if (val === null || val === undefined) return 'NULL';
+  if (val instanceof Date) {
+    const iso = val.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso.replace('T', ' ').slice(0, 19);
+  }
+  if (typeof val === 'object') {
+    try {
+      return JSON.stringify(val);
+    } catch {
+      return String(val);
+    }
+  }
+  return String(val);
 }
 
 export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
   columns,
   rows,
-  executionTimeMs,
-  emptyMessage = 'Запрос вернул пустой набор данных (0 строк).'
+  columnTypes,
+  emptyMessage = 'Запрос выполнен успешно, но вернул 0 строк.'
 }) => {
-  if (columns.length === 0 || rows.length === 0) {
+  if (!columns || columns.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 px-4 text-center bg-pastel-card/50 rounded-2xl border border-pastel-border/60">
-        <Database className="w-10 h-10 text-pastel-muted/50 mb-3" />
-        <p className="text-sm font-medium text-pastel-muted">{emptyMessage}</p>
-        {executionTimeMs !== undefined && (
-          <span className="text-xs text-pastel-muted/70 mt-2 font-mono flex items-center gap-1">
-            <Clock className="w-3 h-3" /> Время выполнения: {executionTimeMs} мс
-          </span>
-        )}
+      <div className="flex flex-col items-center justify-center p-6 text-slate-500 text-xs">
+        <Database className="w-6 h-6 mb-2 text-slate-600" />
+        <p>{emptyMessage}</p>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col h-full space-y-2">
-      {/* Telemetry metadata header */}
-      <div className="flex items-center justify-between text-xs text-pastel-muted font-mono px-1">
-        <span className="flex items-center gap-1.5 font-semibold text-pastel-text">
-          <Layers className="w-3.5 h-3.5 text-pastel-accentIndigo" />
-          Строк: {rows.length} | Колонок: {columns.length}
-        </span>
-        {executionTimeMs !== undefined && (
-          <span className="flex items-center gap-1 text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-            <Clock className="w-3 h-3" /> {executionTimeMs} мс (WASM)
-          </span>
-        )}
-      </div>
-
-      {/* Responsive Data Grid */}
-      <div className="overflow-x-auto rounded-xl border border-pastel-border/80 bg-white shadow-sm max-h-80 overflow-y-auto">
-        <table className="min-w-full text-left text-xs divide-y divide-pastel-border/70 font-sans">
-          <thead className="bg-slate-50 sticky top-0 z-10">
-            <tr>
-              <th className="px-3 py-2 text-pastel-muted font-mono text-[10px] uppercase tracking-wider w-10 text-center">
-                #
+    <div className="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950">
+      <table className="w-full text-left border-collapse text-xs font-mono">
+        <thead>
+          <tr className="bg-slate-900 border-b border-slate-800 text-slate-300">
+            <th className="py-2 px-3 border-r border-slate-800/80 text-slate-500 font-semibold w-10 text-center">
+              #
+            </th>
+            {columns.map((col, idx) => (
+              <th
+                key={`${col}_${idx}`}
+                className="py-2 px-3 border-r border-slate-800/80 font-bold tracking-tight text-blue-300 whitespace-nowrap"
+              >
+                <span>{col}</span>
+                {columnTypes?.[col] && (
+                  <span className="ml-1.5 text-[10px] font-normal uppercase text-slate-500">
+                    {columnTypes[col]}
+                  </span>
+                )}
               </th>
-              {columns.map((col) => (
-                <th
-                  key={col}
-                  className="px-3 py-2 font-bold text-slate-700 tracking-wider font-mono text-xs whitespace-nowrap"
-                >
-                  {col}
-                </th>
-              ))}
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-800/60">
+          {rows.length === 0 ? (
+            <tr>
+              <td
+                colSpan={columns.length + 1}
+                className="py-5 px-4 text-center text-slate-500 font-sans italic"
+              >
+                {emptyMessage}
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-pastel-border/40 font-mono text-xs">
-            {rows.map((row, rowIdx) => (
+          ) : (
+            rows.map((row, rowIdx) => (
               <tr
                 key={rowIdx}
-                className="hover:bg-pastel-hover/40 transition-colors odd:bg-white even:bg-slate-50/40"
+                className="hover:bg-slate-900/70 transition-colors"
               >
-                <td className="px-3 py-2 text-center text-pastel-muted/60 text-[10px] select-none">
+                <td className="py-2 px-3 border-r border-slate-800/60 text-slate-600 text-center select-none tabular-nums">
                   {rowIdx + 1}
                 </td>
-                {columns.map((col) => {
+                {columns.map((col, colIdx) => {
                   const val = row[col];
                   const isNull = val === null || val === undefined;
+                  const isNumeric = typeof val === 'number' || typeof val === 'bigint';
+                  const formatted = formatSqlCellValue(val);
+
                   return (
                     <td
-                      key={col}
-                      className="px-3 py-2 whitespace-nowrap text-slate-800"
+                      key={`${rowIdx}_${colIdx}`}
+                      className={`py-2 px-3 border-r border-slate-800/60 whitespace-nowrap max-w-[260px] truncate ${
+                        isNull
+                          ? 'text-slate-600 italic'
+                          : isNumeric
+                          ? 'text-emerald-300 text-right tabular-nums'
+                          : 'text-slate-200'
+                      }`}
+                      title={formatted}
                     >
                       {isNull ? (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold tracking-wider rounded bg-rose-50 text-rose-600 border border-rose-200 select-none">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px]">
                           NULL
                         </span>
-                      ) : typeof val === 'boolean' ? (
-                        <span
-                          className={`px-1.5 py-0.5 text-[10px] font-bold rounded ${
-                            val
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}
-                        >
-                          {String(val)}
-                        </span>
                       ) : (
-                        <span>{String(val)}</span>
+                        formatted
                       )}
                     </td>
                   );
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            ))
+          )}
+        </tbody>
+      </table>
     </div>
   );
 };

@@ -8,6 +8,8 @@ import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
 import type { BugChallenge } from '../../BugChallengeCard';
 import { buildPracticeSessionParams } from './practiceSessionParamsBuilder';
 import { buildBugHuntSessionParams } from './bugHuntSessionParamsBuilder';
+import { buildSqlSessionParams } from './sqlSessionParamsBuilder';
+import { buildCompanySessionParams } from './companySessionParamsBuilder';
 
 interface PracticeVoiceContextType {
   isConnected: boolean;
@@ -56,6 +58,10 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     getActiveCode: () => {
       const state = useAppStore.getState();
+      const activeCtx = usePracticeTutorStore.getState().activeContext;
+      if (activeCtx?.arena === 'sql_arena' || (state.currentStudioTab === 'companies' && state.activeCompanySubTab === 'sql_arena')) {
+        return activeCtx?.activeCodeOrQuery || '';
+      }
       if (state.currentStudioTab === 'incidents' && state.activeBugHuntChallenge) {
         return state.activeBugHuntChallenge.codeSnippet || '';
       }
@@ -64,6 +70,10 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     getActiveFileName: () => {
       const state = useAppStore.getState();
+      const activeCtx = usePracticeTutorStore.getState().activeContext;
+      if (activeCtx?.arena === 'sql_arena' || (state.currentStudioTab === 'companies' && state.activeCompanySubTab === 'sql_arena')) {
+        return 'query.sql';
+      }
       if (state.currentStudioTab === 'incidents' && state.activeBugHuntChallenge) {
         return `${state.activeBugHuntChallenge.title || 'BugChallenge'}.${state.activeBugHuntChallenge.language || 'java'}`;
       }
@@ -72,6 +82,10 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     },
     getActiveLanguage: () => {
       const state = useAppStore.getState();
+      const activeCtx = usePracticeTutorStore.getState().activeContext;
+      if (activeCtx?.arena === 'sql_arena' || (state.currentStudioTab === 'companies' && state.activeCompanySubTab === 'sql_arena')) {
+        return 'sql';
+      }
       if (state.currentStudioTab === 'incidents' && state.activeBugHuntChallenge) {
         return state.activeBugHuntChallenge.language || 'java';
       }
@@ -115,8 +129,35 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       const state = useAppStore.getState();
       const activeCtx = usePracticeTutorStore.getState().activeContext;
+      const focus = useSelectionFocusStore.getState().activeFocus;
       if (state.currentStudioTab === 'incidents' && state.activeBugHuntChallenge && activeCtx?.arena === 'incidents') {
         await launchBugHuntSession(state.activeBugHuntChallenge);
+        return;
+      }
+      if (activeCtx?.arena === 'sql_arena') {
+        const params = buildSqlSessionParams({
+          activeContext: activeCtx,
+          interviewConfig,
+          tutorPersona,
+          activeArtifact: selectActiveWhiteboardArtifact(state),
+          codeRevisions: state.codeRevisions || [],
+          selectedCodeSnippet: focus?.text || null,
+          cursorLine: focus?.startLine || null
+        });
+        await connect(params);
+        setModality('voice');
+        return;
+      }
+      if (activeCtx?.arena === 'companies') {
+        const params = buildCompanySessionParams({
+          activeContext: activeCtx,
+          interviewConfig,
+          tutorPersona,
+          activeArtifact: selectActiveWhiteboardArtifact(state),
+          codeRevisions: state.codeRevisions || []
+        });
+        await connect(params);
+        setModality('voice');
         return;
       }
       const files = state.practiceWorkspaceFiles.length > 0 ? state.practiceWorkspaceFiles : practiceWorkspaceFiles;

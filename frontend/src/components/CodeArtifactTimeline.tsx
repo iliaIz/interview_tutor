@@ -126,7 +126,7 @@ export const CodeArtifactTimeline: React.FC<CodeArtifactTimelineProps> = ({
         window.dispatchEvent(
           new CustomEvent('workspace_file_updated', {
             detail: {
-              path: 'Whiteboard.java',
+              path: rev.language === 'sql' ? 'Whiteboard.sql' : 'Whiteboard.java',
               content: rev.code,
               language: rev.language || 'java'
             }

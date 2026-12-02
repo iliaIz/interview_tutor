@@ -1,6 +1,9 @@
 import {
   TutorActiveContext,
-  TutorQuickActionChip
+  TutorPersona,
+  TutorQuickActionChip,
+  TutorSqlTableSummary,
+  TutorWhiteboardSnippet
 } from './tutorContext';
 
 /**
@@ -19,19 +22,33 @@ export interface SqlArenaSpokePayload {
     schemaSql?: string;
     seedSql?: string;
     category?: string;
+    companyContext?: string | { company?: string; stage?: string; importance?: string; interviewTrapDescription?: string };
   };
   currentSql: string;
   executionResult?: {
     success?: boolean;
     error?: string;
+    columns?: string[];
+    rows?: Array<Record<string, any>>;
     diff?: {
       missingRows?: Array<Record<string, any>>;
       unexpectedRows?: Array<Record<string, any>>;
       columnMismatch?: boolean;
       orderMismatch?: boolean;
+      expectedColumns?: string[];
+      actualColumns?: string[];
+      expectedRowCount?: number;
+      actualRowCount?: number;
     };
   };
+  companyId?: string;
   companyContextName?: string;
+  selectedCodeSnippet?: string;
+  cursorLine?: number;
+  activeWhiteboardSnippet?: TutorWhiteboardSnippet;
+  sqlTables?: TutorSqlTableSummary[];
+  persona?: TutorPersona;
+  assistanceLevel?: number;
 }
 
 export const DEFAULT_SOCRATIC_COMPANY_CHIPS: TutorQuickActionChip[] = [
@@ -85,9 +102,25 @@ export interface CompanyStudioSpokePayload {
  * Normalizes SQL Arena workspace into canonical TutorActiveContext.
  */
 export function normalizeSqlArenaContext(payload: SqlArenaSpokePayload): TutorActiveContext {
-  const { challenge, currentSql, executionResult, companyContextName } = payload;
+  const { challenge, currentSql, executionResult, companyContextName, companyId } = payload;
   const missingRows = executionResult?.diff?.missingRows || [];
   const unexpectedRows = executionResult?.diff?.unexpectedRows || [];
+  const sampleRows = Array.isArray(executionResult?.rows) ? executionResult.rows.slice(0, 8) : undefined;
+  const sqlTables = Array.isArray(payload.sqlTables)
+    ? payload.sqlTables.slice(0, 8).map((t) => ({
+        ...t,
+        sampleRows: Array.isArray(t.sampleRows) ? t.sampleRows.slice(0, 6) : undefined
+      }))
+    : undefined;
+  const challengeCompany =
+    typeof challenge.companyContext === 'string' ? challenge.companyContext : challenge.companyContext?.company;
+  const readableChallengeCompany =
+    challengeCompany === 'alfa'
+      ? 'Альфа-Банк (Alfa Digital)'
+      : challengeCompany === 'raiffeisen'
+        ? 'Райффайзенбанк (Raiffeisen DGTL)'
+        : challengeCompany;
+  const resolvedCompanyName = companyContextName || readableChallengeCompany;
 
   const quickActionChips: TutorQuickActionChip[] = [
     {
@@ -103,7 +136,7 @@ export function normalizeSqlArenaContext(payload: SqlArenaSpokePayload): TutorAc
     {
       id: 'socratic_nudge',
       label: '💡 Намёк без решения',
-      promptMessage: 'Дай Socratic-намёк первого уровня на скрытую логическую ошибку в моем SQL-запросе.'
+      promptMessage: 'Дай Socratic-намёк первого уровня на скрытую логическую ошибку в моем SQL-запросе и при необходимости покажи схему связей на доске.'
     },
     {
       id: 'postgres_trap',
@@ -117,23 +150,37 @@ export function normalizeSqlArenaContext(payload: SqlArenaSpokePayload): TutorAc
     entityId: challenge.id || challenge.slug || 'sql-challenge',
     entityTitle: challenge.title,
     domain: 'PostgreSQL 16 & Relational Invariants',
-    persona: 'middle_scaffold',
-    assistanceLevel: 2,
+    persona: payload.persona || 'middle_scaffold',
+    assistanceLevel: payload.assistanceLevel ?? 2,
     activeCodeOrQuery: currentSql,
+    activeFilePath: 'query.sql',
     schemaOrDdl: `${challenge.schemaSql || ''}\n${challenge.seedSql || ''}`.trim(),
     instructions: challenge.instructionsMarkdown || '',
+    selectedCodeSnippet: payload.selectedCodeSnippet,
+    cursorLine: payload.cursorLine,
+    activeWhiteboardSnippet: payload.activeWhiteboardSnippet,
     runtimeError: executionResult?.error,
     executionDiff: executionResult?.diff
       ? {
           missingRowsCount: missingRows.length,
           unexpectedRowsCount: unexpectedRows.length,
-          mismatchSample: missingRows[0] ? JSON.stringify(missingRows[0]) : undefined
+          mismatchSample: missingRows[0] ? JSON.stringify(missingRows[0]) : undefined,
+          unexpectedMismatchSample: unexpectedRows[0] ? JSON.stringify(unexpectedRows[0]) : undefined,
+          columnMismatch: executionResult.diff.columnMismatch,
+          orderMismatch: executionResult.diff.orderMismatch,
+          expectedColumns: executionResult.diff.expectedColumns,
+          actualColumns: executionResult.diff.actualColumns,
+          expectedRowCount: executionResult.diff.expectedRowCount,
+          actualRowCount: executionResult.diff.actualRowCount
         }
       : undefined,
-    companyContext: companyContextName
+    sqlTables,
+    resultColumns: executionResult?.columns,
+    resultSampleRows: sampleRows,
+    companyContext: resolvedCompanyName
       ? {
-          companyId: 'company_sql_context',
-          companyName: companyContextName,
+          companyId: companyId || 'company_sql_context',
+          companyName: resolvedCompanyName,
           stageTitle: challenge.title
         }
       : undefined,

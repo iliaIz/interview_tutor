@@ -19,6 +19,7 @@ export interface TutorStreamChatRequest {
   context?: TutorActiveContext;
   signal?: AbortSignal;
   onChunk: (delta: string) => void;
+  onWhiteboard?: (payload: any) => void;
   onDone?: (meta: { leakDetected?: boolean; maxSimilarity?: number }) => void;
 }
 
@@ -116,6 +117,9 @@ export async function streamTutorChat(options: TutorStreamChatRequest): Promise<
       const data = JSON.parse(trimmed.slice(5).trim());
       if (data.error) {
         throw new Error(String(data.error));
+      }
+      if (data.whiteboard) {
+        options.onWhiteboard?.(data.whiteboard);
       }
       if (data.delta) {
         fullText += data.delta;

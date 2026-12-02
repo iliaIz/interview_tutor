@@ -180,6 +180,31 @@ This subsystem introduces company-targeted technical assessment pipelines (start
   - Slimmed `PracticeTutorDrawer.tsx` (`189L <= 270L`) using an `isOpen` mount guard + atomic selectors + lazy `buildLivePracticeContext` dispatch evaluation + dynamic `${companyName} Bar-Raiser` labeling.
 - **2. Invariants:** Closed `PracticeTutorDrawer` never subscribes to keystroke or sandbox state; hardcoded bank labels never override active `companyContext.companyName`.
 
+---
+
+### 2.15. Spec 63 (`#231`, Tickets `#232`–`#236`): SOTA PostgreSQL WASM Workbench, Cross-Modality `update_whiteboard`, Live DB Explorer & Persistent SQL CRI
+- **Files Touched:**
+  - `json/sql_challenges.json`, `json/company_profiles.json`
+  - `shared/src/schemas/sqlChallenge.ts`, `shared/src/schemas/tutorContext.ts`, `shared/src/schemas/tutorNormalizer.ts`
+  - `backend/src/routes/sqlChallenges.ts`, `backend/src/routes/practiceTutor.ts`, `backend/src/routes/practiceTutorStreaming.ts`, `backend/src/routes/practiceTutorWhiteboardLoop.ts`, `backend/src/routes/tutorContextResolver.ts`
+  - `backend/src/services/companies/SqlSubmissionRepository.ts`, `sqlChallengeCatalog.ts`, `CompanyReadinessRepository.ts`, `backend/src/services/db/dbTablesSql.ts`, `dbIndexes.ts`
+  - `backend/src/services/llmStreamToolEvents.ts`, `backend/src/services/LlmGatewayClient.ts`, `backend/src/services/sandbox/TreeEditDistanceGuard.ts`
+  - `backend/src/utils/challengeDomain.ts`, `backend/src/prompts/live/liveSqlPairPrompt.ts`, `backend/src/services/live/LivePromptComposer.ts`, `LiveWorkspaceStore.ts`, `LiveToolExecutor.ts`, `liveWorkspaceHandlers.ts`, `liveTurn0GreetingResolver.ts`, `liveToolDeclarations.ts`
+  - `frontend/src/services/sql/pgliteExecutionEngine.ts`, `tableDiffEvaluator.ts`, `frontend/src/store/tutorTransport.ts`, `usePracticeTutorStore.ts`
+  - `frontend/src/components/sql/*`, `frontend/src/components/MermaidDiagramViewer.tsx`, `CodeViewer.tsx`, `WhiteboardPanelContent.tsx`, `CodeArtifactTimeline.tsx`, `PracticeCopilotDock.tsx`, `PracticeTutorDrawer.tsx`, `PracticeVoiceContext.tsx`, `AmbientVoicePill.tsx`, `App.tsx`, `CompanyPrepStudio.tsx`, `useCompanyStudioSession.ts`
+- **1. What Was Done:**
+  1. Standardized `sql_challenges.json` (`companyContext` objects, `sql-alfa-01..07` + `sql-raiff-01..05`), enforced TypeBox catalog checks, and fixed multiset `evaluateSqlResultDiff`.
+  2. Added multi-tenant `sql_submissions` SQLite table + `SqlSubmissionRepository` + `/api/sql-challenges/progress` & `/:id/submit` + `CompanyReadinessRepository` union counting without violating `coding_submissions` foreign keys.
+  3. Implemented SSE `update_whiteboard` tool-calling (`streamTutorWithWhiteboardTools`), Live Voice `sql_pair` prompt + virtual `query.sql`/`schema.sql`/`seed.sql` workspace, and non-Mermaid `TreeEditDistanceGuard` anti-spoiler enforcement across both modalities.
+  4. Upgraded `SqlArena` to a `48px` Unified Workbench Shell with adaptive 2-column resizable `PracticeCopilotDock`, `MermaidDiagramViewer` (`securityLevel: 'strict'`), live PGlite `SqlDatabaseExplorer`, CodeMirror PostgreSQL autocomplete + selection focus, tabular `SqlDiffViewer`, and isolated `BEGIN...ROLLBACK` Scratch / `EXPLAIN ANALYZE` execution.
+- **2. Hypotheses & Intermediate Conclusions:**
+  - *Hypothesis 1:* `CompanyPrepStudio` initialized `SqlArena` with Raiffeisen `sql-raiff-01` inside Alfa Bank and cleared `sql_arena` context in `openCopilot()`; `PracticeVoiceContext` fell back to Java Practice; `tutorContextResolver` omitted `sqlTables`. Fixing every seam cleanly eliminated context bleed.
+  - *Hypothesis 2:* Headless `tsx` ESM tests in `frontend` hit `chevrotain` errors when importing root `@interview-prep/shared` (`cel-js`); importing value helpers exclusively from `@interview-prep/shared/tutor` preserves Node ESM testability alongside Vite builds.
+- **3. Rationale & Invariants:**
+  - Shared `PracticeCopilotDock` & `WhiteboardPanelContent` reuse eliminates parallel UI reimplementation.
+  - Ephemeral PGlite instances always close in `finally`, and exploratory Scratch/EXPLAIN transactions strictly roll back.
+  - All files satisfy Rule 8 (`<= 350L` new / `<= 400L` modified).
+
 
 
 

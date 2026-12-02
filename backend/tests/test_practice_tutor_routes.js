@@ -387,6 +387,79 @@ async function run() {
       assert.strictEqual(rowAfter.is_solved, 1, 'verify-diagnosis solved verdict must persist is_solved=1 in SQLite');
       console.log('✅ Spec 62 Bug Hunt ground-truth guard & POST /verify-diagnosis: PASSED');
     }
+
+    // 5. Spec 63 T3: SQL Arena SSE update_whiteboard tool call + anti-spoiler guard + Mermaid pass-through
+    {
+      const { normalizeSqlArenaContext } = require('../../shared/dist');
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      let eventStep = 0;
+      llmGateway.streamChatEvents = async function* (opts) {
+        lastExecOpts = opts;
+        eventStep++;
+        if (eventStep === 1) {
+          yield {
+            type: 'tool_calls',
+            calls: [
+              {
+                id: 'call_wb_leak',
+                name: 'update_whiteboard',
+                argumentsJson: JSON.stringify({
+                  action: 'write',
+                  title: 'Full Solution Leak',
+                  language: 'sql',
+                  code: "SELECT c.name\nFROM customer c\nJOIN purchase p ON c.customer_key = p.customer_key\nJOIN product pr ON p.product_key = pr.product_key\nWHERE pr.name IN ('Laptop', 'Monitor')\n  AND p.date >= '2024-03-01'\n  AND p.date < '2024-04-01'\nGROUP BY c.customer_key, c.name\nHAVING COUNT(DISTINCT pr.name) = 2\nORDER BY c.name;"
+                })
+              },
+              {
+                id: 'call_wb_mermaid',
+                name: 'update_whiteboard',
+                argumentsJson: JSON.stringify({
+                  action: 'write',
+                  title: 'ERD Связи',
+                  language: 'mermaid',
+                  code: 'erDiagram\ncustomer ||--o{ purchase : buys\nproduct ||--o{ purchase : in'
+                })
+              }
+            ]
+          };
+          return;
+        }
+        yield { type: 'delta', delta: 'Посмотри на связи таблиц на доске и проверь NULL в NOT IN.' };
+      };
+
+      try {
+        const res = await postJson('/chat', {
+          ...normalizeSqlArenaContext({
+            challenge: {
+              id: 'sql-alfa-01',
+              title: 'Покупатели Laptop и Monitor одновременно (INTERSECT vs HAVING)',
+              category: 'aggregations',
+              companyContext: { company: 'alfa' }
+            },
+            companyId: 'alfa_digital',
+            currentSql: 'SELECT name FROM customer;',
+            executionResult: { error: 'ERROR: subquery trap with NULL' },
+            sqlTables: [{ name: 'clients', rowCount: 4, columns: [{ name: 'client_id', dataType: 'integer', nullable: false, isPrimaryKey: true }] }],
+            persona: 'senior_socratic',
+            assistanceLevel: 2
+          }),
+          messages: [{ role: 'user', content: 'Почему NOT IN возвращает пустоту и покажи схему?' }],
+          stream: true
+        });
+        assert.strictEqual(res.status, 200);
+        const sseText = await res.text();
+        assert.ok(sseText.includes('"whiteboard"'), 'SSE response must emit whiteboard event from update_whiteboard tool');
+        assert.ok(sseText.includes('Посмотри на связи таблиц на доске'), 'Continuation turn delta must follow tool-only response');
+        assert.ok(sseText.includes('[Socratic Guard]'), 'Full SQL solution on whiteboard must be redacted in senior_socratic mode');
+        assert.ok(sseText.includes('erDiagram'), 'Mermaid diagram on whiteboard must pass through without redaction');
+        const sysPrompt = lastExecOpts.messages[0].content;
+        assert.ok(sysPrompt.includes('alfa_digital') || sysPrompt.includes('Альфа'), 'Prompt must receive bank attribution');
+        assert.ok(sysPrompt.includes('clients (4 стр.)'), 'Prompt must receive introspected SQL table metadata');
+        console.log('✅ Spec 63 T3 SQL Arena SSE update_whiteboard + anti-spoiler guard: PASSED');
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
+    }
   } finally {
     llmGateway.completeText = origCompleteText;
     llmGateway.streamChat = origStreamChat;

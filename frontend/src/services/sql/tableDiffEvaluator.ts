@@ -90,8 +90,18 @@ export function evaluateSqlResultDiff(
     };
   }
 
-  // Check row counts
+  // Check row counts via full multiset comparison (never truncate/slice mismatching rows blindly)
   if (expectedRows.length !== actualRows.length) {
+    const unmatchedActual = [...normActualRows];
+    const missingRows: Record<string, unknown>[] = [];
+    for (const expRow of normExpectedRows) {
+      const matchIdx = unmatchedActual.findIndex((actRow) => areRowsEqual(expRow, actRow, expectedCols));
+      if (matchIdx !== -1) {
+        unmatchedActual.splice(matchIdx, 1);
+      } else {
+        missingRows.push(expRow);
+      }
+    }
     return {
       isMatched: false,
       columnMismatch: false,
@@ -99,8 +109,8 @@ export function evaluateSqlResultDiff(
       actualColumns: actualCols,
       expectedRowCount: expectedRows.length,
       actualRowCount: actualRows.length,
-      missingRows: normExpectedRows.slice(actualRows.length),
-      unexpectedRows: normActualRows.slice(expectedRows.length),
+      missingRows,
+      unexpectedRows: unmatchedActual,
       orderMismatch: false
     };
   }

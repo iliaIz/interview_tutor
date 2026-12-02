@@ -6,6 +6,8 @@ import {
   resolveWorkspaceFileMatch
 } from './LiveWorkspaceStore';
 import { ToolExecutionContext, ToolExecutionResult } from './LiveToolExecutor';
+import { TreeEditDistanceGuard } from '../sandbox/TreeEditDistanceGuard';
+import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
 
 /**
  * liveWorkspaceHandlers.ts
@@ -14,7 +16,8 @@ import { ToolExecutionContext, ToolExecutionResult } from './LiveToolExecutor';
  */
 
 export function handleUpdateWhiteboard(
-  args: Record<string, any>
+  args: Record<string, any>,
+  ctx?: ToolExecutionContext
 ): ToolExecutionResult {
   const action = args.action || 'write';
   const title = args.title || (action === 'clear' ? 'Доска очищена' : 'Демонстрация кода');
@@ -23,6 +26,25 @@ export function handleUpdateWhiteboard(
   const highlightLines = Array.isArray(args.highlightLines) ? args.highlightLines : [];
   const explanation = args.explanation || '';
   const isClear = action === 'clear';
+
+  if (!isClear && ctx?.session?.tutorMode === 'sql_pair' && String(language).toLowerCase() !== 'mermaid') {
+    const sqlChallenge = findSqlChallengeById(ctx.session.questionId || '');
+    if (sqlChallenge?.expectedQuery) {
+      const check = TreeEditDistanceGuard.guardRawSnippet(code, [sqlChallenge.expectedQuery], {
+        leakThreshold: 0.72,
+        isSocraticEnforced: true
+      });
+      if (check.leakDetected) {
+        return {
+          result: {
+            status: 'BLOCKED_SPOILER',
+            error: 'Полный готовый эталонный SQL-запрос запрещено выводить на доску. Покажите Mermaid ERD-диаграмму связей или каркас SQL с пропусками /* TODO: ... */.'
+          },
+          scheduling: 'WHEN_IDLE'
+        };
+      }
+    }
+  }
 
   console.log(
     `🎨 Gemini Live emitted Whiteboard update: [${action}] "${title}" (lang: ${language}, lines: ${highlightLines.length})`

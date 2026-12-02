@@ -40,25 +40,54 @@ const DEFAULT_READINESS_MANIFEST: CompanyReadinessManifest = {
   systemDesignTotal: 5
 };
 
-function countMatchingSubmissions(database: Database.Database, userId: string, rule: ReadinessCategoryRule): number {
+function buildPrefixExactClause(column: string, rule: ReadinessCategoryRule): { clause: string; params: string[] } | null {
   const prefixes = rule.idPrefixes || [];
   const exactIds = rule.exactIds || [];
-  if (prefixes.length === 0 && exactIds.length === 0) return 0;
+  if (prefixes.length === 0 && exactIds.length === 0) return null;
 
   const clauses: string[] = [];
-  const params: Array<string> = [userId];
+  const params: string[] = [];
   for (const prefix of prefixes) {
-    clauses.push('challenge_id LIKE ?');
+    clauses.push(`${column} LIKE ?`);
     params.push(`${prefix}%`);
   }
   if (exactIds.length > 0) {
-    clauses.push(`challenge_id IN (${exactIds.map(() => '?').join(', ')})`);
+    clauses.push(`${column} IN (${exactIds.map(() => '?').join(', ')})`);
     params.push(...exactIds);
   }
+  return { clause: clauses.join(' OR '), params };
+}
+
+function countMatchingSubmissions(database: Database.Database, userId: string, rule: ReadinessCategoryRule): number {
+  const built = buildPrefixExactClause('challenge_id', rule);
+  if (!built) return 0;
+
   const sql = `SELECT count(DISTINCT challenge_id) as cnt FROM coding_submissions
-    WHERE user_id = ? AND (${clauses.join(' OR ')}) AND (status = 'PASSED' OR score >= 80)`;
-  const row = database.prepare(sql).get(...params) as { cnt: number } | undefined;
+    WHERE user_id = ? AND (${built.clause}) AND (status = 'PASSED' OR score >= 80)`;
+  const row = database.prepare(sql).get(userId, ...built.params) as { cnt: number } | undefined;
   return row ? row.cnt : 0;
+}
+
+function countMatchingSqlSubmissions(database: Database.Database, userId: string, rule: ReadinessCategoryRule): number {
+  const built = buildPrefixExactClause('challenge_id', rule);
+  if (!built) return 0;
+
+  const solvedIds = new Set<string>();
+  try {
+    const codingRows = database
+      .prepare(`SELECT DISTINCT challenge_id FROM coding_submissions WHERE user_id = ? AND (${built.clause}) AND (status = 'PASSED' OR score >= 80)`)
+      .all(userId, ...built.params) as Array<{ challenge_id: string }>;
+    for (const r of codingRows) solvedIds.add(r.challenge_id);
+  } catch {}
+
+  try {
+    const sqlRows = database
+      .prepare(`SELECT DISTINCT challenge_id FROM sql_submissions WHERE user_id = ? AND (${built.clause}) AND (status = 'PASSED' OR score >= 80)`)
+      .all(userId, ...built.params) as Array<{ challenge_id: string }>;
+    for (const r of sqlRows) solvedIds.add(r.challenge_id);
+  } catch {}
+
+  return solvedIds.size;
 }
 
 function toBreakdown(completed: number, totalRaw: number): ReadinessCategoryBreakdown {
@@ -113,7 +142,7 @@ export class CompanyReadinessRepository {
     const theory = toBreakdown(masteredRow ? masteredRow.cnt : 0, cfg.theory.total);
     const codeReview = toBreakdown(countMatchingSubmissions(this.database, userId, cfg.codeReview), cfg.codeReview.total);
     const liveCoding = toBreakdown(countMatchingSubmissions(this.database, userId, cfg.liveCoding), cfg.liveCoding.total);
-    const sql = toBreakdown(countMatchingSubmissions(this.database, userId, cfg.sql), cfg.sql.total);
+    const sql = toBreakdown(countMatchingSqlSubmissions(this.database, userId, cfg.sql), cfg.sql.total);
 
     const sdRow = this.database.prepare(
       'SELECT count(DISTINCT scenario_id) as cnt FROM system_design_submissions WHERE user_id = ?'

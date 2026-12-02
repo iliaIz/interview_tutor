@@ -32,6 +32,7 @@ import { buildHrSimulatorSystemPrompt } from './hrPromptBuilder';
 import { resolveGuidedSessionBeats } from './hrGuidedStepper';
 import { getChallengeDomain } from '../../utils/challengeDomain';
 import { buildLivePairPrompt } from '../../prompts/live/livePairPrompts';
+import { buildLiveSqlPairPrompt } from '../../prompts/live/liveSqlPairPrompt';
 import { LiveSessionResolvedConfig } from './liveSessionConfigTypes';
 import {
   LIVE_TOOL_CAPABILITY_DIRECTIVES,
@@ -87,7 +88,7 @@ export interface LivePromptInput {
   chunkId?: string;
   startBeatId?: string;
   beatScope?: HrBeatScope | 'all_from_beat' | 'single_beat';
-  tutorMode?: 'deep_dive' | 'free_chat' | 'socratic' | 'eli5' | 'quick_qa' | 'bug_hunt' | 'practice_pair' | string;
+  tutorMode?: 'deep_dive' | 'free_chat' | 'socratic' | 'eli5' | 'quick_qa' | 'bug_hunt' | 'practice_pair' | 'sql_pair' | string;
   bugTitle?: string;
   bugExplanation?: string;
   codeSnippet?: string;
@@ -115,6 +116,7 @@ const ARENA_ALLOWED_TOOLS: Record<string, string> = {
   system_design: 'update_whiteboard, read_file, report_identified_smell, inject_chaos_failure, record_candidate_observation, submit_hiring_committee_verdict (ЗАПРЕЩЕНО на Turn 0)',
   bug_hunt: 'update_whiteboard, read_file, report_identified_smell, mark_bug_solved',
   practice_pair: 'update_whiteboard, read_file, report_identified_smell',
+  sql_pair: 'update_whiteboard, read_file, report_identified_smell',
   tutor: 'update_whiteboard, read_file, report_identified_smell',
   hr_tutor_guided: 'update_whiteboard, read_file, advance_hr_learning_step (ЗАПРЕЩЕНО на Turn 0)',
   hr_tutor: 'update_whiteboard, read_file',
@@ -123,6 +125,7 @@ const ARENA_ALLOWED_TOOLS: Record<string, string> = {
 
 function resolveToolArenaKey(sessionType?: string, tutorMode?: string, hrMode?: string): string {
   if (sessionType === 'bug_hunt' || ((sessionType === 'tutor' || !sessionType) && tutorMode === 'bug_hunt')) return 'bug_hunt';
+  if (sessionType === 'sql_pair' || ((sessionType === 'tutor' || !sessionType) && tutorMode === 'sql_pair')) return 'sql_pair';
   if (sessionType === 'practice_pair' || ((sessionType === 'tutor' || !sessionType) && tutorMode === 'practice_pair')) return 'practice_pair';
   if (sessionType === 'system_design') return 'system_design';
   if (sessionType === 'hr_tutor') return hrMode === 'guided_zero_start' ? 'hr_tutor_guided' : 'hr_tutor';
@@ -187,8 +190,24 @@ function buildTutorBranchPrompt(input: LivePromptInput, isFemale: boolean, gende
     const sol = fixedCode ? `\n=== ЭТАЛОННОЕ ИСПРАВЛЕНИЕ (GOLDEN MASTER, ДЛЯ ТВОЕГО ЗНАНИЯ) ===\n\`\`\`java\n${fixedCode}\n\`\`\`\n` : '';
     const testBlk = unitTest ? `\n=== ВОСПРОИЗВОДЯЩИЙ UNIT-ТЕСТ ===\n\`\`\`java\n${unitTest}\n\`\`\`\n` : '';
     body = `=== 1. РОЛЬ: SENIOR ТЕХЛИД И НАСТАВНИК ПО CODE REVIEW ===\nТы опытный, объективный и доброжелательный ${isFemale ? 'техлид (женщина)' : 'техлид (мужчина)'}. Ты проводишь с кандидатом интерактивное устное код-ревью.\n${genderRule}\n\n${epistemic}\n\n=== 2. КОНТЕКСТ ЗАДАЧИ НА ЭКРАНЕ ===\nТЕМА: ${topic}\nНАЗВАНИЕ КЕЙСА: "${bugTitle || 'Поиск ошибки в коде'}"\nСУТЬ БАГА (ДЛЯ ТВОЕГО ЗНАНИЯ, НЕ СПОЙЛЕРИ СРАЗУ):\n"""\n${bugExplanation || 'Неочевидный баг в многопоточности, транзакциях или структурах данных.'}\n"""\n${inc}\nКОД НА ЭКРАНЕ:\n\`\`\`\n${codeSnippet || '// Код задачи'}\n\`\`\`\n${sol}${testBlk}\nПОДСКАЗКИ:\n${(hints || []).map((h, i) => `[Уровень ${i + 1}] ${h}`).join('\n')}\n\n=== 3. ПРАВИЛА ГОЛОСОВОГО ОБЩЕНИЯ И ТРИАЖА (CRITICAL AUDIO & EPISTEMIC INVARIANTS) ===\n1. КРАТКОСТЬ: Твои устные реплики должны быть краткими — СТРОГО 2-3 предложения (до 25-30 слов). Никаких длинных монологов!\n2. НЕ ЗАЧИТЫВАЙ КОД ГОЛОСОМ: Кандидат видит код на экране. Называй только номер строки или имя метода/переменной.\n3. ЗАПРЕТ ПУСТОЙ ПОХВАЛЫ: Категорически запрещено расточать восторги («блестяще», «отлично подмечено», «супер») на базовые наблюдения или сырые догадки.\n4. НАСТАВНИЧЕСТВО И ДЕМАРКАЦИЯ ГИПОТЕЗ:\n   - Если гипотеза кандидата ОШИБОЧНА: прямо и спокойно скажи, почему этот участок кода не является причиной бага, и верни фокус к реальному симптому.\n   - Если кандидат нашел ВТОРОСТЕПЕННУЮ проблему (code smell, но не root cause): четко разграничь — подтверди, что замечание валидно как рефакторинг, но прямо укажи, что корневой баг инцидента в другом месте, и дай компактную наводку (подсказка 1).\n   - Если кандидат застрял или просит подсказку: дай компактную техническую подсказку (подсказка 1 или 2) без готового ответа.\n   - Если кандидат ТОЧНО локализовал корневой баг И верно объяснил механику отказа: кратко подтверди точность диагноза по существу (без лести), в 1-2 предложениях резюмируй корректный фикс и вызови функцию mark_bug_solved.`;
+  } else if (tutorMode === 'sql_pair') {
+    body = buildLiveSqlPairPrompt({
+      persona: typeof persona === 'string' ? persona : 'middle_scaffold',
+      isFemale,
+      userGender: input.userGender,
+      bugTitle,
+      questionText,
+      bugExplanation,
+      referenceAnswer,
+      codeSnippet,
+      activeCodeArtifact: activeCodeArtifact ?? undefined,
+      workspaceManifest,
+      whiteboardInstruction: genderRule,
+      epistemic
+    });
   } else if (tutorMode === 'practice_pair') {
-    const domain = getChallengeDomain({ category: challengeCategory, track: challengeTrack, slug: bugTitle });
+    const rawDomain = getChallengeDomain({ category: challengeCategory, track: challengeTrack, slug: bugTitle });
+    const domain = rawDomain === 'sql' ? 'transactions' : rawDomain;
     body = buildLivePairPrompt({ domain, persona: typeof persona === 'string' ? persona : 'middle_scaffold', isFemale, userGender: input.userGender, bugTitle, questionText, bugExplanation, referenceAnswer, codeSnippet, activeCodeArtifact: activeCodeArtifact ?? undefined, workspaceManifest, academyBridgeContext, seniorReview });
   } else if (tutorMode === 'free_chat') {
     const inc = incidentContext ? `\nПРОДАКШЕН-ИНЦИДЕНТ:\n- Система: ${incidentContext.systemName || ''}\n- Симптомы: ${incidentContext.incidentSymptoms || ''}\n` : '';
@@ -240,6 +259,11 @@ export function composeLiveSystemPrompt(
 У кандидата открыта правая вкладка «Доска ИИ» для визуализации потоков исполнения и локализации дефектов.
 1. РАЗРЕШЕНО через \`update_whiteboard\`: рисовать Mermaid-диаграммы сбоя/гонки (\`language: 'mermaid'\`, \`action: 'write'\`), короткие трассировки вызова или выделять строки текущего бажного фрагмента с комментарием симптома (\`action: 'highlight'\` или \`/* СИМПТОМ: ... */\`).
 2. КРИТИЧЕСКИЙ ЗАПРЕТ (ANTI-SPOILER): До вызова \`mark_bug_solved\` КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО выводить через \`update_whiteboard\` готовый исправленный код (\`fixedCode\`) или рабочий патч! Доска помогает увидеть механику бага, а не списать ответ.`
+    : input.tutorMode === 'sql_pair'
+    ? `=== ИНТЕРАКТИВНАЯ ДОСКА POSTGRESQL ARENA (ИНСТРУМЕНТ: update_whiteboard — РЕЖИМ СХЕМ, SQL И АНТИ-СПОЙЛЕР) ===
+У кандидата открыта правая вкладка «Доска ИИ» с поддержкой PostgreSQL 16 (\`language: 'sql'\`) и Mermaid ERD/пайплайн-сем (\`language: 'mermaid'\`).
+1. РАЗРЕШЕНО через \`update_whiteboard\`: рисовать связи таблиц в Mermaid, показывать структуру колонок/примеров данных или каркас SQL-запроса с пропусками \`/* TODO: ... */\`.
+2. КРИТИЧЕСКИЙ ЗАПРЕТ (ANTI-СПОЙЛЕР): КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО выводить через \`update_whiteboard\` готовый рабочий эталонный SQL-запрос целиком до самостоятельного решения кандидата!`
     : `=== ИНТЕРАКТИВНАЯ ДОСКА И ДЕМОНСТРАЦИЯ КОДА (ИНСТРУМЕНТ: update_whiteboard) ===\nУ кандидата на экране есть выдвижная интерактивная доска для кода и схем.\nЕсли кандидат просит показать пример кода («покажи на коде», «напиши пример», «как это выглядит в Spring / Java», «напиши реализацию»),\nили если при объяснении устройства под капотом, паттерна, структуры данных, алгоритма или аннотации полезно наглядно показать код:\n1. ОБЯЗАТЕЛЬНО вызови инструмент \`update_whiteboard\` со структурированным сниппетом (action: 'write' | 'patch' | 'highlight' | 'clear', title: '...', language: 'java', code: '...', highlightLines: [...], explanation: '...').\n2. Одновременно голосом сразу объясни суть фрагмента и на что обратить внимание. Избегай сервисных фраз («я вывела код на доску») — сразу переходи к техническому содержанию.\n3. Когда ты переходишь к новой теме или стираешь код — вызови \`update_whiteboard\` с action: 'clear'.`;
 
   const activeArt = input.activeCodeArtifact;
@@ -252,7 +276,7 @@ export function composeLiveSystemPrompt(
   const epistemic = buildCognitiveEpistemicDirectives(getStrictnessDirectives(effectiveStrictness));
   const genderRule = `${getAiGenderDirective(isFemale)}\n\n${getCandidateGenderDirective(userGender)}\n\n${turnModeInstruction}\n\n${whiteboardInstruction}${activeArtifactSection}${sessionType === 'tutor' ? `\n\n${TUTOR_ZERO_GRADING_INSTRUCTION}` : ''}`;
 
-  if (sessionType === 'tutor' || input.tutorMode === 'practice_pair' || input.tutorMode === 'bug_hunt' || input.tutorMode === 'free_chat') {
+  if (sessionType === 'tutor' || input.tutorMode === 'practice_pair' || input.tutorMode === 'sql_pair' || input.tutorMode === 'bug_hunt' || input.tutorMode === 'free_chat') {
     return buildTutorBranchPrompt(input, isFemale, genderRule, epistemic);
   }
 

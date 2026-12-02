@@ -595,6 +595,7 @@
         "lc-alfa-01",
         "lc-alfa-02",
         "sql-alfa-01",
+        "sql-alfa-06",
         "sql-alfa-07",
         "L3-PERF-HIKARICP-STARVATION",
         "L4-DIST-IDEMPOTENT-OUTBOX"
@@ -635,6 +636,12 @@
           "title": "Покупатели Laptop и Monitor (INTERSECT vs HAVING)",
           "targetArena": "sql_arena",
           "badge": "📊 SQL-01"
+        },
+        {
+          "taskId": "sql-alfa-06",
+          "title": "Сверка реестров АБС и «А-Токен» (FULL JOIN & IS DISTINCT FROM)",
+          "targetArena": "sql_arena",
+          "badge": "⚖️ SQL-06"
         },
         {
           "taskId": "sql-alfa-07",

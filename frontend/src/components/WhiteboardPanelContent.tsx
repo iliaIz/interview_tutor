@@ -31,6 +31,7 @@ export interface WhiteboardPanelContentProps {
   onToggleExpand?: () => void;
   onSwitchToTutor?: () => void;
   canInsertToEditor?: boolean;
+  onInsertToEditor?: (code: string, language: string) => void;
   showIdeBridge?: boolean;
 }
 
@@ -42,6 +43,7 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
   onToggleExpand,
   onSwitchToTutor,
   canInsertToEditor = true,
+  onInsertToEditor,
   showIdeBridge = true
 }) => {
   const [copied, setCopied] = React.useState(false);
@@ -122,7 +124,17 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
   };
 
   const handleInsertIntoEditor = () => {
-    if (activeCode && practiceWorkspaceFiles[activeWorkspaceFileIndex]) {
+    if (!activeCode) return;
+    if (onInsertToEditor) {
+      onInsertToEditor(activeCode, activeLanguage);
+      showToast({
+        type: 'success',
+        title: 'Перенесено в редактор',
+        message: 'Фрагмент с Доски ИИ вставлен в активный SQL-редактор'
+      });
+      return;
+    }
+    if (practiceWorkspaceFiles[activeWorkspaceFileIndex]) {
       const current = practiceWorkspaceFiles[activeWorkspaceFileIndex];
       updateWorkspaceFileContent(activeWorkspaceFileIndex, activeCode);
       if (typeof window !== 'undefined') {
@@ -192,7 +204,7 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
             </button>
           )}
 
-          {canInsertToEditor && hasCode && practiceWorkspaceFiles.length > 0 && (
+          {canInsertToEditor && hasCode && (Boolean(onInsertToEditor) || practiceWorkspaceFiles.length > 0) && (
             <button
               type="button"
               onClick={handleInsertIntoEditor}

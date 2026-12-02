@@ -26,6 +26,7 @@ function useIsDesktopLg(): boolean {
 
 export interface PracticeCopilotCapabilities {
   canInsertToEditor?: boolean;
+  onInsertToEditor?: (code: string, language: string) => void;
   showIdeBridge?: boolean;
   showPersonasAndHints?: boolean;
   showBugRoleSwitcher?: boolean;
@@ -147,6 +148,7 @@ export const PracticeCopilotDock: React.FC<PracticeCopilotDockProps> = ({ capabi
             onClose={() => toggleOpen(false)}
             onSwitchToTutor={() => setRightDockTab('tutor')}
             canInsertToEditor={capabilities?.canInsertToEditor ?? true}
+            onInsertToEditor={capabilities?.onInsertToEditor}
             showIdeBridge={capabilities?.showIdeBridge ?? true}
           />
         </div>

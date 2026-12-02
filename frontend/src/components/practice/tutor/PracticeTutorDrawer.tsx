@@ -81,7 +81,7 @@ export const PracticeTutorPanelContent: React.FC<PracticeTutorPanelContentProps>
   const showVerifyAction = Boolean(capabilities?.showVerifyDiagnosis ?? isIncidentsArena);
   const showPersonasAndHints =
     (capabilities?.showPersonasAndHints ?? true) &&
-    (!activeContext || (activeContext.arena !== 'companies' && activeContext.arena !== 'sql_arena'));
+    (!activeContext || activeContext.arena !== 'companies');
 
   const canEnterStealth = isVoiceConnected || isVoiceError || messages.length > 1;
 
@@ -330,6 +330,7 @@ export const PracticeTutorDrawer: React.FC = () => {
   const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
   const activeTransactionLabScenarioId = useAppStore((s) => s.activeTransactionLabScenarioId);
   const activeTopicBugHunt = useAppStore((s) => s.activeTopicBugHunt);
+  const activeCompanySubTab = useAppStore((s) => s.activeCompanySubTab);
 
   const isPracticeIdeActive =
     currentStudioTab === 'practice' &&
@@ -338,9 +339,12 @@ export const PracticeTutorDrawer: React.FC = () => {
   const isBugHuntIdeActive =
     currentStudioTab === 'incidents' &&
     activeTopicBugHunt !== null;
+  const isSqlIdeActive =
+    currentStudioTab === 'companies' &&
+    activeCompanySubTab === 'sql_arena';
 
-  // Inside Unified Arena Workbenches (Practice IDE & Bug Hunt IDE), PracticeCopilotDock owns the right rail
-  if (isPracticeIdeActive || isBugHuntIdeActive || !isOpen) return null;
+  // Inside Unified Arena Workbenches (Practice IDE, Bug Hunt IDE, SQL Arena IDE), PracticeCopilotDock owns the right rail
+  if (isPracticeIdeActive || isBugHuntIdeActive || isSqlIdeActive || !isOpen) return null;
 
   return (
     <div className="fixed inset-y-0 right-0 z-40 w-full sm:w-[420px] bg-white/95 backdrop-blur-2xl border-l border-pastel-accentRose/30 shadow-2xl flex flex-col overflow-hidden">

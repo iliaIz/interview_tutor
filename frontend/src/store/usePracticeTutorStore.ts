@@ -8,6 +8,7 @@ import type {
 import { TutorDomain } from '../components/practice/tutor/TutorDomain';
 import { getDomainWelcomeMessage } from '../components/practice/tutor/tutorWelcomeMessages';
 import { TutorTransportPort } from './tutorTransport';
+import { useAppStore } from './useAppStore';
 import {
   buildWorkbenchDockSlice,
   type WorkbenchDockStateSlice
@@ -57,7 +58,7 @@ export interface PracticeTutorState extends WorkbenchDockStateSlice {
   setTutorRole: (role: TutorRole) => void;
   setActiveContext: (context: TutorActiveContext | null) => void;
   clearMessages: () => void;
-  initChallengeContext: (domain: TutorDomain, challengeTitle?: string, arena?: 'practice' | 'incidents') => void;
+  initChallengeContext: (domain: TutorDomain, challengeTitle?: string, arena?: 'practice' | 'incidents' | 'sql_arena') => void;
   abortGeneration: () => void;
 
   sendMessage: (text: string, context?: TutorActiveContext) => Promise<void>;
@@ -226,7 +227,7 @@ export function createPracticeTutorStore(transport: TutorTransportPort = DEFAULT
           };
         }),
 
-      initChallengeContext: (domain: TutorDomain, challengeTitle?: string, arena?: 'practice' | 'incidents') => {
+      initChallengeContext: (domain: TutorDomain, challengeTitle?: string, arena?: 'practice' | 'incidents' | 'sql_arena') => {
         get().abortGeneration();
         const welcome = getDomainWelcomeMessage(domain, challengeTitle, arena);
         const resetCompanyPersona = get().persona === 'company_interviewer';
@@ -283,6 +284,9 @@ export function createPracticeTutorStore(transport: TutorTransportPort = DEFAULT
               if (get().abortController === controller) {
                 set({ currentStreamingText: delta });
               }
+            },
+            onWhiteboard: (wb) => {
+              useAppStore.getState().setWhiteboardState(wb);
             },
             onDone: (meta) => {
               doneMeta = meta;

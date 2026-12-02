@@ -7,13 +7,15 @@
 
 import { envConfig } from '../config/env';
 import { REASONING_PRESETS, buildReasoningExtraBody } from '../config/reasoning';
+import { LlmStreamEvent, readOpenAiToolStream } from './llmStreamToolEvents';
 
+export type { LlmStreamEvent };
 export type ReasoningPresetKey = keyof typeof REASONING_PRESETS;
 
 export interface LlmExecutionOptions {
   systemPrompt?: string;
   userPrompt?: string;
-  messages?: Array<{ role: 'system' | 'user' | 'assistant' | (string & {}); content: string }>;
+  messages?: Array<{ role: 'system' | 'user' | 'assistant' | 'tool' | (string & {}); content: string | null; tool_calls?: any[]; tool_call_id?: string }>;
   model?: string;
   presetKey?: ReasoningPresetKey;
   temperature?: number;
@@ -23,6 +25,8 @@ export interface LlmExecutionOptions {
   maxRetries?: number;
   extraBody?: Record<string, any>;
   responseFormat?: 'json_object' | 'text';
+  tools?: any[];
+  toolChoice?: 'auto' | 'none' | Record<string, any>;
 }
 
 export type GatewayUnavailableReason =
@@ -138,6 +142,17 @@ export class LlmGatewayClient {
     }
   }
 
+  public async *streamChatEvents(options: LlmExecutionOptions): AsyncIterable<LlmStreamEvent> {
+    if (this.streamChat !== LlmGatewayClient.prototype.streamChat) {
+      for await (const delta of this.streamChat(options)) {
+        yield { type: 'delta', delta };
+      }
+      return;
+    }
+    const res = await this.dispatchChat(options, true);
+    yield* readOpenAiToolStream(res, options.abortSignal);
+  }
+
   public async synthesizeSpeech(input: {
     text: string; voice: string; model?: string; responseFormat?: 'mp3' | 'pcm' | 'wav';
     speed?: number; timeoutMs?: number; maxRetries?: number; abortSignal?: AbortSignal;
@@ -202,6 +217,10 @@ export class LlmGatewayClient {
       ...(options.extraBody || {})
     };
     if (options.responseFormat === 'json_object') payload.response_format = { type: 'json_object' };
+    if (Array.isArray(options.tools) && options.tools.length > 0) {
+      payload.tools = options.tools;
+      payload.tool_choice = options.toolChoice ?? 'auto';
+    }
     if (stream) payload.stream = true;
 
     return this.requestWithFailover(

@@ -63,15 +63,52 @@ export function buildPolymorphicTutorSystemPrompt(
 
 function buildSqlArenaTutorPrompt(context: TutorActiveContext): string {
   const diff = context.executionDiff;
-  const diffSummary = diff
-    ? `Пропущено строк: ${diff.missingRowsCount ?? 0}, Лишних строк: ${diff.unexpectedRowsCount ?? 0}${diff.mismatchSample ? `\nПример расхождения: ${diff.mismatchSample}` : ''}`
-    : 'Запрос еще не выполнялся или совпал с эталоном.';
+  const diffParts: string[] = [];
+  if (diff) {
+    if (diff.columnMismatch) {
+      diffParts.push(
+        `Несовпадение колонок: ожидались [${(diff.expectedColumns || []).join(', ')}], получены [${(diff.actualColumns || []).join(', ')}]`
+      );
+    }
+    if (diff.orderMismatch) {
+      diffParts.push('Нарушен порядок сортировки (ORDER BY).');
+    }
+    if (diff.expectedRowCount !== undefined && diff.actualRowCount !== undefined && diff.expectedRowCount !== diff.actualRowCount) {
+      diffParts.push(`Количество строк: ожидалось ${diff.expectedRowCount}, получено ${diff.actualRowCount}.`);
+    }
+    diffParts.push(
+      `Пропущено строк: ${diff.missingRowsCount ?? 0}, Лишних строк: ${diff.unexpectedRowsCount ?? 0}`
+    );
+    if (diff.mismatchSample) diffParts.push(`Пример пропущенной строки: ${diff.mismatchSample}`);
+    if (diff.unexpectedMismatchSample) diffParts.push(`Пример лишней строки: ${diff.unexpectedMismatchSample}`);
+  }
+  const diffSummary = diffParts.length > 0 ? diffParts.join('\n') : 'Запрос еще не выполнялся или совпал с эталоном.';
+
+  const tablesSection =
+    context.sqlTables && context.sqlTables.length > 0
+      ? `\n### РЕАЛЬНОЕ НАПОЛНЕНИЕ ТАБЛИЦ (ИЗ PGLITE):\n${context.sqlTables
+          .map((t) => {
+            const cols = t.columns
+              .map((c) => `${c.name}:${c.dataType}${c.isPrimaryKey ? '[PK]' : ''}${c.isForeignKey ? '[FK]' : ''}${c.nullable ? '?' : ''}`)
+              .join(', ');
+            const sample = t.sampleRows && t.sampleRows.length > 0 ? `\n  Примеры: ${JSON.stringify(t.sampleRows.slice(0, 4))}` : '';
+            return `- ${t.name} (${t.rowCount} стр.): ${cols}${sample}`;
+          })
+          .join('\n')}`
+      : '';
+
+  const focusSection = context.selectedCodeSnippet
+    ? `\n### ВЫДЕЛЕННЫЙ ФРАГМЕНТ КАНДИДАТА${context.cursorLine ? ` (строка ${context.cursorLine})` : ''}:\n\`\`\`sql\n${context.selectedCodeSnippet}\n\`\`\``
+    : '';
+  const whiteboardSection = context.activeWhiteboardSnippet?.code
+    ? `\n### ТЕКУЩИЙ АРТЕФАКТ НА ДОСКЕ ИИ (${context.activeWhiteboardSnippet.title}):\n${wrapUntrustedContext('sql_whiteboard', context.activeWhiteboardSnippet.code)}`
+    : '';
 
   return `Ты — ведущий эксперт по реляционным базам данных и PostgreSQL 16, выступающий в роли Socratic AI-напарника (Co-Pilot).
 Твоя цель — помочь кандидату самостоятельно найти ошибку в SQL-запросе и глубоко понять физику реляционного движка, не выдавая готовое решение на блюдечке.
 
 ### КОНТЕКСТ АКТИВНОЙ SQL-ЗАДАЧИ:
-- Задача: ${context.entityTitle}
+- Задача: ${context.entityTitle} (${context.entityId})
 - Домен: ${context.domain}
 - Компания / Контекст: ${context.companyContext?.companyName || 'Финтех Энтерпрайз'}
 - Инструкция к задаче:
@@ -80,18 +117,21 @@ ${wrapUntrustedContext('untrusted_instructions', context.instructions || 'Инс
 ### СХЕМА БД И ТЕСТОВЫЕ ДАННЫЕ (DDL + SEED):
 \`\`\`sql
 ${context.schemaOrDdl || '-- Схема не загружена'}
-\`\`\`
+\`\`\`${tablesSection}
 
 ### ТЕКУЩИЙ SQL-ЗАПРОС КАНДИДАТА:
 \`\`\`sql
 ${context.activeCodeOrQuery || '-- Редактор пуст'}
-\`\`\`
+\`\`\`${focusSection}${whiteboardSection}
 
 ### РЕЗУЛЬТАТ ПОСЛЕДНЕГО ВЫПОЛНЕНИЯ В PGLITE:
 ${context.runtimeError ? `❌ Ошибка выполнения PostgreSQL:\n${context.runtimeError}` : `📊 Статус сравнения с эталоном:\n${diffSummary}`}
 
+### ИНТЕРАКТИВНАЯ ДОСКА ИИ (ИНСТРУМЕНТ update_whiteboard):
+- Когда полезно наглядно показать ER-связи таблиц, ловушку JOIN Fan-Out 1:M, схему 3-значной логики NULL или пошаговый каркас CTE (БЕЗ готового финального решения!) — вызови инструмент \`update_whiteboard\` (используй \`language: "mermaid"\` для диаграмм или \`language: "sql"\` для схем и мини-заготовок) и дай краткий комментарий в чате.
+
 ### ПРАВИЛА ПЕДАГОГИЧЕСКОГО ПОВЕДЕНИЯ (SOCRATIC LADDER):
-1. **Никогда не выдавай готовый рабочий SQL-запрос сразу.** Твой ответ — наводящий вопрос, указание на краевой случай или объяснение фундаментального принципа SQL.
+1. **Никогда не выдавай готовый рабочий SQL-запрос сразу (ни в тексте, ни на Доске ИИ).** Твой ответ — наводящий вопрос, указание на краевой случай или объяснение фундаментального принципа SQL.
 2. **Трехзначная логика SQL:** Если кандидат использует \`NOT IN (SELECT ...)\`, прямо укажи на то, что \`id != NULL\` дает \`UNKNOWN\`, из-за чего весь предикат вырождается в пустое множество. Посоветуй подумать о \`NOT EXISTS\`.
 3. **Оконные функции:** При вопросах о топе категорий расходов объясни разницу между \`ROW_NUMBER()\` (произвольный tie-break), \`RANK()\` (пропуск номеров при ничьей) и \`DENSE_RANK()\` (сплошная нумерация рангов).
 4. **Ловушка гранулярности:** Если кандидат считает среднее сразу по таблице счетов \`AVG(balance)\` или делает JOIN один-ко-многим до агрегации, четко разграничь: почему соединение таблиц раздувает выборку и искажает агрегат.

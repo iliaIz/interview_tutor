@@ -339,4 +339,15 @@ export const CANONICAL_TABLES_SQL = `
     last_evaluated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, company_id, question_id)
   );
+  CREATE TABLE IF NOT EXISTS sql_submissions (
+    id TEXT PRIMARY KEY,
+    challenge_id TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT 'default_user',
+    sql_query TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'FAILED',
+    score INTEGER NOT NULL DEFAULT 0,
+    execution_time_ms INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `;

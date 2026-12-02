@@ -71,6 +71,20 @@ export const CompanyPrepStudio: React.FC = () => {
   const hasTheoryTab = Boolean(profile.readinessConfig?.questionCatalogFile);
   const theoryCount = profile.readinessConfig?.theory.total ?? 0;
 
+  if (activeCompanySubTab === 'sql_arena') {
+    return (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <SqlArena
+          initialChallengeId={targetSqlChallengeId}
+          onBackToCompanyTrack={() => setActiveCompanySubTab('pipeline')}
+          companyId={profile.id}
+          companyContextName={profile.name}
+          onProgressUpdated={() => void fetchReadiness()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 space-y-6 pb-24 font-sans">
       <CompanyPrepStudioHeader
@@ -124,14 +138,6 @@ export const CompanyPrepStudio: React.FC = () => {
           runbook={profile.expressRunbook}
           onNavigateToTask={handleNavigateToTask}
           companyId={profile.id}
-        />
-      )}
-
-      {activeCompanySubTab === 'sql_arena' && (
-        <SqlArena
-          initialChallengeId={targetSqlChallengeId}
-          onBackToCompanyTrack={() => setActiveCompanySubTab('pipeline')}
-          companyContextName={profile.name}
         />
       )}
 

@@ -23,6 +23,7 @@ import {
 } from './tutorContextResolver';
 import { resolveCompassRule } from './compassRuleResolver';
 import { getBugChallengeGroundTruth, verifyBugDiagnosisOutcome } from './bugDiagnosisVerifier';
+import { getSqlGroundTruthSolutions, streamTutorWithWhiteboardTools } from './practiceTutorWhiteboardLoop';
 
 export { resolveTutorRouteContext } from './tutorContextResolver';
 
@@ -99,6 +100,8 @@ function hydrateAndBuildPrompt(
     const targetSolutions =
       bugGroundTruth && !bugGroundTruth.isSolved && bugGroundTruth.fixedCode
         ? [bugGroundTruth.fixedCode]
+        : resolved.context.arena === 'sql_arena' && resolved.rawEntityId
+        ? getSqlGroundTruthSolutions(resolved.rawEntityId)
         : [];
     return { systemPrompt: prompt, targetSolutions };
   }
@@ -208,7 +211,21 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    await streamTutorSse(llmGateway.streamChat(execOpts), res, { targetSolutions, isSocratic });
+    const enableWhiteboardTool =
+      resolved.arena === 'sql_arena' ||
+      resolved.arena === 'practice' ||
+      resolved.arena === 'incidents' ||
+      resolved.arena === 'system_design';
+    await streamTutorSse(
+      streamTutorWithWhiteboardTools(execOpts, {
+        targetSolutions,
+        isSocratic,
+        enableWhiteboardTool,
+        arena: resolved.arena
+      }),
+      res,
+      { targetSolutions, isSocratic }
+    );
   } catch (err: any) {
     handleTutorRouteError(err, res, 'chat', 'Internal tutor error');
   }

@@ -20,7 +20,7 @@ export function getLiveToolDeclarations(
           description: 'write: создать/заменить код; patch: показать diff правок; highlight: подсветить строки; clear: очистить доску'
         },
         title: { type: 'STRING', description: 'Краткий понятный заголовок (например, "Пример Singleton с volatile")' },
-        language: { type: 'STRING', description: 'Язык программирования (java, sql, yaml, json)' },
+        language: { type: 'STRING', description: 'Язык программирования или диаграммы (java, sql, mermaid, yaml, json)' },
         code: { type: 'STRING', description: 'Исходный код для показа на доске' },
         highlightLines: {
           type: 'ARRAY',

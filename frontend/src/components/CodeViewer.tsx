@@ -4,13 +4,15 @@
  * Cognitive Bounding SLA: <= 200 lines (Rule 8 compliant, down from 445 lines).
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Prism from '../utils/prismSetup';
 import { Highlight, type PrismTheme } from 'prism-react-renderer';
 import { Copy, Check, Search } from 'lucide-react';
 import { registerSreLogGrammar } from '../utils/prismLogGrammar';
 import { velvetObsidianTheme } from '../themes/velvetObsidianTheme';
 import { useCodeViewerModel } from '../hooks/useCodeViewerModel';
+
+const LazyMermaidViewer = React.lazy(() => import('./MermaidDiagramViewer'));
 
 // Import Prism language definitions for Java, Kotlin, SQL, JSON, Bash
 import 'prismjs/components/prism-clike';
@@ -56,6 +58,8 @@ const CodeViewerComponent: React.FC<CodeViewerProps> = (props) => {
   } = props;
 
   const [copied, setCopied] = useState(false);
+  const [mermaidMode, setMermaidMode] = useState<'diagram' | 'source'>('diagram');
+  const isMermaid = String(language || '').toLowerCase() === 'mermaid' && !isDiff;
 
   const {
     normalizedCode,
@@ -116,6 +120,28 @@ const CodeViewerComponent: React.FC<CodeViewerProps> = (props) => {
               <span>{totalMatches} совп.</span>
             </span>
           )}
+          {isMermaid && (
+            <div className="flex items-center bg-[#1E1A2E] rounded-lg p-0.5 border border-[#2A243E]">
+              <button
+                type="button"
+                onClick={() => setMermaidMode('diagram')}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                  mermaidMode === 'diagram' ? 'bg-purple-600 text-white' : 'text-[#A59CBF] hover:text-white'
+                }`}
+              >
+                Схема
+              </button>
+              <button
+                type="button"
+                onClick={() => setMermaidMode('source')}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                  mermaidMode === 'source' ? 'bg-purple-600 text-white' : 'text-[#A59CBF] hover:text-white'
+                }`}
+              >
+                Код
+              </button>
+            </div>
+          )}
           <span className="text-[10px] uppercase font-mono tracking-wider text-[#7E7796] bg-[#1E1A2E] px-2 py-0.5 rounded-md border border-[#2A243E]">
             {isDiff ? 'Unified Diff' : language}
           </span>
@@ -140,11 +166,18 @@ const CodeViewerComponent: React.FC<CodeViewerProps> = (props) => {
       </div>
 
       {/* Code body */}
+      {isMermaid && mermaidMode === 'diagram' ? (
+        <div className="p-3 bg-[#0B0C10]">
+          <Suspense fallback={<div className="p-4 text-xs text-[#A59CBF]">Загрузка рендерера схем...</div>}>
+            <LazyMermaidViewer code={normalizedCode} />
+          </Suspense>
+        </div>
+      ) : (
       <Highlight
         prism={Prism}
         theme={velvetObsidianTheme}
         code={normalizedCode}
-        language={language === 'jstack' || language === 'log' ? 'log' : language}
+        language={language === 'jstack' || language === 'log' ? 'log' : isMermaid ? 'markdown' : language}
       >
         {({ className: highlightClass, style, tokens, getLineProps, getTokenProps }) => (
           <pre
@@ -223,6 +256,7 @@ const CodeViewerComponent: React.FC<CodeViewerProps> = (props) => {
           </pre>
         )}
       </Highlight>
+      )}
     </div>
   );
 };

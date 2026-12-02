@@ -18,11 +18,13 @@ import {
 import { CompanyTrackContextAdapter } from '../src/services/CompanyTrackContextAdapter';
 import {
   formatTutorRequestBody,
+  streamTutorChat,
   type TutorHintResponse,
   type TutorRuleGroundingResponse,
   type TutorStreamChatRequest,
   type TutorTransportPort
 } from '../src/store/tutorTransport';
+import { useAppStore } from '../src/store/useAppStore';
 import { createPracticeTutorStore } from '../src/store/usePracticeTutorStore';
 
 interface RecordedCall {
@@ -39,6 +41,7 @@ class FakeTutorTransportPort implements TutorTransportPort {
   public calls: RecordedCall[] = [];
   public holdAbortableTurn = false;
   public replyText = 'Socratic reply';
+  public whiteboardPayload: any = null;
 
   public async streamChat(opts: TutorStreamChatRequest) {
     const record: RecordedCall = {
@@ -52,6 +55,9 @@ class FakeTutorTransportPort implements TutorTransportPort {
     this.calls.push(record);
     if (this.holdAbortableTurn) {
       return this.waitForAbort(opts.signal, record);
+    }
+    if (this.whiteboardPayload) {
+      opts.onWhiteboard?.(this.whiteboardPayload);
     }
     opts.onChunk(this.replyText);
     opts.onDone?.({ leakDetected: false, maxSimilarity: 0.1 });
@@ -230,6 +236,63 @@ async function runTutorTransportStoreTests(): Promise<void> {
     assert.strictEqual('isPolymorphic' in body, false, 'formatTutorRequestBody omits legacy isPolymorphic flag');
     assert.strictEqual(body.arena, 'companies');
     console.log('  ✅ Passed: context clearing & CompanyTrackContextAdapter contracts verified');
+  }
+
+  // [Test 4] Spec 63 T3: SSE whiteboard framing + store setWhiteboardState + sql_arena init
+  console.log('\n[Test 4] Spec 63 T3 SSE whiteboard dispatch & sql_arena context init');
+  {
+    const fake = new FakeTutorTransportPort();
+    fake.whiteboardPayload = {
+      action: 'write',
+      title: 'SQL ERD Diagram',
+      language: 'mermaid',
+      code: 'erDiagram\nclients ||--o{ cards : has',
+      explanation: 'One client has many cards'
+    };
+    const store = createPracticeTutorStore(fake);
+    store.getState().initChallengeContext('sql', 'Dormant clients', 'sql_arena');
+    assert.ok(store.getState().messages[0]?.content.includes('PostgreSQL'));
+
+    await store.getState().sendMessage('Покажи схему таблиц');
+    const wb = useAppStore.getState().activeWhiteboardState;
+    assert.strictEqual(wb?.title, 'SQL ERD Diagram');
+    assert.strictEqual(wb?.language, 'mermaid');
+    assert.strictEqual(useAppStore.getState().codeRevisions.at(-1)?.language, 'mermaid');
+
+    // Also test raw streamTutorChat SSE parser for data.whiteboard
+    const origFetch = globalThis.fetch;
+    const sseChunks = [
+      'data: {"whiteboard":{"action":"write","title":"NULL Trap","language":"sql","code":"SELECT 1;"}}\n\n',
+      'data: {"delta":"Проверь NOT IN"}\n\n',
+      'data: {"done":true,"leakDetected":false,"maxSimilarity":0}\n\n'
+    ];
+    (globalThis as any).fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            const enc = new TextEncoder();
+            for (const c of sseChunks) controller.enqueue(enc.encode(c));
+            controller.close();
+          }
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    try {
+      let receivedWb: any = null;
+      let receivedDelta = '';
+      await streamTutorChat({
+        persona: 'senior_socratic',
+        assistanceLevel: 2,
+        messages: [{ role: 'user', content: 'test' }],
+        onWhiteboard: (payload) => { receivedWb = payload; },
+        onChunk: (d) => { receivedDelta = d; }
+      });
+      assert.strictEqual(receivedWb?.title, 'NULL Trap');
+      assert.strictEqual(receivedDelta, 'Проверь NOT IN');
+    } finally {
+      (globalThis as any).fetch = origFetch;
+    }
+    console.log('  ✅ Passed: SSE whiteboard events propagate to store and callbacks');
   }
 
   console.log('\n🎉 ALL SPEC 58 TUTOR TRANSPORT & STORE CONTRACT TESTS PASSED!');

@@ -88,6 +88,18 @@ const CHIPS: Record<TutorDomain, ChipDef[]> = {
       icon: <Sparkles className="w-3 h-3 text-sky-500" />,
     },
   ],
+  sql: [
+    {
+      label: 'NULL & 3VL',
+      message: 'Проверь мой SQL-запрос на скрытые ловушки с NULL и трехзначной логикой.',
+      icon: <Sparkles className="w-3 h-3 text-indigo-500" />,
+    },
+    {
+      label: 'Схема на доске',
+      message: 'Нарисуй на Доске ИИ схему связей таблиц и покажи, где возможен JOIN Fan-Out или потеря строк.',
+      icon: <Sparkles className="w-3 h-3 text-indigo-500" />,
+    },
+  ],
 };
 
 interface Props {

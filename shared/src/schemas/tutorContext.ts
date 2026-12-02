@@ -36,9 +36,33 @@ export type TutorQuickActionChip = Static<typeof TutorQuickActionChipSchema>;
 export const TutorExecutionDiffSchema = Type.Object({
   missingRowsCount: Type.Optional(Type.Number()),
   unexpectedRowsCount: Type.Optional(Type.Number()),
-  mismatchSample: Type.Optional(Type.String())
+  mismatchSample: Type.Optional(Type.String()),
+  unexpectedMismatchSample: Type.Optional(Type.String()),
+  columnMismatch: Type.Optional(Type.Boolean()),
+  orderMismatch: Type.Optional(Type.Boolean()),
+  expectedColumns: Type.Optional(Type.Array(Type.String())),
+  actualColumns: Type.Optional(Type.Array(Type.String())),
+  expectedRowCount: Type.Optional(Type.Number()),
+  actualRowCount: Type.Optional(Type.Number())
 });
 export type TutorExecutionDiff = Static<typeof TutorExecutionDiffSchema>;
+
+export const TutorSqlTableColumnSchema = Type.Object({
+  name: Type.String(),
+  dataType: Type.String(),
+  nullable: Type.Boolean(),
+  isPrimaryKey: Type.Optional(Type.Boolean()),
+  isForeignKey: Type.Optional(Type.Boolean())
+});
+export type TutorSqlTableColumn = Static<typeof TutorSqlTableColumnSchema>;
+
+export const TutorSqlTableSummarySchema = Type.Object({
+  name: Type.String(),
+  rowCount: Type.Number(),
+  columns: Type.Array(TutorSqlTableColumnSchema),
+  sampleRows: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any())))
+});
+export type TutorSqlTableSummary = Static<typeof TutorSqlTableSummarySchema>;
 
 export const TutorCompanyContextSchema = Type.Object({
   companyId: Type.String({ minLength: 1 }),
@@ -142,6 +166,9 @@ export const TutorActiveContextSchema = Type.Object({
   compilerError: Type.Optional(Type.String()),
   runtimeError: Type.Optional(Type.String()),
   executionDiff: Type.Optional(TutorExecutionDiffSchema),
+  sqlTables: Type.Optional(Type.Array(TutorSqlTableSummarySchema)),
+  resultColumns: Type.Optional(Type.Array(Type.String())),
+  resultSampleRows: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Any()))),
 
   // Company Culture Context
   companyContext: Type.Optional(TutorCompanyContextSchema),

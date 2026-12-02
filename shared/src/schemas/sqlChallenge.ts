@@ -51,6 +51,21 @@ export const SqlChallengeSchema = Type.Object({
 });
 export type SqlChallenge = Static<typeof SqlChallengeSchema>;
 
+export const SqlSubmissionRecordSchema = Type.Object({
+  challengeId: Type.String({ minLength: 1 }),
+  status: Type.Union([Type.Literal('PASSED'), Type.Literal('FAILED')]),
+  score: Type.Number({ minimum: 0, maximum: 100 }),
+  executionTimeMs: Type.Optional(Type.Number({ minimum: 0 })),
+  updatedAt: Type.String()
+});
+export type SqlSubmissionRecord = Static<typeof SqlSubmissionRecordSchema>;
+
+export const SqlProgressResponseSchema = Type.Object({
+  solvedIds: Type.Array(Type.String()),
+  submissions: Type.Array(SqlSubmissionRecordSchema)
+});
+export type SqlProgressResponse = Static<typeof SqlProgressResponseSchema>;
+
 export const SqlResultDiffSchema = Type.Object({
   isMatched: Type.Boolean(),
   columnMismatch: Type.Boolean({ default: false }),

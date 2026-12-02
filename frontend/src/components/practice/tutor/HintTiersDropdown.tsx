@@ -49,6 +49,13 @@ const HINT_TIERS: Record<TutorDomain, HintTier[]> = {
     { label: 'Уровень 3: Пессимистические блокировки', sub: 'FOR UPDATE и SELECT FOR SHARE' },
     { label: 'Уровень 4: Outbox Pattern', sub: 'Транзакционный Outbox и dual-write' }
   ],
+  sql: [
+    { label: 'Уровень 0: Таблицы и связи', sub: 'Ключи PK/FK, фильтрация и базовые колонки' },
+    { label: 'Уровень 1: Ловушка NULL (3VL)', sub: 'NOT EXISTS vs NOT IN, COALESCE, IS DISTINCT FROM' },
+    { label: 'Уровень 2: Гранулярность 1:M', sub: 'Защита от JOIN Fan-Out и искажения агрегатов' },
+    { label: 'Уровень 3: Оконные функции и CTE', sub: 'DENSE_RANK vs RANK, PARTITION BY и порядок' },
+    { label: 'Уровень 4: Индексы и EXPLAIN', sub: 'B-Tree, селективность и избежание Seq Scan' }
+  ],
   testing: [
     { label: 'Уровень 0: Синтаксис', sub: 'Импорты, типы и компиляция' },
     { label: 'Уровень 1: Достижимость', sub: 'Какую ветку кода нужно вызвать' },
@@ -64,6 +71,7 @@ const DROPDOWN_LABELS: Record<TutorDomain, string> = {
   refactoring: 'Подсказка (Refactoring)',
   java21: 'Подсказка (Java 21)',
   transactions: 'Подсказка (ACID)',
+  sql: 'Подсказка (SQL)',
   testing: 'Подсказка (RIPR)'
 };
 

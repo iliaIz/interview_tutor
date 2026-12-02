@@ -53,6 +53,7 @@ export const AmbientVoicePill: React.FC = () => {
   const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
   const activeTransactionLabScenarioId = useAppStore((s) => s.activeTransactionLabScenarioId);
   const activeTopicBugHunt = useAppStore((s) => s.activeTopicBugHunt);
+  const activeCompanySubTab = useAppStore((s) => s.activeCompanySubTab);
 
   const isPracticeIdeActive =
     currentStudioTab === 'practice' &&
@@ -61,9 +62,12 @@ export const AmbientVoicePill: React.FC = () => {
   const isBugHuntIdeActive =
     currentStudioTab === 'incidents' &&
     activeTopicBugHunt !== null;
+  const isSqlIdeActive =
+    currentStudioTab === 'companies' &&
+    activeCompanySubTab === 'sql_arena';
 
   // In Unified Workbench Shells, headers host the Stealth Restore Pill cleanly
-  if (isPracticeIdeActive || isBugHuntIdeActive || isCopilotStealth) return null;
+  if (isPracticeIdeActive || isBugHuntIdeActive || isSqlIdeActive || isCopilotStealth) return null;
   if ((!isConnected && (!isError || dismissedError)) || isOpen) return null;
 
   return (

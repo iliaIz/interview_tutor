@@ -34,8 +34,17 @@ export class TreeEditDistanceGuard {
     'capture', 'getValue', 'await', 'untilAsserted', 'pollInterval', 'atMost', 'Duration'
   ]);
 
+  private static readonly SQL_KEYWORDS = new Set([
+    'select', 'from', 'where', 'join', 'inner', 'left', 'right', 'full', 'outer', 'cross', 'on',
+    'group', 'by', 'having', 'order', 'asc', 'desc', 'limit', 'offset', 'with', 'as', 'distinct',
+    'exists', 'not', 'in', 'and', 'or', 'is', 'null', 'true', 'false', 'case', 'when', 'then',
+    'else', 'end', 'over', 'partition', 'dense_rank', 'rank', 'row_number', 'sum', 'avg', 'count',
+    'min', 'max', 'coalesce', 'nullif', 'filter', 'interval', 'round', 'numeric', 'union', 'intersect',
+    'except', 'for', 'update', 'skip', 'locked', 'distinct_from', 'cast'
+  ]);
+
   /**
-   * Tokenizes Java code into a stream of normalized syntactic tokens:
+   * Tokenizes Java/SQL code into a stream of normalized syntactic tokens:
    * Keywords and testing primitives are kept intact;
    * Custom variable/method identifiers are normalized to '$ID' to detect structural plagiarism;
    * Literals are normalized to '$LIT';
@@ -44,18 +53,22 @@ export class TreeEditDistanceGuard {
   public static tokenize(code: string): string[] {
     if (!code) return [];
 
-    // 1. Remove comments
+    // 1. Remove Java/SQL comments
     const noComments = code
       .replace(/\/\*[\s\S]*?\*\//g, ' ')
-      .replace(/\/\/.*$/gm, ' ');
+      .replace(/\/\/.*$/gm, ' ')
+      .replace(/--.*$/gm, ' ');
 
     // 2. Tokenize by identifiers, strings, numbers, and operators
-    const rawTokens = noComments.match(/[a-zA-Z_$][a-zA-Z0-9_$]*|"[^"]*"|'[^']*'|==|!=|<=|>=|&&|\|\||->|::|\+\+|--|\+=|-=|\*=|\/=|[{}\[\](),;.<>=!+\-*\/%&|^~?:]|\d+/g) || [];
+    const rawTokens = noComments.match(/[a-zA-Z_$][a-zA-Z0-9_$]*|"[^"]*"|'[^']*'|==|!=|<>|<=|>=|&&|\|\||->|::|\+\+|--|\+=|-=|\*=|\/=|[{}\[\](),;.<>=!+\-*\/%&|^~?:]|\d+/g) || [];
 
     const normalized: string[] = [];
     for (const tok of rawTokens) {
+      const lower = tok.toLowerCase();
       if (this.JAVA_KEYWORDS.has(tok) || this.TESTING_KEYWORDS.has(tok)) {
         normalized.push(tok);
+      } else if (this.SQL_KEYWORDS.has(lower)) {
+        normalized.push(lower);
       } else if (tok.startsWith('"') || tok.startsWith("'") || /^\d+$/.test(tok)) {
         normalized.push('$LIT');
       } else if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(tok)) {
@@ -147,13 +160,13 @@ export class TreeEditDistanceGuard {
       };
     }
 
-    // Extract code blocks from markdown (```java ... ``` or ``` ... ```)
-    const codeBlockRegex = /```(?:java|typescript|javascript)?\s*([\s\S]*?)```/g;
+    // Extract code blocks from markdown (```java, ```sql, ```typescript, ```javascript, or ```)
+    const codeBlockRegex = /```(java|typescript|javascript|sql)?\s*([\s\S]*?)```/gi;
     let leakDetected = false;
     let maxSimilarity = 0.0;
     let matchedSnippetsCount = 0;
 
-    const redactedText = aiResponseText.replace(codeBlockRegex, (match, codeSnippet) => {
+    const redactedText = aiResponseText.replace(codeBlockRegex, (match, lang, codeSnippet) => {
       // Ignore tiny 1-2 line trivial snippets
       const lines = codeSnippet.trim().split(/\r?\n/);
       if (lines.length < 3) return match;
@@ -167,6 +180,14 @@ export class TreeEditDistanceGuard {
         if (sim >= threshold) {
           leakDetected = true;
           matchedSnippetsCount++;
+          if (String(lang || '').toLowerCase() === 'sql') {
+            return (
+              `\`\`\`sql\n` +
+              `-- 💡 [Socratic Guard]: Готовый SQL-запрос скрыт для самостоятельной проработки.\n` +
+              `-- Проверьте гранулярность таблиц, граничные условия дат и обработку NULL.\n` +
+              `\`\`\``
+            );
+          }
           return (
             `\`\`\`java\n` +
             `// 💡 [Socratic Guard]: Прямое решение скрыто для тренировки навыка.\n` +
@@ -186,5 +207,24 @@ export class TreeEditDistanceGuard {
       redactedText,
       matchedSnippetsCount
     };
+  }
+
+  public static guardRawSnippet(
+    rawSnippet: string,
+    targetSolutionSources: string[],
+    options: { leakThreshold?: number; isSocraticEnforced?: boolean } = {}
+  ): { leakDetected: boolean; maxSimilarity: number } {
+    const threshold = options.leakThreshold ?? 0.40;
+    const isSocratic = options.isSocraticEnforced ?? true;
+    if (!isSocratic || !rawSnippet?.trim() || !targetSolutionSources?.length) {
+      return { leakDetected: false, maxSimilarity: 0 };
+    }
+    let maxSimilarity = 0;
+    for (const target of targetSolutionSources) {
+      const sim = this.calculateSimilarity(rawSnippet, target);
+      if (sim > maxSimilarity) maxSimilarity = sim;
+      if (sim >= threshold) return { leakDetected: true, maxSimilarity };
+    }
+    return { leakDetected: false, maxSimilarity };
   }
 }

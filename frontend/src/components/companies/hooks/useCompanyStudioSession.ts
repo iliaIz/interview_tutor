@@ -100,6 +100,10 @@ export function useCompanyStudioSession(): UseCompanyStudioSessionReturn {
   const toggleOpen = usePracticeTutorStore((s) => s.toggleOpen);
 
   useEffect(() => {
+    setTargetSqlChallengeId(undefined);
+  }, [selectedCompanyProfileId, setTargetSqlChallengeId]);
+
+  useEffect(() => {
     if (!profile) {
       setActiveContext(null);
       return;
@@ -155,6 +159,16 @@ export function useCompanyStudioSession(): UseCompanyStudioSessionReturn {
 
   const openCopilot = useCallback(() => {
     if (!profile) return;
+    if (activeCompanySubTab === 'sql_arena') {
+      const store = usePracticeTutorStore.getState();
+      if (store.isCopilotStealth) {
+        store.exitStealthMode('tutor');
+      } else {
+        store.setRightDockTab('tutor');
+        toggleOpen(true);
+      }
+      return;
+    }
     setActiveContext(
       normalizeCompanyContext({
         profile,

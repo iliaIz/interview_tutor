@@ -1,18 +1,19 @@
 import { Response } from 'express';
 import { TreeEditDistanceGuard } from '../services/sandbox/TreeEditDistanceGuard';
+import type { TutorStreamEvent } from './practiceTutorWhiteboardLoop';
 
 /**
  * practiceTutorStreaming.ts
- * Streaming SSE writer & AST solution guard for Socratic Tutor over LlmGatewayClient (Spec 49).
+ * Streaming SSE writer & AST/SQL solution guard for Socratic Tutor over LlmGatewayClient (Spec 49 / 63).
  */
 
 export async function streamTutorSse(
-  deltaStream: AsyncIterable<string>,
+  eventStream: AsyncIterable<string | TutorStreamEvent>,
   res: Response,
   options: { targetSolutions: string[]; isSocratic: boolean }
 ): Promise<void> {
-  // Pull first chunk BEFORE flushing HTTP 200 SSE headers so pre-stream 429/503 errors can return JSON status cleanly
-  const iterator = deltaStream[Symbol.asyncIterator]();
+  // Pull first event BEFORE flushing HTTP 200 SSE headers so pre-stream 429/503 errors can return JSON status cleanly
+  const iterator = eventStream[Symbol.asyncIterator]();
   const firstStep = await iterator.next();
 
   res.writeHead(200, {
@@ -26,19 +27,32 @@ export async function streamTutorSse(
   const resWithFlush = res as unknown as { flush?: () => void };
   let accumulatedContent = '';
 
-  const emitDelta = (delta: string) => {
-    if (!delta) return;
-    accumulatedContent += delta;
-    res.write(`data: ${JSON.stringify({ delta })}\n\n`);
-    resWithFlush.flush?.();
+  const emitEvent = (raw: string | TutorStreamEvent) => {
+    if (!raw) return;
+    if (typeof raw === 'string') {
+      accumulatedContent += raw;
+      res.write(`data: ${JSON.stringify({ delta: raw })}\n\n`);
+      resWithFlush.flush?.();
+      return;
+    }
+    if (raw.type === 'whiteboard') {
+      res.write(`data: ${JSON.stringify({ whiteboard: raw.payload })}\n\n`);
+      resWithFlush.flush?.();
+      return;
+    }
+    if (raw.type === 'delta' && raw.delta) {
+      accumulatedContent += raw.delta;
+      res.write(`data: ${JSON.stringify({ delta: raw.delta })}\n\n`);
+      resWithFlush.flush?.();
+    }
   };
 
   if (!firstStep.done) {
-    emitDelta(firstStep.value);
+    emitEvent(firstStep.value);
     while (true) {
       const step = await iterator.next();
       if (step.done) break;
-      emitDelta(step.value);
+      emitEvent(step.value);
     }
   }
 

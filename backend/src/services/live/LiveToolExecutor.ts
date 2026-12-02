@@ -8,6 +8,7 @@ import { QuestionEvaluationRecordInput, QuestionEvaluationService, questionEvalu
 import { ProxySession, UpstreamTransportPort } from './liveSessionTypes';
 import { ToolAudioMutex } from './ToolAudioMutex';
 import { LiveWorkspaceStore, resolveWorkspaceFileMatch } from './LiveWorkspaceStore';
+import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
 import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell } from './liveWorkspaceHandlers';
 import { handleSubmitInterviewEvaluation } from './liveEvaluationToolDispatcher';
 import { handleInjectChaosFailure, handleRecordCandidateObservation, handleSubmitHiringCommitteeVerdict } from './liveSystemDesignToolDispatcher';
@@ -114,11 +115,21 @@ export function createDefaultToolPersistencePort(deps: {
     async readChallengeFileFromStore(challengeId, filePath) {
       try {
         const row = database.prepare('SELECT manifest_json FROM coding_challenges WHERE id = ? OR slug = ?').get(challengeId, challengeId) as any;
-        if (!row?.manifest_json) return null;
-        const parsed = JSON.parse(row.manifest_json);
-        if (!Array.isArray(parsed.workspaceFiles)) return null;
-        const workspaceFiles = parsed.workspaceFiles as Array<{ path?: string; content?: string }>;
-        const hit = resolveWorkspaceFileMatch(workspaceFiles, filePath).match;
+        if (row?.manifest_json) {
+          const parsed = JSON.parse(row.manifest_json);
+          if (!Array.isArray(parsed.workspaceFiles)) return null;
+          const workspaceFiles = parsed.workspaceFiles as Array<{ path?: string; content?: string }>;
+          const hit = resolveWorkspaceFileMatch(workspaceFiles, filePath).match;
+          return hit?.path && typeof hit.content === 'string' ? { path: hit.path, content: hit.content } : null;
+        }
+        const sql = findSqlChallengeById(challengeId);
+        if (!sql) return null;
+        const sqlFiles = [
+          { path: 'query.sql', content: sql.initialEditorSql || '-- SELECT ...\n' },
+          { path: 'schema.sql', content: sql.schemaSql || '' },
+          { path: 'seed.sql', content: sql.seedSql || '' }
+        ];
+        const hit = resolveWorkspaceFileMatch(sqlFiles, filePath).match;
         return hit?.path && typeof hit.content === 'string' ? { path: hit.path, content: hit.content } : null;
       } catch {
         return null;

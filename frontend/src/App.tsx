@@ -58,6 +58,7 @@ export const App: React.FC = () => {
   const activeTriageIncident = useAppStore((s) => s.activeTriageIncident);
   const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
   const activeTransactionLabScenarioId = useAppStore((s) => s.activeTransactionLabScenarioId);
+  const activeCompanySubTab = useAppStore((s) => s.activeCompanySubTab);
 
   const isPracticeIdeActive =
     currentStudioTab === 'practice' &&
@@ -66,13 +67,16 @@ export const App: React.FC = () => {
   const isBugHuntIdeActive =
     currentStudioTab === 'incidents' &&
     activeTopicBugHunt !== null;
-  const isUnifiedArenaIdeActive = isPracticeIdeActive || isBugHuntIdeActive;
+  const isSqlIdeActive =
+    currentStudioTab === 'companies' &&
+    activeCompanySubTab === 'sql_arena';
+  const isUnifiedArenaIdeActive = isPracticeIdeActive || isBugHuntIdeActive || isSqlIdeActive;
 
   React.useEffect(() => {
     if (isUnifiedArenaIdeActive && typeof window !== 'undefined') {
       window.scrollTo(0, 0);
     }
-  }, [isUnifiedArenaIdeActive, activePracticeChallenge?.id, activeTopicBugHunt?.topicId]);
+  }, [isUnifiedArenaIdeActive, activePracticeChallenge?.id, activeTopicBugHunt?.topicId, isSqlIdeActive]);
 
   React.useEffect(() => {
     // Initial Auth, Health & Dynamic Voice Config Discovery (mount-only)

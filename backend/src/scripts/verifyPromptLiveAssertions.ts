@@ -232,4 +232,54 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
   });
   assert(hrGuidedPrompt.includes('ДИРЕКТИВЫ АНТИ-СИКОФАНТИИ'), 'buildSystemPrompt(hr_tutor guided_zero_start) resolves via questionMatrixId and includes HR_ANTI_SYCOPHANCY_DIRECTIVES');
   assert(hrGuidedPrompt.includes('advance_hr_learning_step'), 'buildSystemPrompt(hr_tutor guided_zero_start) includes guided step directive');
+
+  // 7. Spec 63 T3: SQL Arena Live Voice sql_pair prompt + LiveWorkspaceStore resolution + anti-spoiler guard
+  const { getChallengeDomain } = require('../utils/challengeDomain');
+  const { LiveWorkspaceStore } = require('../services/live/LiveWorkspaceStore');
+  const { handleUpdateWhiteboard } = require('../services/live/liveWorkspaceHandlers');
+  assert(getChallengeDomain({ category: 'traps', track: 'sql', slug: 'sql-alfa-01' }) === 'sql', 'SQL challenge resolves to sql domain (not testing)');
+  assert(getChallengeDomain({ category: 'window_functions', track: 'sql', slug: 'sql-alfa-02 Повторные транзакции' }) === 'sql', 'Sliding-window SQL task resolves to sql domain (not lld/transactions)');
+
+  const sqlStore = LiveWorkspaceStore.resolve({
+    challengeId: 'sql-alfa-01',
+    sessionType: 'tutor',
+    tutorMode: 'sql_pair',
+    queryCodeSnippet: 'SELECT client_id FROM clients;'
+  });
+  const sqlResolved = sqlStore.getResolved();
+  assert(sqlResolved.topic.includes('Альфа-Банк'), 'LiveWorkspaceStore resolves Alfa Bank topic for sql-alfa-01');
+  assert(sqlResolved.workspaceManifest?.projectTree?.includes('schema.sql'), 'LiveWorkspaceStore builds virtual schema.sql file');
+  assert(sqlResolved.workspaceManifest?.projectTree?.includes('seed.sql'), 'LiveWorkspaceStore builds virtual seed.sql file');
+
+  const sqlLivePrompt = buildSystemPrompt({
+    sessionType: 'tutor',
+    tutorMode: 'sql_pair',
+    persona: 'senior_socratic',
+    bugTitle: sqlResolved.bugTitle,
+    questionText: sqlResolved.questionText,
+    bugExplanation: sqlResolved.bugExplanation,
+    referenceAnswer: sqlResolved.referenceAnswer,
+    codeSnippet: sqlResolved.codeSnippet,
+    workspaceManifest: sqlResolved.workspaceManifest
+  });
+  assert(sqlLivePrompt.includes('POSTGRESQL'), 'sql_pair live prompt sets PostgreSQL architect persona (not Java)');
+  assert(sqlLivePrompt.includes('update_whiteboard'), 'sql_pair live prompt permits update_whiteboard');
+  assert(sqlLivePrompt.includes('read_file'), 'sql_pair live prompt instructs read_file');
+
+  const mermaidRes = handleUpdateWhiteboard(
+    { action: 'write', title: 'ERD', language: 'mermaid', code: 'erDiagram\nclients ||--o{ cards : has' },
+    { callId: 'c1', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { tutorMode: 'sql_pair', questionId: 'sql-alfa-01' } as any }
+  );
+  assert(mermaidRes.clientEvent?.type === 'whiteboard_update', 'Mermaid update_whiteboard emits clientEvent in sql_pair');
+
+  const blockedSqlRes = handleUpdateWhiteboard(
+    {
+      action: 'write',
+      title: 'Spoiler',
+      language: 'sql',
+      code: sqlStore.getResolved().workspaceManifest?.files?.length ? require('../services/companies/sqlChallengeCatalog').findSqlChallengeById('sql-alfa-01').expectedQuery : ''
+    },
+    { callId: 'c2', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { tutorMode: 'sql_pair', questionId: 'sql-alfa-01' } as any }
+  );
+  assert(blockedSqlRes.result?.status === 'BLOCKED_SPOILER' && !blockedSqlRes.clientEvent, 'handleUpdateWhiteboard blocks full SQL expectedQuery leak in sql_pair');
 }

@@ -1,62 +1,143 @@
 import React from 'react';
-import { Database, ArrowLeft, ChevronDown } from 'lucide-react';
 import { SqlChallenge } from '@interview-prep/shared';
+import { ArrowLeft, CheckCircle2, Database } from 'lucide-react';
+import { ArenaSwitcherMenu } from '../practice/arena/ArenaSwitcherMenu';
 
-interface SqlArenaHeaderProps {
+export type SqlCompanyScope = 'active' | 'all';
+
+export interface SqlArenaHeaderProps {
   challenges: SqlChallenge[];
-  selectedId: string;
-  onSelectChallenge: (id: string) => void;
+  activeChallenge: SqlChallenge | null;
+  onSelectChallenge: (challengeId: string) => void;
   solvedIds: Set<string>;
-  onBackToCompanyTrack?: () => void;
+  companyId?: string | null;
   companyContextName?: string;
+  companyScope: SqlCompanyScope;
+  onChangeCompanyScope: (scope: SqlCompanyScope) => void;
+  totalCatalogCount: number;
+  onBackToCompanyTrack?: () => void;
+  dockHeaderSlot?: React.ReactNode;
+}
+
+export function formatBankTag(company?: string): string {
+  const c = (company || '').toLowerCase();
+  if (c.includes('alfa') || c.includes('альфа')) return '🅰️ Альфа';
+  if (c.includes('raiff') || c.includes('райфф')) return '🟡 Райфф';
+  return '🏢 Bank';
 }
 
 export const SqlArenaHeader: React.FC<SqlArenaHeaderProps> = ({
   challenges,
-  selectedId,
+  activeChallenge,
   onSelectChallenge,
   solvedIds,
+  companyId,
+  companyContextName,
+  companyScope,
+  onChangeCompanyScope,
+  totalCatalogCount,
   onBackToCompanyTrack,
-  companyContextName = 'Райффайзенбанк'
+  dockHeaderSlot
 }) => {
+  const activeBankShort = companyContextName?.includes('Альфа')
+    ? 'Альфа'
+    : companyContextName?.includes('Райфф')
+    ? 'Райффайзен'
+    : companyId?.includes('alfa')
+    ? 'Альфа'
+    : companyId?.includes('raiff')
+    ? 'Райффайзен'
+    : '';
+
   return (
-    <div className="bg-white/95 border border-pastel-border/80 rounded-2xl p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-      <div className="flex items-center gap-3">
+    <header className="h-12 border-b border-pastel-border/80 bg-white/95 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 shadow-2xs z-20">
+      {/* Left Cluster: Back button, Cross-Arena switcher & Title */}
+      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
         {onBackToCompanyTrack && (
           <button
+            type="button"
             onClick={onBackToCompanyTrack}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors flex items-center gap-1.5 text-xs font-semibold"
+            className="flex items-center gap-1 px-2 py-1 rounded-xl hover:bg-pastel-rose/30 text-pastel-muted hover:text-pastel-accentRoseText text-xs font-bold transition cursor-pointer shrink-0"
+            title="Вернуться в профиль компании"
           >
-            <ArrowLeft className="w-4 h-4" /> Назад в {companyContextName}
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+            <span className="hidden xl:inline">{activeBankShort || 'Компания'}</span>
           </button>
         )}
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200 flex items-center gap-1">
-              <Database className="w-3 h-3 text-amber-600" /> PostgreSQL 16 WASM
-            </span>
-            <span className="text-xs text-pastel-muted font-mono">0 MB Server Load</span>
-          </div>
-          <h1 className="text-lg sm:text-xl font-extrabold text-pastel-text tracking-tight mt-0.5">
-            Интерактивная SQL Арена: Финтех-Ловушки
-          </h1>
+
+        <ArenaSwitcherMenu
+          onBeforeNavigate={() => {
+            onBackToCompanyTrack?.();
+            return true;
+          }}
+        />
+
+        <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0">
+          <Database className="w-3.5 h-3.5 text-emerald-600" />
+          <span className="hidden md:inline">PostgreSQL 16</span>
         </div>
+
+        {/* Company Scope Switcher */}
+        {activeBankShort && (
+          <div className="hidden md:flex items-center bg-slate-100 p-0.5 rounded-xl border border-pastel-border text-[11px] font-bold shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeCompanyScope('active')}
+              className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                companyScope === 'active'
+                  ? 'bg-white text-pastel-accentRoseText shadow-2xs'
+                  : 'text-pastel-muted hover:text-pastel-text'
+              }`}
+            >
+              Только {activeBankShort}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeCompanyScope('all')}
+              className={`px-2 py-0.5 rounded-lg transition cursor-pointer ${
+                companyScope === 'all'
+                  ? 'bg-white text-pastel-text shadow-2xs'
+                  : 'text-pastel-muted hover:text-pastel-text'
+              }`}
+            >
+              Все ({totalCatalogCount})
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="relative min-w-[280px]">
+      {/* Center: Challenge Selector with bank attribution & solved checkmark */}
+      <div className="flex-1 min-w-0 max-w-md flex items-center gap-2">
         <select
-          value={selectedId}
+          value={activeChallenge?.id || ''}
           onChange={(e) => onSelectChallenge(e.target.value)}
-          className="w-full appearance-none bg-slate-50 border border-pastel-border/80 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800 pr-8 focus:outline-none focus:ring-2 focus:ring-pastel-accentIndigo/40"
+          aria-label="Выбор SQL задачи"
+          className="w-full px-2.5 py-1.5 rounded-xl bg-pastel-bg/80 border border-pastel-border text-xs font-bold text-pastel-text focus:outline-hidden focus:border-pastel-accentRose cursor-pointer truncate"
         >
-          {challenges.map((c, i) => (
-            <option key={c.id} value={c.id}>
-              {i + 1}. {c.title} {solvedIds.has(c.id) ? '✓' : ''}
-            </option>
-          ))}
+          {challenges.map((ch, idx) => {
+            const bank = formatBankTag(ch.companyContext?.company);
+            const check = solvedIds.has(ch.id) ? '✓ ' : '';
+            return (
+              <option key={ch.id} value={ch.id}>
+                {check}{idx + 1}. [{bank}] {ch.title}
+              </option>
+            );
+          })}
         </select>
-        <ChevronDown className="w-4 h-4 text-pastel-muted absolute right-2.5 top-2.5 pointer-events-none" />
+
+        {activeChallenge && solvedIds.has(activeChallenge.id) && (
+          <span
+            className="hidden xl:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold shrink-0"
+            title="Задача зачтена в Company Readiness Index"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Зачтена
+          </span>
+        )}
       </div>
-    </div>
+
+      {/* Right Cluster: Copilot / Whiteboard Dock Controls + Stealth Pill */}
+      <div className="flex items-center gap-1.5 shrink-0">{dockHeaderSlot}</div>
+    </header>
   );
 };

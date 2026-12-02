@@ -1,115 +1,91 @@
 import React from 'react';
 import { SqlResultDiff } from '@interview-prep/shared';
-import { AlertCircle, CheckCircle2, ArrowRight, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ArrowRightLeft } from 'lucide-react';
+import { SqlDataGrid } from './SqlDataGrid';
 
-interface SqlDiffViewerProps {
+export interface SqlDiffViewerProps {
   diff: SqlResultDiff;
+}
+
+function collectColumns(rows: Record<string, any>[], fallbackCols: string[]): string[] {
+  if (rows.length === 0) return fallbackCols;
+  return Array.from(new Set([...fallbackCols, ...Object.keys(rows[0])]));
 }
 
 export const SqlDiffViewer: React.FC<SqlDiffViewerProps> = ({ diff }) => {
   if (diff.isMatched) {
     return (
-      <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 text-emerald-900 flex items-start gap-3">
-        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+      <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/30 flex items-center gap-3">
+        <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
         <div>
-          <h4 className="text-sm font-bold text-emerald-950">
-            Идеальное совпадение выборки! (100% Match)
-          </h4>
-          <p className="text-xs text-emerald-800 mt-1">
-            Колонки, количество строк и значения полностью соответствуют эталонному решению.
+          <h4 className="text-sm font-bold text-emerald-300">Полное совпадение с эталоном!</h4>
+          <p className="text-xs text-emerald-400/80">
+            Все {diff.expectedRowCount} строк и все колонки идентичны ожидаемому набору данных.
           </p>
         </div>
       </div>
     );
   }
 
+  const missingCols = collectColumns(diff.missingRows, diff.expectedColumns);
+  const unexpectedCols = collectColumns(diff.unexpectedRows, diff.actualColumns);
+
   return (
-    <div className="space-y-3 font-sans text-xs">
-      {/* Column Mismatch Warning */}
-      {diff.columnMismatch && (
-        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <span className="font-bold text-xs">Несовпадение структуры колонок:</span>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-              <span className="text-pastel-muted">Ожидалось:</span>
-              <span className="font-bold text-emerald-700 bg-white px-1.5 py-0.5 rounded border border-emerald-200">
-                {diff.expectedColumns.join(', ') || '(нет)'}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5 text-pastel-muted" />
-              <span className="text-pastel-muted">Получено:</span>
-              <span className="font-bold text-rose-700 bg-white px-1.5 py-0.5 rounded border border-rose-200">
-                {diff.actualColumns.join(', ') || '(нет)'}
-              </span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Row Count Mismatch */}
-      {diff.expectedRowCount !== diff.actualRowCount && (
-        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between font-mono text-xs">
-          <span className="font-sans font-semibold flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
-            Несовпадение количества строк:
-          </span>
-          <span>
-            Ожидалось <strong className="text-emerald-700">{diff.expectedRowCount}</strong>, фактически получено{' '}
-            <strong className="text-rose-700">{diff.actualRowCount}</strong>
-          </span>
-        </div>
-      )}
-
-      {/* Order Mismatch Warning */}
-      {diff.orderMismatch && (
-        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <span className="font-bold">Нарушен порядок сортировки (ORDER BY):</span>
-            <p className="text-[11px] text-amber-800 mt-0.5">
-              Все строки присутствуют в выборке, но порядок строк не соответствует требованию задачи.
+    <div className="space-y-4">
+      {/* Status Banner */}
+      <div className="p-3.5 rounded-xl bg-rose-950/30 border border-rose-500/30 flex items-start gap-3">
+        <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+        <div className="space-y-1 text-xs">
+          <h4 className="text-sm font-bold text-rose-300">Обнаружены расхождения с эталонным ответом</h4>
+          {diff.columnMismatch && (
+            <p className="text-rose-200/90">
+              Колонки не совпадают. Ожидались:{' '}
+              <code className="bg-rose-950 px-1.5 py-0.5 rounded font-mono text-emerald-300">
+                [{diff.expectedColumns.join(', ')}]
+              </code>
+              , получены:{' '}
+              <code className="bg-rose-950 px-1.5 py-0.5 rounded font-mono text-rose-300">
+                [{diff.actualColumns.join(', ')}]
+              </code>
             </p>
-          </div>
+          )}
+          {diff.expectedRowCount !== diff.actualRowCount && (
+            <p className="text-amber-300">
+              Количество строк: ожидалось <b>{diff.expectedRowCount}</b>, получено <b>{diff.actualRowCount}</b>.
+            </p>
+          )}
+          {diff.orderMismatch && (
+            <p className="text-amber-300 flex items-center gap-1.5">
+              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+              Набор строк совпал, но нарушен порядок сортировки (<code className="font-mono">ORDER BY</code>).
+            </p>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Missing Expected Rows */}
+      {/* Missing rows grid */}
       {diff.missingRows.length > 0 && (
         <div className="space-y-1.5">
-          <span className="text-xs font-bold text-rose-700 flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-rose-500" />
-            Пропущенные эталонные строки ({diff.missingRows.length}):
-          </span>
-          <div className="max-h-36 overflow-y-auto space-y-1 font-mono text-[11px]">
-            {diff.missingRows.map((row, idx) => (
-              <div
-                key={idx}
-                className="p-2 rounded-lg bg-rose-50/80 border border-rose-200 text-rose-900 truncate"
-              >
-                {JSON.stringify(row)}
-              </div>
-            ))}
-          </div>
+          <h5 className="text-xs font-bold text-amber-300 flex items-center justify-between">
+            <span>Пропущенные эталонные строки ({diff.missingRows.length})</span>
+            {diff.missingRows.length > 10 && (
+              <span className="text-[11px] text-slate-400 font-normal">показаны первые 10</span>
+            )}
+          </h5>
+          <SqlDataGrid columns={missingCols} rows={diff.missingRows.slice(0, 10)} />
         </div>
       )}
 
-      {/* Unexpected Returned Rows */}
+      {/* Unexpected extra rows grid */}
       {diff.unexpectedRows.length > 0 && (
         <div className="space-y-1.5">
-          <span className="text-xs font-bold text-amber-700 flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-amber-500" />
-            Лишние непредусмотренные строки ({diff.unexpectedRows.length}):
-          </span>
-          <div className="max-h-36 overflow-y-auto space-y-1 font-mono text-[11px]">
-            {diff.unexpectedRows.map((row, idx) => (
-              <div
-                key={idx}
-                className="p-2 rounded-lg bg-amber-50/80 border border-amber-200 text-amber-900 truncate"
-              >
-                {JSON.stringify(row)}
-              </div>
-            ))}
-          </div>
+          <h5 className="text-xs font-bold text-rose-300 flex items-center justify-between">
+            <span>Лишние строки в вашем результате ({diff.unexpectedRows.length})</span>
+            {diff.unexpectedRows.length > 10 && (
+              <span className="text-[11px] text-slate-400 font-normal">показаны первые 10</span>
+            )}
+          </h5>
+          <SqlDataGrid columns={unexpectedCols} rows={diff.unexpectedRows.slice(0, 10)} />
         </div>
       )}
     </div>

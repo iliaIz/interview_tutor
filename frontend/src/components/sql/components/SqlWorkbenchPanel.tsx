@@ -1,78 +1,201 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
-import { sql } from '@codemirror/lang-sql';
+import { PostgreSQL, sql } from '@codemirror/lang-sql';
+import { Bot, Database, Play, RotateCcw, Terminal, Zap } from 'lucide-react';
+import type { TutorSqlTableSummary } from '@interview-prep/shared/tutor';
 import { luxuryPastelTheme } from '../../practice/editorTheme';
-import { Database, Bot, RotateCcw, Play } from 'lucide-react';
+import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
+import { NativeModalDialog } from '../../shared/NativeModalDialog';
 
 export interface SqlWorkbenchPanelProps {
   editorSql: string;
-  setEditorSql: (val: string) => void;
-  isExecuting: boolean;
-  onRunQuery: () => void;
+  onEditorSqlChange: (value: string) => void;
+  onRun: () => void;
+  onRunScratch?: () => void;
+  onRunExplain?: () => void;
   onReset: () => void;
-  onOpenCopilot: () => void;
+  isExecuting: boolean;
+  isScratchExecuting?: boolean;
+  sqlTables?: TutorSqlTableSummary[];
+  onAskTutor?: () => void;
 }
 
 export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
   editorSql,
-  setEditorSql,
-  isExecuting,
-  onRunQuery,
+  onEditorSqlChange,
+  onRun,
+  onRunScratch,
+  onRunExplain,
   onReset,
-  onOpenCopilot
+  isExecuting,
+  isScratchExecuting = false,
+  sqlTables = [],
+  onAskTutor
 }) => {
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  const sqlExtensions = useMemo(() => {
+    const schema: Record<string, string[]> = {};
+    for (const table of sqlTables) {
+      schema[table.name] = table.columns.map((c) => c.name);
+    }
+    return [
+      sql({
+        dialect: PostgreSQL,
+        schema,
+        upperCaseKeywords: true
+      })
+    ];
+  }, [sqlTables]);
+
   return (
-    <div className="bg-white border border-pastel-border/80 rounded-2xl overflow-hidden shadow-sm flex flex-col">
-      <div className="flex items-center justify-between px-3.5 py-2 bg-slate-50 border-b border-pastel-border/60">
-        <span className="text-xs font-bold text-slate-700 font-mono flex items-center gap-1.5">
-          <Database className="w-3.5 h-3.5 text-indigo-600" />
-          Редактор SQL-запроса
-        </span>
-        <div className="flex items-center gap-2">
+    <div
+      className="flex flex-col flex-1 min-h-0 bg-white border border-pastel-border rounded-2xl overflow-hidden shadow-xs"
+      onKeyDown={(e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isExecuting) {
+          e.preventDefault();
+          onRun();
+        }
+      }}
+    >
+      {/* Toolbar */}
+      <div className="shrink-0 bg-pastel-bg/80 border-b border-pastel-border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-bold text-pastel-text">
+          <Database className="w-3.5 h-3.5 text-emerald-600" />
+          <span>query.sql</span>
+          <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+            Ctrl+Enter
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onAskTutor && (
+            <button
+              type="button"
+              onClick={onAskTutor}
+              className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 text-xs font-bold flex items-center gap-1 hover:bg-purple-100 transition cursor-pointer"
+              title="Открыть Socratic AI-Напарника"
+            >
+              <Bot className="w-3.5 h-3.5" />
+              Напарник
+            </button>
+          )}
           <button
-            onClick={onOpenCopilot}
-            className="px-2.5 py-1 text-[11px] font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300/80 rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
-            title="Открыть AI-Напарника с контекстом текущей SQL-задачи"
+            type="button"
+            onClick={() => setConfirmResetOpen(true)}
+            disabled={isExecuting || isScratchExecuting}
+            className="px-2.5 py-1 rounded-lg bg-white border border-pastel-border text-xs font-semibold text-pastel-muted hover:text-pastel-text cursor-pointer disabled:opacity-40 flex items-center gap-1 transition"
           >
-            <Bot className="w-3.5 h-3.5 text-amber-700" />
-            <span>AI-Напарник</span>
+            <RotateCcw className="w-3 h-3" />
+            Сброс
           </button>
+          {onRunScratch && (
+            <button
+              type="button"
+              onClick={onRunScratch}
+              disabled={isExecuting || isScratchExecuting}
+              title="Выполнить как песочницу (BEGIN...ROLLBACK, не меняет БД проверки)"
+              className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer disabled:opacity-40 flex items-center gap-1 transition"
+            >
+              <Terminal className="w-3 h-3" />
+              Scratch
+            </button>
+          )}
+          {onRunExplain && (
+            <button
+              type="button"
+              onClick={onRunExplain}
+              disabled={isExecuting || isScratchExecuting}
+              title="Построить реальный план EXPLAIN (ANALYZE, BUFFERS)"
+              className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer disabled:opacity-40 flex items-center gap-1 transition"
+            >
+              <Zap className="w-3 h-3 text-amber-500" />
+              EXPLAIN
+            </button>
+          )}
           <button
-            onClick={onReset}
-            className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors flex items-center gap-1 cursor-pointer"
+            type="button"
+            onClick={onRun}
+            disabled={isExecuting || isScratchExecuting}
+            className="px-3.5 py-1 rounded-lg bg-gradient-to-r from-pastel-accentRose to-pink-500 hover:opacity-95 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition"
           >
-            <RotateCcw className="w-3 h-3" /> Сброс
-          </button>
-          <button
-            onClick={onRunQuery}
-            disabled={isExecuting}
-            className="px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-xl transition-all shadow-sm flex items-center gap-1.5 active:scale-95"
-          >
-            {isExecuting ? (
-              <>
-                <div className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                <span>Выполнение...</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Выполнить (Ctrl+Enter)</span>
-              </>
-            )}
+            <Play className="w-3 h-3 fill-current" />
+            {isExecuting ? 'Выполняется...' : 'Проверить SQL'}
           </button>
         </div>
       </div>
 
-      <div className="min-h-[180px] max-h-[260px] overflow-auto">
+      {/* CodeMirror 6 PostgreSQL 16 Editor */}
+      <div className="flex-1 min-h-0 overflow-y-auto text-sm">
         <CodeMirror
           value={editorSql}
           height="100%"
-          extensions={[sql()]}
+          className="h-full"
           theme={luxuryPastelTheme}
-          onChange={(val) => setEditorSql(val)}
-          className="text-xs font-mono"
+          extensions={sqlExtensions}
+          basicSetup={{
+            lineNumbers: true,
+            foldGutter: true,
+            highlightActiveLine: true,
+            autocompletion: true,
+            closeBrackets: true
+          }}
+          onUpdate={(viewUpdate) => {
+            if (viewUpdate.selectionSet) {
+              const main = viewUpdate.state.selection.main;
+              if (!main.empty) {
+                const doc = viewUpdate.state.doc;
+                const text = doc.sliceString(main.from, main.to).trim();
+                if (text.length >= 2) {
+                  const startLine = doc.lineAt(main.from).number;
+                  const endLine = doc.lineAt(main.to).number;
+                  useSelectionFocusStore.getState().setFocus({
+                    zone: 'code',
+                    text,
+                    fileName: 'query.sql',
+                    language: 'sql',
+                    startLine: Math.min(startLine, endLine),
+                    endLine: Math.max(startLine, endLine),
+                    timestamp: Date.now()
+                  });
+                }
+              }
+            }
+          }}
+          onChange={(val) => onEditorSqlChange(val)}
         />
       </div>
+
+      <NativeModalDialog
+        isOpen={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        ariaLabel="Подтверждение сброса SQL-запроса"
+        panelClassName="relative w-full max-w-md rounded-2xl bg-white border border-pastel-border p-5 shadow-2xl"
+      >
+        <h3 className="text-base font-extrabold text-pastel-text">Сбросить запрос в query.sql?</h3>
+        <p className="mt-1.5 text-xs text-pastel-muted leading-relaxed">
+          Текущий код в редакторе будет заменён на стартовый шаблон задачи.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmResetOpen(false)}
+            className="px-3.5 py-1.5 rounded-xl border border-pastel-border text-xs font-bold text-pastel-muted hover:text-pastel-text cursor-pointer"
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmResetOpen(false);
+              onReset();
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-pastel-accentRose text-white text-xs font-bold cursor-pointer hover:opacity-95"
+          >
+            Сбросить
+          </button>
+        </div>
+      </NativeModalDialog>
     </div>
   );
 };

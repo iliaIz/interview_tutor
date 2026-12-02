@@ -12,6 +12,7 @@ export type TutorDomain =
   | 'concurrency'
   | 'transactions'
   | 'lld'
+  | 'sql'
   | 'testing';
 
 export interface DomainInput {
@@ -141,5 +142,6 @@ export const DOMAIN_LABELS: Record<TutorDomain, string> = {
   concurrency: 'Многопоточность (Loom & JMM)',
   transactions: 'Spring Transactions (ACID)',
   lld: 'LLD & Machine Coding',
+  sql: 'PostgreSQL 16 (SQL Арена)',
   testing: 'Тестирование & Мутации',
 };

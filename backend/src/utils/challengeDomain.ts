@@ -1,4 +1,4 @@
-export type ChallengeDomain = 'lld' | 'transactions' | 'concurrency' | 'testing' | 'refactoring' | 'java21';
+export type ChallengeDomain = 'lld' | 'transactions' | 'concurrency' | 'testing' | 'refactoring' | 'java21' | 'sql';
 
 export interface ChallengeDomainQuery {
   category?: string | null;
@@ -26,6 +26,19 @@ export function getChallengeDomain(query: ChallengeDomainQuery): ChallengeDomain
   const slug = normalizeCategorySlug(query.slug);
 
   // 1. Primary explicit category & track matching
+  if (
+    category.includes('sql') ||
+    track.includes('sql') ||
+    slug.startsWith('sql ') ||
+    category === 'joins & subqueries' ||
+    category === 'window functions' ||
+    category === 'aggregations' ||
+    category === 'financial analytics' ||
+    category === 'traps'
+  ) {
+    return 'sql';
+  }
+
   if (category.includes('machine coding') || category.includes('lld') || track.includes('lld')) {
     return 'lld';
   }

@@ -226,4 +226,51 @@ console.log('🧪 Starting Polymorphic Tutor Prompt Builder Test Suite...');
   console.log('✅ Incidents arena prompt preservation & Spec 62 role/truth modes: PASSED');
 }
 
+// 6. Spec 63 T3: SQL Arena prompt enrichment (table schema, column/order diff, selection, whiteboard, update_whiteboard directive)
+{
+  const sqlPrompt = buildPolymorphicTutorSystemPrompt({
+    arena: 'sql_arena',
+    entityId: 'sql-alfa-01',
+    entityTitle: 'Поиск спящих клиентов с активными картами',
+    domain: 'sql',
+    persona: 'senior_socratic',
+    assistanceLevel: 2,
+    instructions: 'Найдите клиентов с ACTIVE картой без транзакций в 2025 году.',
+    activeCodeOrQuery: 'SELECT client_id FROM clients WHERE client_id NOT IN (SELECT client_id FROM transactions);',
+    selectedCodeSnippet: 'NOT IN (SELECT client_id FROM transactions)',
+    cursorLine: 2,
+    activeWhiteboardSnippet: { title: 'ERD', language: 'mermaid', code: 'erDiagram\nclients ||--o{ cards : has' },
+    sqlTables: [
+      {
+        name: 'clients',
+        rowCount: 4,
+        columns: [
+          { name: 'client_id', dataType: 'integer', nullable: false, isPrimaryKey: true },
+          { name: 'full_name', dataType: 'text', nullable: false }
+        ]
+      }
+    ],
+    executionDiff: {
+      missingRowsCount: 1,
+      unexpectedRowsCount: 0,
+      columnMismatch: true,
+      orderMismatch: false,
+      expectedColumns: ['client_id', 'full_name'],
+      actualColumns: ['client_id'],
+      expectedRowCount: 1,
+      actualRowCount: 0,
+      mismatchSample: JSON.stringify({ client_id: 2, full_name: 'Bob' })
+    },
+    companyContext: { companyId: 'alfa_digital', companyName: 'Альфа-Банк (Alfa Digital)' },
+    quickActionChips: []
+  });
+  assert.ok(sqlPrompt.includes('Альфа-Банк'), 'SQL prompt includes company attribution');
+  assert.ok(sqlPrompt.includes('clients (4 стр.)'), 'SQL prompt includes live DB table structure');
+  assert.ok(sqlPrompt.includes('Несовпадение колонок'), 'SQL prompt reports column mismatch explicitly');
+  assert.ok(sqlPrompt.includes('ВЫДЕЛЕННЫЙ ФРАГМЕНТ КАНДИДАТА'), 'SQL prompt includes selected code snippet');
+  assert.ok(sqlPrompt.includes('update_whiteboard'), 'SQL prompt explicitly directs model to use update_whiteboard');
+  assert.ok(!sqlPrompt.includes('undefined'), 'SQL prompt must never contain undefined');
+  console.log('✅ Spec 63 SQL Arena prompt builder enrichment: PASSED');
+}
+
 console.log('🎉 All Polymorphic Prompt Builder tests passed deterministically in 0ms!');
