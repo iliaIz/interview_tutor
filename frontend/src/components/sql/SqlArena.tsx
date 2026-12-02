@@ -242,9 +242,9 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
         style={isDesktopLg ? ({ '--copilot-w': gridTracks.copilotTrack, gridTemplateColumns } as React.CSSProperties) : undefined}
         className="flex-1 min-h-0 flex lg:grid overflow-hidden relative"
       >
-        <div className="flex-1 min-w-0 h-full min-h-0 overflow-hidden p-2.5 sm:p-3.5">
-          <div className="h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-            <div className="lg:col-span-5 flex flex-col min-h-0 bg-white/90 border border-pastel-border rounded-2xl overflow-hidden shadow-xs">
+        <div className="flex-1 min-w-0 h-full min-h-0 overflow-y-auto lg:overflow-hidden p-2.5 sm:p-3.5">
+          <div className="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+            <div className="lg:col-span-5 flex flex-col min-h-[260px] lg:min-h-0 bg-white/90 border border-pastel-border rounded-2xl overflow-hidden shadow-xs">
               <div className="shrink-0 bg-pastel-bg/80 border-b border-pastel-border px-2.5 pt-2 flex items-center gap-1 overflow-x-auto">
                 {leftTabs.map((t) => (
                   <button

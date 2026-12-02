@@ -12,7 +12,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { CodeViewer } from '../CodeViewer';
+import { IsInsidePreContext, MarkdownCodeNode } from '../MarkdownRenderer';
 import { Question } from '../../store/useAppStore';
 import { TUTOR_MODES, TutorMode, getTutorModeLabel } from './studyTypes';
 
@@ -179,7 +179,9 @@ export const StudyFlashcard: React.FC<StudyFlashcardProps> = ({
                     remarkPlugins={[remarkGfm]}
                     components={{
                       pre: ({ children }: any) => (
-                        <div className="my-3 w-full max-w-full min-w-0">{children}</div>
+                        <IsInsidePreContext.Provider value={true}>
+                          <div className="my-3 w-full max-w-full min-w-0">{children}</div>
+                        </IsInsidePreContext.Provider>
                       ),
                       h3: ({ node, ...props }) => (
                         <h3 className="text-base font-bold text-pastel-accentViolet mt-5 mb-2 flex items-center gap-2" {...props} />
@@ -210,28 +212,7 @@ export const StudyFlashcard: React.FC<StudyFlashcardProps> = ({
                       td: ({ node, ...props }) => (
                         <td className="px-3 sm:px-4 py-2 sm:py-3 border-b border-pastel-border/50 align-top break-anywhere" {...props} />
                       ),
-                      code: ({ node, inline, className, children, ...props }: any) => {
-                        const codeStr = String(children).replace(/\n$/, '');
-                        const match = /language-(\w+)/.exec(className || '');
-                        const lang = match ? match[1] : 'java';
-
-                        if (!inline && (className || codeStr.includes('\n'))) {
-                          return (
-                            <div className="my-2.5 w-full max-w-full min-w-0">
-                              <CodeViewer
-                                code={codeStr}
-                                language={lang}
-                                title={`${lang.toUpperCase()} • Code Snippet`}
-                              />
-                            </div>
-                          );
-                        }
-                        return (
-                          <code className="px-1.5 py-0.5 rounded-md bg-pastel-lavender/60 text-pastel-accentViolet font-mono text-[11px] sm:text-xs font-semibold break-anywhere [word-break:break-word]" {...props}>
-                            {children}
-                          </code>
-                        );
-                      }
+                      code: ({ node: _node, ...props }: any) => <MarkdownCodeNode {...props} />
                     }}
                   >
                     {currentQuestion.answer}

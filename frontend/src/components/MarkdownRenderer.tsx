@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useContext, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CodeViewer } from './CodeViewer';
@@ -7,45 +7,75 @@ export interface MarkdownRendererProps {
   content: string;
   className?: string;
   compact?: boolean;
+  defaultCodeLanguage?: string;
 }
+
+export const IsInsidePreContext = React.createContext(false);
+
+interface MarkdownCodeProps extends React.HTMLAttributes<HTMLElement> {
+  className?: string;
+  children?: React.ReactNode;
+  compact?: boolean;
+  defaultCodeLanguage?: string;
+}
+
+export const MarkdownCodeNode: React.FC<MarkdownCodeProps> = ({
+  className: codeClass,
+  children,
+  compact = false,
+  defaultCodeLanguage = 'java',
+  ...props
+}) => {
+  const isInsidePre = useContext(IsInsidePreContext);
+  const match = /language-([\w-]+)/.exec(codeClass || '');
+  const language = match ? match[1] : defaultCodeLanguage;
+  const rawCode = String(children ?? '').replace(/\n$/, '');
+
+  if (isInsidePre) {
+    const isDiff = language === 'diff' || language === 'patch';
+    return (
+      <div className="my-2.5 w-full max-w-full min-w-0">
+        <CodeViewer
+          code={rawCode}
+          language={isDiff ? 'java' : language}
+          isDiff={isDiff}
+          showLineNumbers={!compact}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <code
+      className="px-1.5 py-0.5 mx-0.5 rounded-md bg-pastel-lavender/60 text-pastel-accentViolet font-mono text-[0.88em] font-semibold border border-pastel-accentViolet/25 shadow-2xs break-anywhere [word-break:break-word]"
+      {...props}
+    >
+      {children}
+    </code>
+  );
+};
 
 const MarkdownRendererComponent: React.FC<MarkdownRendererProps> = ({
   content,
   className = '',
   compact = false,
+  defaultCodeLanguage = 'java',
 }) => {
-  if (!content) return null;
-
   const markdownComponents = useMemo(() => ({
     pre({ children }: any) {
-      return <div className="my-2.5 w-full max-w-full min-w-0">{children}</div>;
-    },
-    code({ inline, className: codeClass, children, ...props }: any) {
-      const match = /language-(\w+)/.exec(codeClass || '');
-      const language = match ? match[1] : 'java';
-      const rawCode = String(children).replace(/\n$/, '');
-
-      if (!inline) {
-        const isDiff = language === 'diff' || language === 'patch';
-        return (
-          <div className="my-2.5 w-full max-w-full min-w-0">
-            <CodeViewer
-              code={rawCode}
-              language={isDiff ? 'java' : language}
-              isDiff={isDiff}
-              showLineNumbers={!compact}
-            />
-          </div>
-        );
-      }
-
       return (
-        <code
-          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-pastel-lavender/50 text-pastel-accentViolet font-mono text-[0.88em] font-semibold border border-pastel-accentViolet/25 shadow-2xs break-anywhere [word-break:break-word]"
-          {...props}
-        >
-          {children}
-        </code>
+        <IsInsidePreContext.Provider value={true}>
+          <div className="my-2.5 w-full max-w-full min-w-0">{children}</div>
+        </IsInsidePreContext.Provider>
+      );
+    },
+    code({ node: _node, ...codeProps }: any) {
+      return (
+        <MarkdownCodeNode
+          compact={compact}
+          defaultCodeLanguage={defaultCodeLanguage}
+          {...codeProps}
+        />
       );
     },
     p({ children }: any) {
@@ -114,7 +144,9 @@ const MarkdownRendererComponent: React.FC<MarkdownRendererProps> = ({
         </a>
       );
     }
-  }), [compact]);
+  }), [compact, defaultCodeLanguage]);
+
+  if (!content) return null;
 
   return (
     <div className={`markdown-content leading-relaxed break-anywhere ${className}`}>
@@ -130,4 +162,3 @@ const MarkdownRendererComponent: React.FC<MarkdownRendererProps> = ({
 
 export const MarkdownRenderer = React.memo(MarkdownRendererComponent);
 export default MarkdownRenderer;
-

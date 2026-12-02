@@ -126,10 +126,11 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
       </div>
 
       {/* CodeMirror 6 PostgreSQL 16 Editor */}
-      <div className="flex-1 min-h-0 overflow-y-auto text-sm">
+      <div className="flex-1 min-h-[160px] overflow-hidden text-sm [&_.cm-theme]:h-full [&_.cm-editor]:h-full [&_.cm-scroller]:overflow-auto">
         <CodeMirror
           value={editorSql}
           height="100%"
+          minHeight="160px"
           className="h-full"
           theme={luxuryPastelTheme}
           extensions={sqlExtensions}

@@ -76,7 +76,11 @@ export const SqlChallengeDetailCard: React.FC<SqlChallengeDetailCardProps> = ({
       )}
 
       <div className="rounded-xl bg-white border border-pastel-border p-3.5">
-        <MarkdownRenderer content={challenge.instructionsMarkdown} compact />
+        <MarkdownRenderer
+          content={challenge.instructionsMarkdown}
+          compact
+          defaultCodeLanguage="sql"
+        />
       </div>
 
       {trapDesc && (
@@ -116,7 +120,11 @@ export const SqlChallengeDetailCard: React.FC<SqlChallengeDetailCardProps> = ({
           {showSolution && (
             <div className="p-3.5 border-t border-pastel-border space-y-3 bg-slate-50/60">
               {challenge.explanationMarkdown && (
-                <MarkdownRenderer content={challenge.explanationMarkdown} compact />
+                <MarkdownRenderer
+                  content={challenge.explanationMarkdown}
+                  compact
+                  defaultCodeLanguage="sql"
+                />
               )}
               {challenge.expectedQuery && (
                 <CodeViewer

@@ -11,6 +11,8 @@
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { SqlChallenge } from '@interview-prep/shared';
 import type { InterviewConfig } from '../src/types/interviewConfig';
 import {
@@ -21,6 +23,7 @@ import {
 import { evaluateSqlResultDiff } from '../src/services/sql/tableDiffEvaluator';
 import { buildSqlTutorContext } from '../src/components/sql/sqlContextBuilder';
 import { buildSqlSessionParams } from '../src/components/practice/tutor/sqlSessionParamsBuilder';
+import { MarkdownRenderer } from '../src/components/MarkdownRenderer';
 
 async function runSqlArenaWorkbenchTests() {
   console.log('🧪 Running Spec 63 T4 Real PGlite & Workbench Contract Suite...');
@@ -149,6 +152,52 @@ async function runSqlArenaWorkbenchTests() {
     assert.ok(liveParams.workspaceManifest?.projectTree?.includes('query.sql'));
     assert.ok(!JSON.stringify(liveParams).includes('Testing & Mutation'), 'SQL Live Voice must never bleed Java defaults');
     console.log('  ✅ SQL TutorActiveContext & Live Voice sql_pair params verified');
+  }
+
+  // 6. SSR regression check for ReactMarkdown v9 inline code vs block code across all 12 tasks
+  {
+    for (const ch of catalog) {
+      const instrHtml = renderToStaticMarkup(
+        React.createElement(MarkdownRenderer, {
+          content: ch.instructionsMarkdown,
+          compact: true,
+          defaultCodeLanguage: 'sql'
+        })
+      );
+      assert.ok(
+        !instrHtml.includes('Копировать'),
+        `[${ch.id}] Inline backticks in instructionsMarkdown must NOT render as CodeViewer blocks`
+      );
+      assert.ok(
+        instrHtml.includes('<code'),
+        `[${ch.id}] Inline code pills must still render <code> elements`
+      );
+
+      if (ch.explanationMarkdown) {
+        const expHtml = renderToStaticMarkup(
+          React.createElement(MarkdownRenderer, {
+            content: ch.explanationMarkdown,
+            compact: true,
+            defaultCodeLanguage: 'sql'
+          })
+        );
+        assert.ok(
+          !expHtml.includes('Копировать'),
+          `[${ch.id}] Inline backticks in explanationMarkdown must NOT render as CodeViewer blocks`
+        );
+      }
+    }
+
+    const fencedHtml = renderToStaticMarkup(
+      React.createElement(MarkdownRenderer, {
+        content: 'Текст `inline_col` и блок:\n\n```sql\nSELECT 1;\n```',
+        compact: true,
+        defaultCodeLanguage: 'sql'
+      })
+    );
+    assert.ok(fencedHtml.includes('Копировать'), 'Fenced ```sql``` block must render CodeViewer block');
+    assert.ok(fencedHtml.includes('>inline_col</code>'), 'Inline code must render inline alongside fenced block');
+    console.log('  ✅ MarkdownRenderer v9 inline vs fenced block rendering verified across all 12 tasks');
   }
 
   console.log('\n🎉 ALL SPEC 63 T4 SQL WORKBENCH TESTS PASSED!');

@@ -4,11 +4,70 @@
  * Cognitive Bounding Limit: <= 200 lines.
  */
 
-import React from 'react';
+import React, { useContext } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { BookOpen, Sparkles, ChevronLeft, ChevronRight, Volume2, Mic } from 'lucide-react';
 import { CodeViewer } from '../CodeViewer';
+import { IsInsidePreContext } from '../MarkdownRenderer';
+
+const TheoryMarkdownCode: React.FC<{
+  className?: string;
+  children?: React.ReactNode;
+  activeFocus: any;
+  setFocus: (focus: any) => void;
+  clearFocus: () => void;
+} & React.HTMLAttributes<HTMLElement>> = ({
+  className,
+  children,
+  activeFocus,
+  setFocus,
+  clearFocus,
+  ...props
+}) => {
+  const isInsidePre = useContext(IsInsidePreContext);
+  const codeStr = String(children ?? '').replace(/\n$/, '');
+  const match = /language-([\w-]+)/.exec(className || '');
+  const lang = match ? match[1] : 'java';
+
+  if (isInsidePre) {
+    return (
+      <div className="my-2">
+        <CodeViewer
+          code={codeStr}
+          language={lang}
+          title={`${lang.toUpperCase()} • Эталонный листинг`}
+        />
+      </div>
+    );
+  }
+
+  const isFocused = activeFocus?.text === codeStr;
+  return (
+    <code
+      onClick={() => {
+        if (isFocused) {
+          clearFocus();
+        } else {
+          setFocus({
+            zone: 'term',
+            text: codeStr,
+            timestamp: Date.now()
+          });
+        }
+      }}
+      title="Нажмите, чтобы указать ИИ на этот термин"
+      className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold cursor-pointer transition-all duration-150 break-anywhere [word-break:break-word] ${
+        isFocused
+          ? 'bg-pastel-accentViolet text-white ring-2 ring-pastel-accentViolet/50 shadow-2xs'
+          : 'bg-pastel-lavender/60 text-pastel-accentViolet hover:bg-pastel-lavender hover:ring-1 hover:ring-pastel-accentViolet/40'
+      }`}
+      {...props}
+    >
+      {children}
+    </code>
+  );
+};
 
 export interface VoiceTutorTheoryPanelProps {
   isBatchMode: boolean;
@@ -104,6 +163,11 @@ export const VoiceTutorTheoryPanel: React.FC<VoiceTutorTheoryPanelProps> = ({
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={{
+              pre: ({ children }: any) => (
+                <IsInsidePreContext.Provider value={true}>
+                  <div className="my-2">{children}</div>
+                </IsInsidePreContext.Provider>
+              ),
               h3: ({ node, ...props }) => <h3 className="text-xs font-bold text-pastel-accentViolet mt-3 mb-1" {...props} />,
               p: ({ node, ...props }) => <p className="mb-2 text-xs text-pastel-text/90 leading-relaxed break-anywhere" {...props} />,
               ul: ({ node, ...props }) => <ul className="list-disc list-inside my-2 space-y-1 text-xs text-pastel-text/90 pl-1 break-anywhere" {...props} />,
@@ -115,47 +179,14 @@ export const VoiceTutorTheoryPanel: React.FC<VoiceTutorTheoryPanelProps> = ({
               td: ({ node, ...props }: any) => (
                 <td className="px-3 py-1.5 border-b border-pastel-border/50 align-top break-anywhere" {...props} />
               ),
-              code: ({ inline, className, children, ...props }: { inline?: boolean; className?: string; children?: React.ReactNode } & React.HTMLAttributes<HTMLElement>) => {
-                const codeStr = String(children).replace(/\n$/, '');
-                const match = /language-(\w+)/.exec(className || '');
-                const lang = match ? match[1] : 'java';
-                if (!inline && (className || codeStr.includes('\n'))) {
-                  return (
-                    <div className="my-2">
-                      <CodeViewer
-                        code={codeStr}
-                        language={lang}
-                        title={`${lang.toUpperCase()} • Эталонный листинг`}
-                      />
-                    </div>
-                  );
-                }
-                const isFocused = activeFocus?.text === codeStr;
-                return (
-                  <code
-                    onClick={() => {
-                      if (isFocused) {
-                        clearFocus();
-                      } else {
-                        setFocus({
-                          zone: 'term',
-                          text: codeStr,
-                          timestamp: Date.now()
-                        });
-                      }
-                    }}
-                    title="Нажмите, чтобы указать ИИ на этот термин"
-                    className={`px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold cursor-pointer transition-all duration-150 break-anywhere [word-break:break-word] ${
-                      isFocused
-                        ? 'bg-pastel-accentViolet text-white ring-2 ring-pastel-accentViolet/50 shadow-2xs'
-                        : 'bg-pastel-lavender/60 text-pastel-accentViolet hover:bg-pastel-lavender hover:ring-1 hover:ring-pastel-accentViolet/40'
-                    }`}
-                    {...props}
-                  >
-                    {children}
-                  </code>
-                );
-              }
+              code: ({ node: _node, ...codeProps }: any) => (
+                <TheoryMarkdownCode
+                  activeFocus={activeFocus}
+                  setFocus={setFocus}
+                  clearFocus={clearFocus}
+                  {...codeProps}
+                />
+              )
             }}
           >
             {activeReferenceAnswer || 'Эталонный ответ загружается...'}
