@@ -75,7 +75,13 @@ export const SqlOutputDeck: React.FC<SqlOutputDeckProps> = ({
                 {result.error || 'Ошибка выполнения SQL'}
               </div>
             )}
-            {result && result.success && <SqlDataGrid columns={result.columns} rows={result.rows} />}
+            {result && result.success && (
+              <SqlDataGrid
+                columns={result.columns}
+                rows={result.rows}
+                rowCells={result.rowCells}
+              />
+            )}
           </>
         )}
 
@@ -111,7 +117,11 @@ export const SqlOutputDeck: React.FC<SqlOutputDeckProps> = ({
               </pre>
             )}
             {scratchResult && !scratchResult.error && scratchResult.mode === 'scratch' && (
-              <SqlDataGrid columns={scratchResult.columns} rows={scratchResult.rows} />
+              <SqlDataGrid
+                columns={scratchResult.columns}
+                rows={scratchResult.rows}
+                rowCells={scratchResult.rowCells}
+              />
             )}
           </>
         )}

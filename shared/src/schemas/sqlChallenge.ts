@@ -75,6 +75,8 @@ export const SqlResultDiffSchema = Type.Object({
   actualRowCount: Type.Number({ default: 0 }),
   missingRows: Type.Array(Type.Record(Type.String(), Type.Any()), { default: [] }),
   unexpectedRows: Type.Array(Type.Record(Type.String(), Type.Any()), { default: [] }),
+  missingRowCells: Type.Optional(Type.Array(Type.Array(Type.Any()))),
+  unexpectedRowCells: Type.Optional(Type.Array(Type.Array(Type.Any()))),
   orderMismatch: Type.Boolean({ default: false })
 });
 export type SqlResultDiff = Static<typeof SqlResultDiffSchema>;
@@ -85,6 +87,7 @@ export const SqlExecutionResultSchema = Type.Object({
   rowCount: Type.Number(),
   columns: Type.Array(Type.String()),
   rows: Type.Array(Type.Record(Type.String(), Type.Any())),
+  rowCells: Type.Optional(Type.Array(Type.Array(Type.Any()))),
   error: Type.Optional(Type.String()),
   diff: Type.Optional(SqlResultDiffSchema)
 });

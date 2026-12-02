@@ -27,8 +27,12 @@ export const SqlDiffViewer: React.FC<SqlDiffViewerProps> = ({ diff }) => {
     );
   }
 
-  const missingCols = collectColumns(diff.missingRows, diff.expectedColumns);
-  const unexpectedCols = collectColumns(diff.unexpectedRows, diff.actualColumns);
+  const missingCols = diff.expectedColumns.length > 0
+    ? diff.expectedColumns
+    : collectColumns(diff.missingRows, []);
+  const unexpectedCols = diff.actualColumns.length > 0
+    ? diff.actualColumns
+    : collectColumns(diff.unexpectedRows, []);
 
   return (
     <div className="space-y-4">
@@ -72,7 +76,11 @@ export const SqlDiffViewer: React.FC<SqlDiffViewerProps> = ({ diff }) => {
               <span className="text-[11px] text-slate-400 font-normal">показаны первые 10</span>
             )}
           </h5>
-          <SqlDataGrid columns={missingCols} rows={diff.missingRows.slice(0, 10)} />
+          <SqlDataGrid
+            columns={missingCols}
+            rows={diff.missingRows.slice(0, 10)}
+            rowCells={diff.missingRowCells?.slice(0, 10)}
+          />
         </div>
       )}
 
@@ -85,7 +93,11 @@ export const SqlDiffViewer: React.FC<SqlDiffViewerProps> = ({ diff }) => {
               <span className="text-[11px] text-slate-400 font-normal">показаны первые 10</span>
             )}
           </h5>
-          <SqlDataGrid columns={unexpectedCols} rows={diff.unexpectedRows.slice(0, 10)} />
+          <SqlDataGrid
+            columns={unexpectedCols}
+            rows={diff.unexpectedRows.slice(0, 10)}
+            rowCells={diff.unexpectedRowCells?.slice(0, 10)}
+          />
         </div>
       )}
     </div>

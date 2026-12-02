@@ -4,6 +4,7 @@ import { Database } from 'lucide-react';
 export interface SqlDataGridProps {
   columns: string[];
   rows: Record<string, any>[];
+  rowCells?: unknown[][];
   columnTypes?: Record<string, string>;
   emptyMessage?: string;
 }
@@ -27,6 +28,7 @@ function formatSqlCellValue(val: unknown): string {
 export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
   columns,
   rows,
+  rowCells,
   columnTypes,
   emptyMessage = 'Запрос выполнен успешно, но вернул 0 строк.'
 }) => {
@@ -39,6 +41,14 @@ export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
     );
   }
 
+  const colTotalCounts = new Map<string, number>();
+  for (const col of columns) {
+    const k = String(col).toLowerCase();
+    colTotalCounts.set(k, (colTotalCounts.get(k) || 0) + 1);
+  }
+  const colSeenCounts = new Map<string, number>();
+  const rowCount = rowCells ? rowCells.length : rows.length;
+
   return (
     <div className="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950">
       <table className="w-full text-left border-collapse text-xs font-mono">
@@ -47,23 +57,34 @@ export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
             <th className="py-2 px-3 border-r border-slate-800/80 text-slate-500 font-semibold w-10 text-center">
               #
             </th>
-            {columns.map((col, idx) => (
-              <th
-                key={`${col}_${idx}`}
-                className="py-2 px-3 border-r border-slate-800/80 font-bold tracking-tight text-blue-300 whitespace-nowrap"
-              >
-                <span>{col}</span>
-                {columnTypes?.[col] && (
-                  <span className="ml-1.5 text-[10px] font-normal uppercase text-slate-500">
-                    {columnTypes[col]}
-                  </span>
-                )}
-              </th>
-            ))}
+            {columns.map((col, idx) => {
+              const lower = String(col).toLowerCase();
+              const isDup = (colTotalCounts.get(lower) || 0) > 1;
+              const seen = (colSeenCounts.get(lower) || 0) + 1;
+              colSeenCounts.set(lower, seen);
+              return (
+                <th
+                  key={`${col}_${idx}`}
+                  className="py-2 px-3 border-r border-slate-800/80 font-bold tracking-tight text-blue-300 whitespace-nowrap"
+                >
+                  <span>{col}</span>
+                  {isDup && (
+                    <span className="ml-1 text-[10px] font-semibold text-amber-400/90">
+                      #{seen}
+                    </span>
+                  )}
+                  {columnTypes?.[col] && (
+                    <span className="ml-1.5 text-[10px] font-normal uppercase text-slate-500">
+                      {columnTypes[col]}
+                    </span>
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-800/60">
-          {rows.length === 0 ? (
+          {rowCount === 0 ? (
             <tr>
               <td
                 colSpan={columns.length + 1}
@@ -73,16 +94,19 @@ export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
               </td>
             </tr>
           ) : (
-            rows.map((row, rowIdx) => (
-              <tr
-                key={rowIdx}
-                className="hover:bg-slate-900/70 transition-colors"
-              >
-                <td className="py-2 px-3 border-r border-slate-800/60 text-slate-600 text-center select-none tabular-nums">
-                  {rowIdx + 1}
-                </td>
-                {columns.map((col, colIdx) => {
-                  const val = row[col];
+            Array.from({ length: rowCount }).map((_, rowIdx) => {
+              const tuple = rowCells?.[rowIdx];
+              const rowObj = rows[rowIdx] || {};
+              return (
+                <tr
+                  key={rowIdx}
+                  className="hover:bg-slate-900/70 transition-colors"
+                >
+                  <td className="py-2 px-3 border-r border-slate-800/60 text-slate-600 text-center select-none tabular-nums">
+                    {rowIdx + 1}
+                  </td>
+                  {columns.map((col, colIdx) => {
+                    const val = tuple ? tuple[colIdx] : rowObj[col];
                   const isNull = val === null || val === undefined;
                   const isNumeric = typeof val === 'number' || typeof val === 'bigint';
                   const formatted = formatSqlCellValue(val);
@@ -109,8 +133,9 @@ export const SqlDataGrid: React.FC<SqlDataGridProps> = ({
                     </td>
                   );
                 })}
-              </tr>
-            ))
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>

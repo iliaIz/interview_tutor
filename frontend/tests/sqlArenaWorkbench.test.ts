@@ -24,6 +24,8 @@ import { evaluateSqlResultDiff } from '../src/services/sql/tableDiffEvaluator';
 import { buildSqlTutorContext } from '../src/components/sql/sqlContextBuilder';
 import { buildSqlSessionParams } from '../src/components/practice/tutor/sqlSessionParamsBuilder';
 import { MarkdownRenderer } from '../src/components/MarkdownRenderer';
+import { SqlDataGrid } from '../src/components/sql/SqlDataGrid';
+import { evaluateSqlTabularDiff } from '../src/services/sql/tableDiffEvaluator';
 
 async function runSqlArenaWorkbenchTests() {
   console.log('🧪 Running Spec 63 T4 Real PGlite & Workbench Contract Suite...');
@@ -198,6 +200,86 @@ async function runSqlArenaWorkbenchTests() {
     assert.ok(fencedHtml.includes('Копировать'), 'Fenced ```sql``` block must render CodeViewer block');
     assert.ok(fencedHtml.includes('>inline_col</code>'), 'Inline code must render inline alongside fenced block');
     console.log('  ✅ MarkdownRenderer v9 inline vs fenced block rendering verified across all 12 tasks');
+  }
+
+  // 7. Positional duplicate columns, 0-row columns, TZ preservation, numeric equivalence & alternate solutions
+  {
+    const userDupQuery = `
+      SELECT c.name, pr.name
+      FROM customer c
+      JOIN purchase p ON p.customer_key = c.customer_key
+      JOIN product pr ON pr.product_key = p.product_key
+      WHERE p.date BETWEEN '2024-03-01' AND '2024-03-31'
+      GROUP BY c.name, pr.name
+    `;
+    const dupRes = await executeSqlChallenge(alfa01, userDupQuery);
+    assert.strictEqual(dupRes.success, true);
+    assert.deepStrictEqual(dupRes.columns, ['name', 'name']);
+    assert.strictEqual(dupRes.diff?.columnMismatch, true, '2 "name" cols must not falsely match 1 "name" col');
+    assert.deepStrictEqual(dupRes.diff?.actualColumns, ['name', 'name']);
+
+    const hasDistinctPair = dupRes.rowCells?.some(
+      (r) => String(r[0]) === 'Иван Иванов' && (String(r[1]) === 'Laptop' || String(r[1]) === 'Monitor')
+    );
+    assert.ok(hasDistinctPair, 'Duplicate column names c.name & pr.name must retain distinct values');
+
+    const gridHtml = renderToStaticMarkup(
+      React.createElement(SqlDataGrid, {
+        columns: dupRes.columns,
+        rows: dupRes.rows,
+        rowCells: dupRes.rowCells
+      })
+    );
+    assert.ok(gridHtml.includes('Иван Иванов') && gridHtml.includes('Laptop'), 'SqlDataGrid renders distinct cells for duplicate column names');
+
+    // 0-row NOT IN NULL trap must report actual columns cleanly
+    const raiff01 = catalog.find((c) => c.id === 'sql-raiff-01')!;
+    const emptyTrapRes = await executeSqlChallenge(
+      raiff01,
+      "SELECT c.id, c.name FROM customers c JOIN cards cd ON cd.customer_id = c.id AND cd.status = 'ACTIVE' WHERE c.id NOT IN (SELECT customer_id FROM transactions);"
+    );
+    assert.strictEqual(emptyTrapRes.rowCount, 0);
+    assert.strictEqual(emptyTrapRes.diff?.columnMismatch, false, '0 rows with valid columns must NOT be reported as columnMismatch');
+    assert.deepStrictEqual(emptyTrapRes.diff?.actualColumns, ['id', 'name']);
+    assert.strictEqual(emptyTrapRes.diff?.missingRows.length, 2);
+
+    // TIMESTAMP WITHOUT TIME ZONE must preserve exact HH:mm:ss across timezones
+    const raiff02 = catalog.find((c) => c.id === 'sql-raiff-02')!;
+    const tsRes = await executeSqlChallenge(raiff02, raiff02.expectedQuery);
+    assert.strictEqual(tsRes.rows[0]?.first_date, '2026-09-01 10:00:00');
+
+    // Numeric formatting equivalence ('30.00' === 30) & string zip safety ('007' !== '7')
+    const alfa02 = catalog.find((c) => c.id === 'sql-alfa-02')!;
+    const floatRes = await executeSqlChallenge(
+      alfa02,
+      "SELECT AVG(c.age)::float8 AS avg_age FROM clients c WHERE EXISTS (SELECT 1 FROM orders o JOIN items i ON o.item_id = i.id WHERE o.client_id = c.id AND i.name = 'Smartwatch' AND o.order_date >= '2024-01-01' AND o.order_date < '2025-01-01');"
+    );
+    assert.strictEqual(floatRes.diff?.isMatched, true, 'Numeric string "30.00" and float 30 must compare equal');
+
+    const zipDiff = evaluateSqlTabularDiff({
+      expectedColumns: ['code'],
+      actualColumns: ['code'],
+      expectedRows: [['007']],
+      actualRows: [['7']],
+      orderMatters: false
+    });
+    assert.strictEqual(zipDiff.isMatched, false, 'Zero-padded string codes "007" vs "7" must stay distinct');
+
+    // Alternative INTERSECT solution on sql-alfa-01
+    const intersectRes = await executeSqlChallenge(
+      alfa01,
+      `
+      SELECT name FROM (
+        SELECT c.customer_key, c.name FROM customer c JOIN purchase p ON p.customer_key = c.customer_key JOIN product pr ON pr.product_key = p.product_key
+        WHERE pr.name = 'Laptop' AND p.date BETWEEN '2024-03-01' AND '2024-03-31'
+        INTERSECT
+        SELECT c.customer_key, c.name FROM customer c JOIN purchase p ON p.customer_key = c.customer_key JOIN product pr ON pr.product_key = p.product_key
+        WHERE pr.name = 'Monitor' AND p.date BETWEEN '2024-03-01' AND '2024-03-31'
+      ) t ORDER BY name;
+      `
+    );
+    assert.strictEqual(intersectRes.diff?.isMatched, true, 'INTERSECT alternative solution matches sql-alfa-01');
+    console.log('  ✅ Duplicate columns, 0-row checks, TZ timestamps, numeric equivalence, and INTERSECT alt verified');
   }
 
   console.log('\n🎉 ALL SPEC 63 T4 SQL WORKBENCH TESTS PASSED!');

@@ -205,6 +205,17 @@ This subsystem introduces company-targeted technical assessment pipelines (start
   - Ephemeral PGlite instances always close in `finally`, and exploratory Scratch/EXPLAIN transactions strictly roll back.
   - All files satisfy Rule 8 (`<= 350L` new / `<= 400L` modified).
 
+---
+
+### 2.16. Post-Deploy Forensics: `react-markdown` v9 Inline Code & PGlite Positional Tuples (`rowMode: 'array'`)
+- **Files Touched:** `shared/src/schemas/sqlChallenge.ts`, `frontend/src/services/sql/pgliteExecutionEngine.ts`, `tableDiffEvaluator.ts`, `frontend/src/components/sql/SqlDataGrid.tsx`, `SqlDiffViewer.tsx`, `SqlOutputDeck.tsx`, `SqlSchemaViewer.tsx`, `MarkdownRenderer.tsx`, `StudyFlashcard.tsx`, `VoiceTutorTheoryPanel.tsx`, `frontend/tests/sqlArenaWorkbench.test.ts`
+- **1. What Was Done:**
+  1. Replaced `react-markdown` v9 removed `inline` prop detection with `IsInsidePreContext` across `MarkdownRenderer`, `StudyFlashcard`, and `VoiceTutorTheoryPanel`.
+  2. Switched PGlite `query` / `exec` execution (`executeSqlChallenge`, `previewSqlQuery`, `inspectSqlDatabase`, `runSqlScratchOrExplain`) to `{ rowMode: 'array', parsers: SQL_ARENA_PARSERS }` (`DATE`, `TIMESTAMP`, `TIMESTAMPTZ` preserved as exact text without local timezone offset).
+  3. Added lossless positional `rowCells` / `missingRowCells` / `unexpectedRowCells` across `SqlExecutionResult` / `SqlResultDiff`, `evaluateSqlTabularDiff`, `SqlDataGrid`, `SqlDiffViewer`, and `SqlOutputDeck`, plus isolated per-query `BEGIN; ... ROLLBACK;`, canonical number equivalence (`'30.00' === 30` excluding zero-padded strings like `'007'`), and `fields`-based column checking on 0-row outputs.
+- **2. Hypotheses & Root Cause:**
+  - `db.query(..., { rowMode: 'object' })` overwrote colliding column keys (e.g. `SELECT c.name, pr.name` collapsed both columns to `pr.name`), while `Object.keys(actualRows[0])` returned `['name']` (hiding column mismatches) and `[]` on 0 rows (falsely claiming `columnMismatch`). Positional tuple arrays (`rowMode: 'array'`) and explicit `fields` metadata eliminate key collisions, timezone shifts, and empty-row column false positives.
+
 
 
 
