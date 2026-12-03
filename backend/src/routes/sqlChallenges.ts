@@ -90,6 +90,52 @@ router.post('/:id/submit', (req: Request, res: Response) => {
   }
 });
 
+// PUT /api/sql-challenges/:id/draft - Persist unfinished SQL editor draft without inflating CRI
+router.put('/:id/draft', (req: Request, res: Response) => {
+  try {
+    const challenges = loadSqlChallenges();
+    const challenge = challenges.find((c) => c.id === req.params.id || c.slug === req.params.id);
+    if (!challenge) {
+      return res.status(404).json({ error: `Sql challenge '${req.params.id}' not found` });
+    }
+
+    const sqlQuery = req.body?.sqlQuery;
+    if (typeof sqlQuery !== 'string' || sqlQuery.length > 100_000) {
+      return res.status(400).json({ error: 'sqlQuery must be a string <= 100000 characters' });
+    }
+
+    const userId = getAuthUserId(req);
+    const repo = new SqlSubmissionRepository();
+    const result = repo.saveDraft({
+      userId,
+      challengeId: challenge.id,
+      sqlQuery
+    });
+    res.json(result);
+  } catch (err: any) {
+    console.error('[SqlChallengesRoute] Failed to save SQL draft:', err);
+    res.status(500).json({ error: 'Failed to save SQL draft' });
+  }
+});
+
+// DELETE /api/sql-challenges/:id/draft - Clear unfinished SQL draft while preserving PASSED status
+router.delete('/:id/draft', (req: Request, res: Response) => {
+  try {
+    const challenges = loadSqlChallenges();
+    const challenge = challenges.find((c) => c.id === req.params.id || c.slug === req.params.id);
+    if (!challenge) {
+      return res.status(404).json({ error: `Sql challenge '${req.params.id}' not found` });
+    }
+
+    const userId = getAuthUserId(req);
+    const repo = new SqlSubmissionRepository();
+    res.json(repo.clearDraft({ userId, challengeId: challenge.id }));
+  } catch (err: any) {
+    console.error('[SqlChallengesRoute] Failed to clear SQL draft:', err);
+    res.status(500).json({ error: 'Failed to clear SQL draft' });
+  }
+});
+
 // GET /api/sql-challenges/:id - Retrieve specific challenge with DDL and expected query
 router.get('/:id', (req: Request, res: Response) => {
   try {

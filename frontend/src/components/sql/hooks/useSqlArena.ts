@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SqlChallenge, SqlExecutionResult, type TutorSqlTableSummary } from '@interview-prep/shared';
+import { SqlChallenge, SqlExecutionResult, type SqlSubmissionRecord, type TutorSqlTableSummary } from '@interview-prep/shared';
 import {
   executeSqlChallenge,
   inspectSqlDatabase,
   runSqlScratchOrExplain,
   type SqlScratchResult
 } from '../../../services/sql/pgliteExecutionEngine';
-import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
 import { useAppStore } from '../../../store/useAppStore';
-import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
-import { usePracticeVoice } from '../../practice/tutor/PracticeVoiceContext';
-import { buildSqlTutorContext } from '../sqlContextBuilder';
+import { useAuthStore } from '../../../store/useAuthStore';
+import { useDraftAutosave } from '../../../hooks/useDraftAutosave';
 import type { SqlCompanyScope } from '../SqlArenaHeader';
+import {
+  clearSqlDraftEverywhere,
+  computeSqlDraftIds,
+  fetchSqlCatalogAndProgress,
+  getSqlStarter,
+  removeDraftFromProgressMap,
+  resolveSqlInitialState,
+  saveSqlCloudDraft,
+  saveSqlLocalDraft,
+  submitSqlChallengeOutcome,
+  upsertDraftInProgressMap
+} from '../sqlDraftPersistence';
+import { useSqlCopilotSync } from './useSqlCopilotSync';
 
 export interface UseSqlArenaProps {
   initialChallengeId?: string | null;
@@ -38,6 +49,7 @@ export function useSqlArena({
   const [companyScope, setCompanyScope] = useState<SqlCompanyScope>(activeBankSlug ? 'active' : 'all');
   const [activeChallengeId, setActiveChallengeId] = useState<string>('');
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
+  const [progressMap, setProgressMap] = useState<Map<string, SqlSubmissionRecord>>(new Map());
   const [editorSql, setEditorSql] = useState<string>('');
   const [result, setResult] = useState<SqlExecutionResult | null>(null);
   const [scratchResult, setScratchResult] = useState<SqlScratchResult | null>(null);
@@ -49,17 +61,9 @@ export function useSqlArena({
   const [isLoadingChallenges, setIsLoadingChallenges] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const setActiveContext = usePracticeTutorStore((s) => s.setActiveContext);
-  const initChallengeContext = usePracticeTutorStore((s) => s.initChallengeContext);
-  const persona = usePracticeTutorStore((s) => s.persona);
-  const assistanceLevel = usePracticeTutorStore((s) => s.assistanceLevel);
-  const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
-  const clearCodeRevisions = useAppStore((s) => s.clearCodeRevisions);
-  const activeFocus = useSelectionFocusStore((s) => s.activeFocus);
-  const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
-  const { isConnected: isVoiceConnected, syncEditorCode } = usePracticeVoice();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
+  const showToast = useAppStore((s) => s.showToast);
 
-  // Keep scope synchronized when navigating between banks
   useEffect(() => {
     setCompanyScope(activeBankSlug ? 'active' : 'all');
   }, [activeBankSlug]);
@@ -81,28 +85,18 @@ export function useSqlArena({
     [visibleChallenges, allChallenges, activeChallengeId]
   );
 
-  // Load SQL catalog + persisted solved progress
+  // Load SQL catalog + persisted progress & drafts
   useEffect(() => {
     let active = true;
     const fetchAll = async () => {
       setIsLoadingChallenges(true);
       setLoadError(null);
       try {
-        const [challengesRes, progressRes] = await Promise.all([
-          fetch('/api/sql-challenges', { credentials: 'include' }),
-          fetch('/api/sql-challenges/progress', { credentials: 'include' }).catch(() => null)
-        ]);
-        if (!challengesRes.ok) throw new Error(`HTTP ${challengesRes.status}`);
-        const data: SqlChallenge[] = await challengesRes.json();
+        const res = await fetchSqlCatalogAndProgress();
         if (!active) return;
-        setAllChallenges(data);
-
-        if (progressRes && progressRes.ok) {
-          const prog = await progressRes.json();
-          if (active && Array.isArray(prog?.solvedIds)) {
-            setSolvedIds(new Set(prog.solvedIds));
-          }
-        }
+        setSolvedIds(new Set(res.solvedIds));
+        setProgressMap(res.progressMap);
+        setAllChallenges(res.challenges);
       } catch (err: any) {
         if (active) setLoadError(err?.message || 'Ошибка загрузки SQL задач');
       } finally {
@@ -115,37 +109,83 @@ export function useSqlArena({
     };
   }, []);
 
-  // Resolve active challenge when catalog / initialChallengeId / bank filter changes
+  const hydratedKeyRef = useRef<string>('');
+  const consumedInitialIdRef = useRef<string | null | undefined>(undefined);
+  const allChallengesRef = useRef(allChallenges);
+  allChallengesRef.current = allChallenges;
+
+  const activeSubmission = activeChallenge ? progressMap.get(activeChallenge.id) : undefined;
+  const passedSql = activeSubmission?.passedSql ?? null;
+  const starterSql = activeChallenge ? getSqlStarter(activeChallenge) : 'SELECT ';
+  const baselineSql = passedSql ?? starterSql;
+
+  const autosave = useDraftAutosave<string>({
+    entityId: activeChallenge ? activeChallenge.id : '',
+    value: editorSql,
+    starterValue: baselineSql,
+    enabled: Boolean(activeChallenge && !isLoadingChallenges),
+    serialize: (sql) => sql,
+    saveLocal: (cid, sql, meta) => {
+      const ch = allChallengesRef.current.find((c) => c.id === cid) || activeChallenge;
+      if (ch) saveSqlLocalDraft(ch, sql, currentUserId, meta);
+    },
+    saveCloud: async (cid, sql, opts) => {
+      const res = await saveSqlCloudDraft(cid, sql, currentUserId, opts);
+      if (res.ok) setProgressMap((prev) => upsertDraftInProgressMap(prev, cid, sql, res.savedAt));
+      return res;
+    },
+    clearDraft: async (cid) => {
+      await clearSqlDraftEverywhere(cid, currentUserId);
+      setProgressMap((prev) => removeDraftFromProgressMap(prev, cid));
+    }
+  });
+
+  const hydrateBaseline = autosave.hydrateBaseline;
   useEffect(() => {
     if (allChallenges.length === 0) return;
-    if (initialChallengeId) {
-      const target = allChallenges.find((c) => c.id === initialChallengeId);
+
+    let target: SqlChallenge | undefined;
+    if (initialChallengeId && initialChallengeId !== consumedInitialIdRef.current) {
+      target = allChallenges.find((c) => c.id === initialChallengeId);
       if (target) {
-        setActiveChallengeId(target.id);
-        setEditorSql(target.initialEditorSql || 'SELECT ');
-        setResult(null);
-        setScratchResult(null);
+        consumedInitialIdRef.current = initialChallengeId;
         if (activeBankSlug && normalizeCompanySlug(target.companyContext?.company) !== activeBankSlug) {
           setCompanyScope('all');
         }
-        return;
       }
     }
-    const stillVisible = visibleChallenges.some((c) => c.id === activeChallengeId);
-    if (!stillVisible && visibleChallenges[0]) {
-      setActiveChallengeId(visibleChallenges[0].id);
-      setEditorSql(visibleChallenges[0].initialEditorSql || 'SELECT ');
-      setResult(null);
-      setScratchResult(null);
+    if (!target) {
+      const stillVisible = visibleChallenges.find((c) => c.id === activeChallengeId);
+      target = stillVisible || visibleChallenges[0];
     }
-  }, [allChallenges, visibleChallenges, initialChallengeId, activeBankSlug, activeChallengeId]);
+    if (!target) return;
+
+    const hydrateKey = `${currentUserId}:${target.id}`;
+    if (hydratedKeyRef.current === hydrateKey) return;
+    hydratedKeyRef.current = hydrateKey;
+
+    const resolved = resolveSqlInitialState({
+      challenge: target,
+      serverSubmission: progressMap.get(target.id),
+      userId: currentUserId
+    });
+    setActiveChallengeId(target.id);
+    setEditorSql(resolved.editorSql);
+    setResult(null);
+    setScratchResult(null);
+    hydrateBaseline(
+      resolved.editorSql,
+      resolved.passedSql ?? resolved.starterSql,
+      !resolved.needsCloudSync,
+      resolved.resolvedUpdatedAt
+    );
+  }, [allChallenges, visibleChallenges, initialChallengeId, activeBankSlug, activeChallengeId, currentUserId, progressMap, hydrateBaseline]);
 
   const refreshDatabaseExplorer = useCallback(async (challenge: SqlChallenge) => {
     setIsInspectingDb(true);
     setDbInspectError(null);
     try {
-      const tables = await inspectSqlDatabase(challenge.schemaSql, challenge.seedSql, 50);
-      setSqlTables(tables);
+      setSqlTables(await inspectSqlDatabase(challenge.schemaSql, challenge.seedSql, 50));
     } catch (err: any) {
       setSqlTables([]);
       setDbInspectError(err?.message || 'Ошибка интроспекции таблиц PGlite');
@@ -154,86 +194,32 @@ export function useSqlArena({
     }
   }, []);
 
-  // Reset per-challenge AI chat, whiteboard & focus + inspect DB when challenge changes
-  const activeId = activeChallenge?.id || '';
-  useEffect(() => {
-    if (!activeChallenge) return;
-    clearCodeRevisions();
-    clearFocus();
-    initChallengeContext('sql', activeChallenge.title, 'sql_arena');
-    void refreshDatabaseExplorer(activeChallenge);
-  }, [activeId, activeChallenge?.title, clearCodeRevisions, clearFocus, initChallengeContext, refreshDatabaseExplorer]);
-
-  // Clear AI whiteboard artifacts on unmount
-  useEffect(() => {
-    return () => {
-      clearCodeRevisions();
-      clearFocus();
-    };
-  }, [clearCodeRevisions, clearFocus]);
-
-  // Unconditionally synchronize active SQL Workbench context into AI Tutor & Voice
-  useEffect(() => {
-    if (!activeChallenge) return;
-    const wb = activeWhiteboardState?.code
-      ? {
-          title: activeWhiteboardState.title || 'Доска ИИ',
-          code: activeWhiteboardState.code,
-          language: activeWhiteboardState.language || 'sql'
-        }
-      : undefined;
-
-    setActiveContext(
-      buildSqlTutorContext({
-        activeChallenge,
-        editorSql,
-        executionResult: result,
-        companyId,
-        companyName: companyContextName,
-        sqlTables,
-        selectedCodeSnippet: activeFocus?.zone === 'code' ? activeFocus.text : undefined,
-        cursorLine: activeFocus?.zone === 'code' ? activeFocus.startLine : undefined,
-        activeWhiteboardSnippet: wb,
-        persona,
-        assistanceLevel
-      })
-    );
-  }, [
+  useSqlCopilotSync({
     activeChallenge,
     editorSql,
     result,
     companyId,
     companyContextName,
     sqlTables,
-    activeFocus,
-    activeWhiteboardState,
-    persona,
-    assistanceLevel,
-    setActiveContext
-  ]);
-
-  // Debounced live SQL sync to active Gemini Live voice session
-  const lastSyncedSqlRef = useRef<string>('');
-  useEffect(() => {
-    if (!isVoiceConnected || !syncEditorCode || !activeChallenge) return;
-    if (lastSyncedSqlRef.current === editorSql) return;
-    const timer = setTimeout(() => {
-      lastSyncedSqlRef.current = editorSql;
-      syncEditorCode(editorSql, 'query.sql', 'sql', false);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [isVoiceConnected, syncEditorCode, editorSql, activeChallenge]);
+    onChallengeChanged: (ch) => void refreshDatabaseExplorer(ch)
+  });
 
   const handleSelectChallenge = useCallback(
     (id: string) => {
       const ch = allChallenges.find((c) => c.id === id);
-      if (!ch) return;
+      if (!ch || ch.id === activeChallengeId) return;
+      hydratedKeyRef.current = `${currentUserId}:${ch.id}`;
+      const resolved = resolveSqlInitialState({
+        challenge: ch,
+        serverSubmission: progressMap.get(ch.id),
+        userId: currentUserId
+      });
       setActiveChallengeId(ch.id);
-      setEditorSql(ch.initialEditorSql || 'SELECT ');
+      setEditorSql(resolved.editorSql);
       setResult(null);
       setScratchResult(null);
     },
-    [allChallenges]
+    [allChallenges, activeChallengeId, progressMap, currentUserId]
   );
 
   const handleRun = useCallback(async () => {
@@ -243,42 +229,49 @@ export function useSqlArena({
     try {
       const res = await executeSqlChallenge(activeChallenge, editorSql);
       setResult(res);
-
       const passed = Boolean(res.success && res.diff?.isMatched);
-      if (passed) {
-        setSolvedIds((prev) => new Set([...prev, activeChallenge.id]));
+      if (passed) setSolvedIds((prev) => new Set([...prev, activeChallenge.id]));
+      if (!editorSql.trim()) return;
+
+      const outcome = await submitSqlChallengeOutcome({
+        challenge: activeChallenge,
+        sqlQuery: editorSql,
+        passed,
+        executionTimeMs: res.executionTimeMs,
+        userId: currentUserId
+      });
+
+      if (!outcome.ok) {
+        showToast({
+          type: 'warning',
+          title: outcome.networkError ? 'Нет связи с сервером' : 'Прогресс сохранён локально',
+          message: outcome.networkError
+            ? 'Запрос сохранён локально и будет синхронизирован автоматически.'
+            : `Сервер вернул HTTP ${outcome.httpStatus} при сохранении результата.`
+        });
+        return;
       }
-      fetch(`/api/sql-challenges/${encodeURIComponent(activeChallenge.id)}/submit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          status: passed ? 'PASSED' : 'FAILED',
-          score: passed ? 100 : 0,
-          executionTimeMs: res.executionTimeMs
-        })
-      })
-        .then((r) => {
-          if (r.ok && passed) onProgressUpdated?.();
-        })
-        .catch(() => {});
+
+      if (outcome.solvedIds) setSolvedIds(new Set(outcome.solvedIds));
+      if (outcome.record) setProgressMap((prev) => new Map(prev).set(activeChallenge.id, outcome.record!));
+
+      if (passed) {
+        autosave.hydrateBaseline(editorSql, editorSql, true, outcome.savedAt);
+        onProgressUpdated?.();
+      } else {
+        autosave.markClean(editorSql, outcome.savedAt);
+      }
     } finally {
       setIsExecuting(false);
     }
-  }, [activeChallenge, editorSql, isExecuting, onProgressUpdated]);
+  }, [activeChallenge, editorSql, isExecuting, currentUserId, onProgressUpdated, autosave, showToast]);
 
   const handleRunScratch = useCallback(
     async (overrideSql?: string) => {
       if (!activeChallenge || isScratchExecuting) return;
       setIsScratchExecuting(true);
       try {
-        const res = await runSqlScratchOrExplain(
-          activeChallenge.schemaSql,
-          activeChallenge.seedSql,
-          overrideSql ?? editorSql,
-          'scratch'
-        );
-        setScratchResult(res);
+        setScratchResult(await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, overrideSql ?? editorSql, 'scratch'));
       } finally {
         setIsScratchExecuting(false);
       }
@@ -290,25 +283,38 @@ export function useSqlArena({
     if (!activeChallenge || isScratchExecuting) return;
     setIsScratchExecuting(true);
     try {
-      const res = await runSqlScratchOrExplain(
-        activeChallenge.schemaSql,
-        activeChallenge.seedSql,
-        editorSql,
-        'explain'
-      );
-      setScratchResult(res);
+      setScratchResult(await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, editorSql, 'explain'));
     } finally {
       setIsScratchExecuting(false);
     }
   }, [activeChallenge, editorSql, isScratchExecuting]);
 
   const handleReset = useCallback(() => {
-    if (activeChallenge) {
-      setEditorSql(activeChallenge.initialEditorSql || 'SELECT ');
-      setResult(null);
-      setScratchResult(null);
-    }
-  }, [activeChallenge]);
+    if (!activeChallenge) return;
+    const starter = getSqlStarter(activeChallenge);
+    setEditorSql(starter);
+    setResult(null);
+    setScratchResult(null);
+    void autosave.reset(starter);
+  }, [activeChallenge, autosave]);
+
+  const handleRestorePassedSql = useCallback(() => {
+    if (!activeChallenge || !passedSql) return;
+    setEditorSql(passedSql);
+    setResult(null);
+    setScratchResult(null);
+    void autosave.reset(passedSql);
+  }, [activeChallenge, passedSql, autosave]);
+
+  const handleSaveDraft = useCallback(async () => {
+    if (!activeChallenge || autosave.isSaving) return;
+    const ok = await autosave.flushNow();
+    showToast(
+      ok
+        ? { type: 'success', title: 'Черновик сохранён', message: 'SQL-запрос синхронизирован с базой данных.' }
+        : { type: 'warning', title: 'Сохранено локально', message: 'Сервер недоступен; черновик сохранён в браузере.' }
+    );
+  }, [activeChallenge, autosave, showToast]);
 
   const handleInsertIdentifier = useCallback((identifier: string) => {
     setEditorSql((prev) => {
@@ -320,11 +326,19 @@ export function useSqlArena({
     });
   }, []);
 
+  const draftIds = useMemo(() => {
+    const ids = computeSqlDraftIds(progressMap, currentUserId);
+    if (activeChallenge && editorSql !== baselineSql) ids.add(activeChallenge.id);
+    return ids;
+  }, [progressMap, currentUserId, activeChallenge, editorSql, baselineSql]);
+
   return {
     allChallenges,
     visibleChallenges,
     activeChallenge,
     solvedIds,
+    draftIds,
+    passedSql,
     companyScope,
     setCompanyScope,
     editorSql,
@@ -338,11 +352,16 @@ export function useSqlArena({
     isScratchExecuting,
     isLoadingChallenges,
     loadError,
+    syncStatus: autosave.syncStatus,
+    lastSavedTime: autosave.lastSavedTime,
+    isSavingDraft: autosave.isSaving,
     handleSelectChallenge,
     handleRun,
     handleRunScratch,
     handleRunExplain,
     handleReset,
+    handleRestorePassedSql,
+    handleSaveDraft,
     handleInsertIdentifier,
     refreshDatabaseExplorer
   };

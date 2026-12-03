@@ -36,6 +36,8 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
     visibleChallenges,
     activeChallenge,
     solvedIds,
+    draftIds,
+    passedSql,
     companyScope,
     setCompanyScope,
     editorSql,
@@ -49,11 +51,16 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
     isScratchExecuting,
     isLoadingChallenges,
     loadError,
+    syncStatus,
+    lastSavedTime,
+    isSavingDraft,
     handleSelectChallenge,
     handleRun,
     handleRunScratch,
     handleRunExplain,
     handleReset,
+    handleRestorePassedSql,
+    handleSaveDraft,
     handleInsertIdentifier,
     refreshDatabaseExplorer
   } = useSqlArena({ initialChallengeId, companyId, companyContextName, onProgressUpdated });
@@ -227,6 +234,7 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
         activeChallenge={activeChallenge}
         onSelectChallenge={handleSelectChallenge}
         solvedIds={solvedIds}
+        draftIds={draftIds}
         companyId={companyId}
         companyContextName={companyContextName}
         companyScope={companyScope}
@@ -302,6 +310,12 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
                   onRunScratch={() => void handleRunScratch()}
                   onRunExplain={() => void handleRunExplain()}
                   onReset={handleReset}
+                  onSaveDraft={() => void handleSaveDraft()}
+                  onRestorePassedSql={handleRestorePassedSql}
+                  passedSql={passedSql}
+                  syncStatus={syncStatus}
+                  lastSavedTime={lastSavedTime}
+                  isSavingDraft={isSavingDraft}
                   isExecuting={isExecuting}
                   isScratchExecuting={isScratchExecuting}
                   sqlTables={sqlTables}

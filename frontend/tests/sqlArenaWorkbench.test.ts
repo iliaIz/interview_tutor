@@ -26,6 +26,12 @@ import { buildSqlSessionParams } from '../src/components/practice/tutor/sqlSessi
 import { MarkdownRenderer } from '../src/components/MarkdownRenderer';
 import { SqlDataGrid } from '../src/components/sql/SqlDataGrid';
 import { evaluateSqlTabularDiff } from '../src/services/sql/tableDiffEvaluator';
+import {
+  resolveSqlInitialState,
+  saveSqlLocalDraft,
+  computeSqlDraftIds
+} from '../src/components/sql/sqlDraftPersistence';
+import { removeTenantDraft } from '../src/services/tenantDraftStorage';
 
 async function runSqlArenaWorkbenchTests() {
   console.log('🧪 Running Spec 63 T4 Real PGlite & Workbench Contract Suite...');
@@ -282,7 +288,91 @@ async function runSqlArenaWorkbenchTests() {
     console.log('  ✅ Duplicate columns, 0-row checks, TZ timestamps, numeric equivalence, and INTERSECT alt verified');
   }
 
-  console.log('\n🎉 ALL SPEC 63 T4 SQL WORKBENCH TESTS PASSED!');
+  // 8. Spec 64 T2: SQL Draft Restoration, Passed SQL fallback, Tenant Isolation & Draft Badges
+  {
+    const memStore = new Map<string, string>();
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => memStore.get(k) ?? null,
+      setItem: (k: string, v: string) => memStore.set(k, String(v)),
+      removeItem: (k: string) => memStore.delete(k),
+      clear: () => memStore.clear(),
+      key: (i: number) => Array.from(memStore.keys())[i] ?? null,
+      get length() {
+        return memStore.size;
+      }
+    };
+
+    const alfa02 = catalog.find((c) => c.id === 'sql-alfa-02')!;
+
+    // 8a. Untouched task starts from starter
+    const untouched = resolveSqlInitialState({ challenge: alfa01, userId: 'alice' });
+    assert.strictEqual(untouched.editorSql, alfa01.initialEditorSql);
+    assert.strictEqual(untouched.hasDraft, false);
+
+    // 8b. PASSED task without unfinished draft restores accepted passedSql
+    const solvedClean = resolveSqlInitialState({
+      challenge: alfa01,
+      userId: 'alice',
+      serverSubmission: {
+        challengeId: alfa01.id,
+        status: 'PASSED',
+        score: 100,
+        passedSql: alfa01.expectedQuery,
+        updatedAt: '2026-12-03T12:00:00.000Z'
+      }
+    });
+    assert.strictEqual(solvedClean.editorSql, alfa01.expectedQuery);
+    assert.strictEqual(solvedClean.passedSql, alfa01.expectedQuery);
+    assert.strictEqual(solvedClean.hasDraft, false);
+
+    // 8c. PASSED task WITH unfinished draftSql restores draftSql while keeping passedSql for "Вернуть принятый SQL"
+    const solvedWithDraft = resolveSqlInitialState({
+      challenge: alfa01,
+      userId: 'alice',
+      serverSubmission: {
+        challengeId: alfa01.id,
+        status: 'PASSED',
+        score: 100,
+        passedSql: alfa01.expectedQuery,
+        draftSql: 'SELECT c.name FROM customer c WHERE 1=1;',
+        draftUpdatedAt: '2026-12-03T12:10:00.000Z',
+        updatedAt: '2026-12-03T12:10:00.000Z'
+      }
+    });
+    assert.strictEqual(solvedWithDraft.editorSql, 'SELECT c.name FROM customer c WHERE 1=1;');
+    assert.strictEqual(solvedWithDraft.passedSql, alfa01.expectedQuery);
+    assert.strictEqual(solvedWithDraft.hasDraft, true);
+
+    // 8d. Newer local draft (tenant-scoped) beats older server draft for alice, never leaks to bob
+    saveSqlLocalDraft(alfa02, 'SELECT AVG(age) FROM clients;', 'alice', {
+      updatedAt: Date.UTC(2026, 11, 3, 12, 20, 0),
+      dirty: true
+    });
+    const aliceWins = resolveSqlInitialState({
+      challenge: alfa02,
+      userId: 'alice',
+      serverSubmission: {
+        challengeId: alfa02.id,
+        status: 'DRAFT',
+        score: 0,
+        draftSql: 'SELECT 1;',
+        draftUpdatedAt: '2026-12-03 12:05:00',
+        updatedAt: '2026-12-03 12:05:00'
+      }
+    });
+    assert.strictEqual(aliceWins.editorSql, 'SELECT AVG(age) FROM clients;');
+    assert.strictEqual(aliceWins.needsCloudSync, true);
+
+    const bobIsolated = resolveSqlInitialState({ challenge: alfa02, userId: 'bob' });
+    assert.strictEqual(bobIsolated.editorSql, alfa02.initialEditorSql);
+
+    const draftBadgeIds = computeSqlDraftIds(new Map(), 'alice');
+    assert.strictEqual(draftBadgeIds.has(alfa02.id), true);
+    removeTenantDraft('sql', alfa02.id, 'alice');
+    console.log('  ✅ Spec 64 T2 SQL draft restoration, passedSql fallback, and tenant isolation verified');
+  }
+
+  console.log('\n🎉 ALL SPEC 63 T4 + SPEC 64 T2 SQL WORKBENCH TESTS PASSED!');
 }
 
 runSqlArenaWorkbenchTests().catch((err) => {

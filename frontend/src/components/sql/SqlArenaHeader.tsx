@@ -10,6 +10,7 @@ export interface SqlArenaHeaderProps {
   activeChallenge: SqlChallenge | null;
   onSelectChallenge: (challengeId: string) => void;
   solvedIds: Set<string>;
+  draftIds?: Set<string>;
   companyId?: string | null;
   companyContextName?: string;
   companyScope: SqlCompanyScope;
@@ -31,6 +32,7 @@ export const SqlArenaHeader: React.FC<SqlArenaHeaderProps> = ({
   activeChallenge,
   onSelectChallenge,
   solvedIds,
+  draftIds,
   companyId,
   companyContextName,
   companyScope,
@@ -116,7 +118,9 @@ export const SqlArenaHeader: React.FC<SqlArenaHeaderProps> = ({
         >
           {challenges.map((ch, idx) => {
             const bank = formatBankTag(ch.companyContext?.company);
-            const check = solvedIds.has(ch.id) ? '✓ ' : '';
+            const isSolved = solvedIds.has(ch.id);
+            const hasDraft = Boolean(draftIds?.has(ch.id));
+            const check = isSolved ? (hasDraft ? '✓✎ ' : '✓ ') : hasDraft ? '✎ ' : '';
             return (
               <option key={ch.id} value={ch.id}>
                 {check}{idx + 1}. [{bank}] {ch.title}
@@ -132,6 +136,14 @@ export const SqlArenaHeader: React.FC<SqlArenaHeaderProps> = ({
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             Зачтена
+          </span>
+        )}
+        {activeChallenge && draftIds?.has(activeChallenge.id) && (
+          <span
+            className="hidden 2xl:inline-flex items-center px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold shrink-0"
+            title="Есть сохранённый незавершённый черновик"
+          >
+            Черновик
           </span>
         )}
       </div>

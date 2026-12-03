@@ -1,0 +1,112 @@
+/**
+ * useSqlCopilotSync.ts
+ * Synchronizes SQL Workbench state, selection focus, whiteboard artifacts, and Voice sql_pair stream.
+ * Cognitive bounding limit: <= 110 lines (Rule 8 compliant).
+ */
+
+import { useEffect, useRef } from 'react';
+import type { SqlChallenge, SqlExecutionResult, TutorSqlTableSummary } from '@interview-prep/shared';
+import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
+import { useAppStore } from '../../../store/useAppStore';
+import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
+import { usePracticeVoice } from '../../practice/tutor/PracticeVoiceContext';
+import { buildSqlTutorContext } from '../sqlContextBuilder';
+
+interface UseSqlCopilotSyncOptions {
+  activeChallenge: SqlChallenge | null;
+  editorSql: string;
+  result: SqlExecutionResult | null;
+  companyId?: string | null;
+  companyContextName?: string;
+  sqlTables: TutorSqlTableSummary[];
+  onChallengeChanged: (challenge: SqlChallenge) => void;
+}
+
+export function useSqlCopilotSync({
+  activeChallenge,
+  editorSql,
+  result,
+  companyId,
+  companyContextName,
+  sqlTables,
+  onChallengeChanged
+}: UseSqlCopilotSyncOptions): void {
+  const setActiveContext = usePracticeTutorStore((s) => s.setActiveContext);
+  const initChallengeContext = usePracticeTutorStore((s) => s.initChallengeContext);
+  const persona = usePracticeTutorStore((s) => s.persona);
+  const assistanceLevel = usePracticeTutorStore((s) => s.assistanceLevel);
+  const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
+  const clearCodeRevisions = useAppStore((s) => s.clearCodeRevisions);
+  const activeFocus = useSelectionFocusStore((s) => s.activeFocus);
+  const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
+  const { isConnected: isVoiceConnected, syncEditorCode } = usePracticeVoice();
+
+  const onChallengeChangedRef = useRef(onChallengeChanged);
+  onChallengeChangedRef.current = onChallengeChanged;
+
+  const activeId = activeChallenge?.id || '';
+  useEffect(() => {
+    if (!activeChallenge) return;
+    clearCodeRevisions();
+    clearFocus();
+    initChallengeContext('sql', activeChallenge.title, 'sql_arena');
+    onChallengeChangedRef.current(activeChallenge);
+  }, [activeId, activeChallenge?.title, clearCodeRevisions, clearFocus, initChallengeContext]);
+
+  useEffect(() => {
+    return () => {
+      clearCodeRevisions();
+      clearFocus();
+    };
+  }, [clearCodeRevisions, clearFocus]);
+
+  useEffect(() => {
+    if (!activeChallenge) return;
+    const wb = activeWhiteboardState?.code
+      ? {
+          title: activeWhiteboardState.title || 'Доска ИИ',
+          code: activeWhiteboardState.code,
+          language: activeWhiteboardState.language || 'sql'
+        }
+      : undefined;
+
+    setActiveContext(
+      buildSqlTutorContext({
+        activeChallenge,
+        editorSql,
+        executionResult: result,
+        companyId,
+        companyName: companyContextName,
+        sqlTables,
+        selectedCodeSnippet: activeFocus?.zone === 'code' ? activeFocus.text : undefined,
+        cursorLine: activeFocus?.zone === 'code' ? activeFocus.startLine : undefined,
+        activeWhiteboardSnippet: wb,
+        persona,
+        assistanceLevel
+      })
+    );
+  }, [
+    activeChallenge,
+    editorSql,
+    result,
+    companyId,
+    companyContextName,
+    sqlTables,
+    activeFocus,
+    activeWhiteboardState,
+    persona,
+    assistanceLevel,
+    setActiveContext
+  ]);
+
+  const lastSyncedSqlRef = useRef<string>('');
+  useEffect(() => {
+    if (!isVoiceConnected || !syncEditorCode || !activeChallenge) return;
+    if (lastSyncedSqlRef.current === editorSql) return;
+    const timer = setTimeout(() => {
+      lastSyncedSqlRef.current = editorSql;
+      syncEditorCode(editorSql, 'query.sql', 'sql', false);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [isVoiceConnected, syncEditorCode, editorSql, activeChallenge]);
+}

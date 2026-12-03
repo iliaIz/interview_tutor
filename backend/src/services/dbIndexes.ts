@@ -60,4 +60,39 @@ export function runSchemaMigrations(db: Database.Database) {
   safeAddColumn('question_evaluations', 'audio_path', 'TEXT');
   safeAddColumn('bug_challenges', 'tech_stack_json', 'TEXT');
   safeAddColumn('bug_challenges', 'production_context_json', 'TEXT');
+
+  // Spec 64 T2: Additive SQL draft & passed_sql columns + unique (user_id, challenge_id)
+  safeAddColumn('sql_submissions', 'draft_sql', 'TEXT');
+  safeAddColumn('sql_submissions', 'draft_updated_at', 'TEXT');
+  safeAddColumn('sql_submissions', 'passed_sql', 'TEXT');
+  safeAddColumn('sql_submissions', 'submitted_at', 'TEXT');
+  try {
+    db.exec(`
+      UPDATE sql_submissions
+      SET passed_sql = sql_query
+      WHERE (status = 'PASSED' OR score >= 80)
+        AND passed_sql IS NULL
+        AND TRIM(COALESCE(sql_query, '')) != '';
+
+      DELETE FROM sql_submissions
+      WHERE rowid NOT IN (
+        SELECT rowid FROM (
+          SELECT rowid,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY user_id, challenge_id
+                   ORDER BY
+                     CASE WHEN status = 'PASSED' OR score >= 80 THEN 1 ELSE 0 END DESC,
+                     score DESC,
+                     updated_at DESC,
+                     rowid DESC
+                 ) AS rn
+          FROM sql_submissions
+        )
+        WHERE rn = 1
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_sql_sub_unique_user_chall
+        ON sql_submissions(user_id, challenge_id);
+    `);
+  } catch {}
 }

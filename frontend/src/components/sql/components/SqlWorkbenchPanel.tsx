@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { PostgreSQL, sql } from '@codemirror/lang-sql';
-import { Bot, Database, Play, RotateCcw, Terminal, Zap } from 'lucide-react';
+import { Bot, Check, Cloud, Database, History, Loader2, Play, RotateCcw, Save, Terminal, Zap } from 'lucide-react';
 import type { TutorSqlTableSummary } from '@interview-prep/shared/tutor';
 import { luxuryPastelTheme } from '../../practice/editorTheme';
 import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
+import type { DraftSyncStatus } from '../../../hooks/useDraftAutosave';
 import { NativeModalDialog } from '../../shared/NativeModalDialog';
 
 export interface SqlWorkbenchPanelProps {
@@ -14,6 +15,12 @@ export interface SqlWorkbenchPanelProps {
   onRunScratch?: () => void;
   onRunExplain?: () => void;
   onReset: () => void;
+  onSaveDraft?: () => void;
+  onRestorePassedSql?: () => void;
+  passedSql?: string | null;
+  syncStatus?: DraftSyncStatus;
+  lastSavedTime?: string | null;
+  isSavingDraft?: boolean;
   isExecuting: boolean;
   isScratchExecuting?: boolean;
   sqlTables?: TutorSqlTableSummary[];
@@ -27,12 +34,20 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
   onRunScratch,
   onRunExplain,
   onReset,
+  onSaveDraft,
+  onRestorePassedSql,
+  passedSql,
+  syncStatus = 'saved',
+  lastSavedTime = null,
+  isSavingDraft = false,
   isExecuting,
   isScratchExecuting = false,
   sqlTables = [],
   onAskTutor
 }) => {
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [manualSaveBanner, setManualSaveBanner] = useState(false);
+  const showRestorePassed = Boolean(passedSql && onRestorePassedSql && editorSql.trim() !== passedSql.trim());
 
   const sqlExtensions = useMemo(() => {
     const schema: Record<string, string[]> = {};
@@ -55,6 +70,11 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isExecuting) {
           e.preventDefault();
           onRun();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && onSaveDraft) {
+          e.preventDefault();
+          setManualSaveBanner(true);
+          setTimeout(() => setManualSaveBanner(false), 1800);
+          onSaveDraft();
         }
       }}
     >
@@ -65,6 +85,31 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
           <span>query.sql</span>
           <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
             Ctrl+Enter
+          </span>
+          <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold">
+            {manualSaveBanner ? (
+              <span className="inline-flex items-center gap-1 text-emerald-700">
+                <Check className="w-3 h-3" />
+                Сохранено (Ctrl+S)
+              </span>
+            ) : syncStatus === 'saving' || isSavingDraft ? (
+              <span className="inline-flex items-center gap-1 text-amber-700">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Сохранение...
+              </span>
+            ) : syncStatus === 'local_only' ? (
+              <span className="inline-flex items-center gap-1 text-amber-700" title="Черновик сохранён локально в браузере">
+                <Cloud className="w-3 h-3" />
+                Локально
+              </span>
+            ) : syncStatus === 'dirty' ? (
+              <span className="text-pastel-muted">Несохранено...</span>
+            ) : lastSavedTime ? (
+              <span className="inline-flex items-center gap-1 text-emerald-700" title="Черновик синхронизирован с сервером">
+                <Check className="w-3 h-3" />
+                Сохранено {lastSavedTime}
+              </span>
+            ) : null}
           </span>
         </div>
 
@@ -78,6 +123,30 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
             >
               <Bot className="w-3.5 h-3.5" />
               Напарник
+            </button>
+          )}
+          {showRestorePassed && (
+            <button
+              type="button"
+              onClick={onRestorePassedSql}
+              disabled={isExecuting || isScratchExecuting}
+              title="Отменить черновик и вернуть последнее зачтённое решение"
+              className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer disabled:opacity-40 flex items-center gap-1 transition"
+            >
+              <History className="w-3 h-3" />
+              Вернуть принятый SQL
+            </button>
+          )}
+          {onSaveDraft && (
+            <button
+              type="button"
+              onClick={onSaveDraft}
+              disabled={isExecuting || isScratchExecuting || isSavingDraft}
+              title="Сохранить черновик сейчас (Ctrl+S)"
+              className="px-2.5 py-1 rounded-lg bg-white border border-pastel-border text-xs font-semibold text-pastel-text hover:bg-slate-50 cursor-pointer disabled:opacity-40 flex items-center gap-1 transition"
+            >
+              <Save className="w-3 h-3" />
+              <span className="hidden xl:inline">Сохранить</span>
             </button>
           )}
           <button
