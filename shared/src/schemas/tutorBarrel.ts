@@ -8,6 +8,7 @@ export * from './tutorContext';
 export * from './tutorNormalizer';
 export * from './tutorPracticeNormalizer';
 export * from './tutorIncidentsNormalizer';
+export { normalizeUtcTimestampToIso, parseUtcEpochMs } from '../utils/utcTimestamp';
 export type { CompanyProfile } from './companyProfile';
 export {
   TutorArenaType,

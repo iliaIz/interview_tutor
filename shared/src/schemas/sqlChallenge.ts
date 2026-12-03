@@ -51,14 +51,36 @@ export const SqlChallengeSchema = Type.Object({
 });
 export type SqlChallenge = Static<typeof SqlChallengeSchema>;
 
+export const SqlSubmissionStatus = Type.Union([
+  Type.Literal('PASSED'),
+  Type.Literal('FAILED'),
+  Type.Literal('DRAFT')
+]);
+export type SqlSubmissionStatus = Static<typeof SqlSubmissionStatus>;
+
 export const SqlSubmissionRecordSchema = Type.Object({
   challengeId: Type.String({ minLength: 1 }),
-  status: Type.Union([Type.Literal('PASSED'), Type.Literal('FAILED')]),
+  status: SqlSubmissionStatus,
   score: Type.Number({ minimum: 0, maximum: 100 }),
   executionTimeMs: Type.Optional(Type.Number({ minimum: 0 })),
+  passedSql: Type.Optional(Type.String()),
+  draftSql: Type.Optional(Type.String()),
+  draftUpdatedAt: Type.Optional(Type.String()),
   updatedAt: Type.String()
 });
 export type SqlSubmissionRecord = Static<typeof SqlSubmissionRecordSchema>;
+
+export const SqlDraftSaveRequestSchema = Type.Object({
+  sqlQuery: Type.String({ maxLength: 100_000 })
+});
+export type SqlDraftSaveRequest = Static<typeof SqlDraftSaveRequestSchema>;
+
+export const SqlDraftSaveResponseSchema = Type.Object({
+  challengeId: Type.String({ minLength: 1 }),
+  draftSql: Type.String(),
+  savedAt: Type.String()
+});
+export type SqlDraftSaveResponse = Static<typeof SqlDraftSaveResponseSchema>;
 
 export const SqlProgressResponseSchema = Type.Object({
   solvedIds: Type.Array(Type.String()),
