@@ -1,4 +1,5 @@
 import { db } from './db';
+import { normalizeUtcTimestampToIso } from '@interview-prep/shared';
 
 export interface PracticeChallengeItem {
   id: string;
@@ -101,15 +102,16 @@ export function fetchSpringTransactionManifest(challengeId: string, userId: stri
 
     const manifest = JSON.parse(row.manifest_json);
     const draftRow = db.prepare(`
-      SELECT user_configs_json, passed, score, updated_at 
+      SELECT draft_configs_json, draft_updated_at, user_configs_json, passed, score, updated_at 
       FROM spring_transaction_submissions 
       WHERE scenario_id = ? AND user_id = ?
     `).get(manifest.id, userId) as any;
 
     let userConfigs = null;
-    if (draftRow?.user_configs_json) {
+    const rawConfigs = draftRow?.draft_configs_json || draftRow?.user_configs_json;
+    if (rawConfigs) {
       try {
-        userConfigs = JSON.parse(draftRow.user_configs_json);
+        userConfigs = JSON.parse(rawConfigs);
       } catch {}
     }
 
@@ -121,6 +123,7 @@ export function fetchSpringTransactionManifest(challengeId: string, userId: stri
         targetStack: 'Spring Boot 3.3 • Java 21 • HikariCP'
       },
       savedDraft: userConfigs,
+      draftUpdatedAt: normalizeUtcTimestampToIso(draftRow?.draft_updated_at || draftRow?.updated_at),
       activePhase: 1,
       lastEvaluation: draftRow
         ? { isPassed: Boolean(draftRow.passed), overallScore: draftRow.score }

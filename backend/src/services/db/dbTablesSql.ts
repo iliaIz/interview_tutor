@@ -264,6 +264,9 @@ export const CANONICAL_TABLES_SQL = `
     passed INTEGER DEFAULT 0,
     score INTEGER DEFAULT 0,
     user_configs_json TEXT,
+    draft_configs_json TEXT,
+    draft_threads INTEGER DEFAULT 1,
+    draft_updated_at TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );

@@ -1,109 +1,96 @@
 /**
  * practiceDraftStorage.ts
- * Tier 1 LocalStorage persistence for coding challenge workspace drafts.
- * Protects user code with zero latency (crash-proof, offline-safe).
- * Cognitive bounding limit: <= 200 lines (Rule 8 compliant).
+ * Multi-tenant Tier 1 LocalStorage persistence for coding/testing workspace drafts (Spec 64 T3).
+ * Delegates to tenantDraftStorage with LRU eviction (max 15 entries) and userId isolation.
+ * Cognitive bounding limit: <= 120 lines (Rule 8 compliant).
  */
 
-import { FileNode } from '../types/practice';
+import type { FileNode } from '../types/practice';
+import {
+  getTenantDraft,
+  hasTenantDraft,
+  markTenantDraftSynced,
+  removeTenantDraft,
+  saveTenantDraft
+} from './tenantDraftStorage';
 
 export interface PracticeLocalDraft {
   challengeId: string;
   files: FileNode[];
   activePhase: number;
   activeWorkspaceFileIndex: number;
-  updatedAt: number; // Unix timestamp ms
+  updatedAt: number;
+  syncedServerEpoch?: number;
+  dirty?: boolean;
+  starterFingerprint?: string;
   clientVersion: string;
 }
 
-const DRAFT_PREFIX = 'practice_draft:';
-const INDEX_KEY = 'practice_drafts_index';
+interface PracticeDraftPayload {
+  files: FileNode[];
+  activePhase: number;
+  activeWorkspaceFileIndex: number;
+}
+
+export const PRACTICE_DRAFT_NAMESPACE = 'practice';
 const MAX_LOCAL_DRAFTS = 15;
-const CLIENT_VERSION = '2026.1';
-
-function getIndex(): string[] {
-  try {
-    const raw = localStorage.getItem(INDEX_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function updateIndex(challengeId: string): void {
-  try {
-    let index = getIndex().filter((id) => id !== challengeId);
-    index.unshift(challengeId);
-    if (index.length > MAX_LOCAL_DRAFTS) {
-      const evicted = index.slice(MAX_LOCAL_DRAFTS);
-      for (const id of evicted) {
-        localStorage.removeItem(`${DRAFT_PREFIX}${id}`);
-      }
-      index = index.slice(0, MAX_LOCAL_DRAFTS);
-    }
-    localStorage.setItem(INDEX_KEY, JSON.stringify(index));
-  } catch {
-    // Non-critical index update failure
-  }
-}
 
 export function saveLocalDraft(
   challengeId: string,
   files: FileNode[],
-  activePhase: number = 1,
-  activeWorkspaceFileIndex: number = 0
+  activePhase = 1,
+  activeWorkspaceFileIndex = 0,
+  userId?: string | null,
+  meta?: { dirty?: boolean; starterFingerprint?: string; updatedAt?: number }
 ): boolean {
   if (!challengeId || !Array.isArray(files) || files.length === 0) return false;
-
-  try {
-    const draft: PracticeLocalDraft = {
-      challengeId,
-      files,
-      activePhase,
-      activeWorkspaceFileIndex,
-      updatedAt: Date.now(),
-      clientVersion: CLIENT_VERSION
-    };
-
-    localStorage.setItem(`${DRAFT_PREFIX}${challengeId}`, JSON.stringify(draft));
-    updateIndex(challengeId);
-    return true;
-  } catch (e) {
-    console.warn(`[practiceDraftStorage] Failed to save local draft for ${challengeId}:`, e);
-    return false;
-  }
+  const saved = saveTenantDraft<PracticeDraftPayload>({
+    namespace: PRACTICE_DRAFT_NAMESPACE,
+    userId,
+    entityId: challengeId,
+    payload: { files, activePhase, activeWorkspaceFileIndex },
+    dirty: meta?.dirty ?? true,
+    starterFingerprint: meta?.starterFingerprint,
+    updatedAt: meta?.updatedAt,
+    maxEntries: MAX_LOCAL_DRAFTS
+  });
+  return saved !== null;
 }
 
-export function getLocalDraft(challengeId: string): PracticeLocalDraft | null {
+export function getLocalDraft(challengeId: string, userId?: string | null): PracticeLocalDraft | null {
   if (!challengeId) return null;
-
-  try {
-    const raw = localStorage.getItem(`${DRAFT_PREFIX}${challengeId}`);
-    if (!raw) return null;
-
-    const draft = JSON.parse(raw) as PracticeLocalDraft;
-    if (!draft || !Array.isArray(draft.files) || draft.files.length === 0) {
-      return null;
-    }
-
-    return draft;
-  } catch (e) {
-    console.warn(`[practiceDraftStorage] Corrupted draft for ${challengeId}:`, e);
+  const env = getTenantDraft<PracticeDraftPayload>(PRACTICE_DRAFT_NAMESPACE, challengeId, userId);
+  if (!env?.payload || !Array.isArray(env.payload.files) || env.payload.files.length === 0) {
     return null;
   }
+  return {
+    challengeId,
+    files: env.payload.files,
+    activePhase: env.payload.activePhase ?? 1,
+    activeWorkspaceFileIndex: env.payload.activeWorkspaceFileIndex ?? 0,
+    updatedAt: env.updatedAt,
+    syncedServerEpoch: env.syncedServerEpoch,
+    dirty: env.dirty,
+    starterFingerprint: env.starterFingerprint,
+    clientVersion: env.version
+  };
 }
 
-export function removeLocalDraft(challengeId: string): void {
+export function markLocalDraftSynced(
+  challengeId: string,
+  syncedServerEpoch: number,
+  userId?: string | null,
+  expectedUpdatedAt?: number
+): void {
+  markTenantDraftSynced(PRACTICE_DRAFT_NAMESPACE, challengeId, syncedServerEpoch, userId, expectedUpdatedAt);
+}
+
+export function removeLocalDraft(challengeId: string, userId?: string | null): void {
   if (!challengeId) return;
-
-  try {
-    localStorage.removeItem(`${DRAFT_PREFIX}${challengeId}`);
-    const index = getIndex().filter((id) => id !== challengeId);
-    localStorage.setItem(INDEX_KEY, JSON.stringify(index));
-  } catch {}
+  removeTenantDraft(PRACTICE_DRAFT_NAMESPACE, challengeId, userId);
 }
 
-export function hasLocalDraft(challengeId: string): boolean {
+export function hasLocalDraft(challengeId: string, userId?: string | null): boolean {
   if (!challengeId) return false;
-  return Boolean(localStorage.getItem(`${DRAFT_PREFIX}${challengeId}`));
+  return hasTenantDraft(PRACTICE_DRAFT_NAMESPACE, challengeId, userId);
 }

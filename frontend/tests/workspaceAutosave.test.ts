@@ -30,6 +30,8 @@ import {
   getTxLabLocalDraft,
   removeTxLabLocalDraft
 } from '../src/services/transactionLabDraftStorage';
+import { resolvePracticeDraft } from '../src/services/practiceDraftResolver';
+import type { CodingChallenge } from '../src/types/practice';
 
 console.log('🧪 Running Workspace Autosave & Draft Persistence Contract Tests...');
 
@@ -136,5 +138,69 @@ assert.strictEqual(chosenServer[0].content, '// server older', 'Newer server dra
 const chosenFallback = resolveDraft(null, null, starterFiles);
 assert.strictEqual(chosenFallback[0].content, '// starter', 'Fallback to starter files when zero drafts');
 console.log('  ✅ Conflict resolution logic verified');
+
+// Test 6: Spec 64 T3 Tenant Isolation & Server-Restart Immunity in resolvePracticeDraft
+console.log('\n[Test 6] Spec 64 T3 Tenant Isolation & Catalog Restart Immunity');
+localStorage.clear();
+
+const sampleChallenge: CodingChallenge = {
+  id: 'tst-01-sample',
+  slug: 'tst-01-sample',
+  title: 'Mutation Kata',
+  category: 'testing_mutation',
+  track: 'testing_mutation',
+  badge: 'Testing',
+  difficulty: 'Middle',
+  targetStack: 'Java 21',
+  timeLimitMinutes: 30,
+  shortDescription: 'Desc',
+  instructionsMarkdown: 'Test it',
+  workspaceFiles: [
+    { path: 'src/test/java/CalcTest.java', content: '// starter test', isMainEntryPoint: true }
+  ],
+  updated_at: '2099-01-01 00:00:00' // Simulated server re-seed updated_at after local draft
+} as any;
+
+saveLocalDraft(
+  sampleChallenge.id,
+  [{ path: 'src/test/java/CalcTest.java', content: '// alice unfinished test' }],
+  1,
+  0,
+  'alice',
+  { dirty: true, updatedAt: Date.UTC(2026, 11, 3, 10, 0, 0) }
+);
+
+// Bob MUST NOT see Alice's draft
+const bobResolved = resolvePracticeDraft({ challenge: sampleChallenge, userId: 'bob' });
+assert.strictEqual(bobResolved.isRestored, false);
+assert.strictEqual(bobResolved.effectiveFiles[0].content, '// starter test');
+
+// Alice MUST keep her dirty local draft even though challenge.updated_at is 2099 (server reboot)
+const aliceResolved = resolvePracticeDraft({
+  challenge: sampleChallenge,
+  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// older server test' }],
+  draftUpdatedAt: '2026-12-03 09:00:00',
+  userId: 'alice'
+});
+assert.strictEqual(aliceResolved.isRestored, true);
+assert.strictEqual(aliceResolved.effectiveFiles[0].content, '// alice unfinished test');
+assert.strictEqual(aliceResolved.needsCloudSync, true);
+
+// Newer UTC server draft wins over older dirty local draft
+const serverNewer = resolvePracticeDraft({
+  challenge: sampleChallenge,
+  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// newer server test' }],
+  draftUpdatedAt: '2026-12-03 11:00:00',
+  userId: 'alice'
+});
+assert.strictEqual(serverNewer.effectiveFiles[0].content, '// newer server test');
+assert.strictEqual(serverNewer.needsCloudSync, false);
+
+// Transaction Lab tenant isolation
+saveTxLabLocalDraft('self_invocation_bypass', { m1: { propagation: 'REQUIRES_NEW' } }, 4, 'alice');
+assert.ok(getTxLabLocalDraft('self_invocation_bypass', 'alice'));
+assert.strictEqual(getTxLabLocalDraft('self_invocation_bypass', 'bob'), null);
+removeTxLabLocalDraft('self_invocation_bypass', 'alice');
+console.log('  ✅ Spec 64 T3 tenant isolation, UTC arbitration & restart immunity verified');
 
 console.log('\n🎉 ALL WORKSPACE AUTOSAVE & DRAFT TESTS PASSED SUCCESSFULLY!');

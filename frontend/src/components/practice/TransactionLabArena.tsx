@@ -10,10 +10,13 @@ import { TransactionValidator } from '../../services/transactionValidator';
 import {
   saveTxLabLocalDraft,
   getTxLabLocalDraft,
-  removeTxLabLocalDraft,
   syncTxLabDraftWithCloud,
-  fetchTxLabDraftFromCloud
+  fetchTxLabDraftFromCloud,
+  clearTxLabDraftEverywhere
 } from '../../services/transactionLabDraftStorage';
+import { resolveDraftWinner } from '../../services/draftArbitration';
+import { useDraftAutosave } from '../../hooks/useDraftAutosave';
+import { useAuthStore } from '../../store/useAuthStore';
 import { TransactionLabHeader } from './TransactionLabHeader';
 import { TransactionServiceEditor } from './TransactionServiceEditor';
 import { TransactionScenarioSelector } from './TransactionScenarioSelector';
@@ -108,69 +111,113 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
     );
   }, [activeScenarioId]);
 
-  const [threads, setThreads] = useState<number>(scenario.simulatedLoad.defaultThreads);
-  const [userConfigs, setUserConfigs] = useState<Record<string, TransactionAnnotationConfig>>({});
-  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
 
-  useEffect(() => {
-    // 1. Check local draft
-    const localDraft = getTxLabLocalDraft(scenario.id);
-    let loadedConfigs: Record<string, TransactionAnnotationConfig> | null = localDraft?.userConfigs || null;
-    let loadedThreads: number = localDraft?.threads ?? scenario.simulatedLoad.defaultThreads;
-
-    if (!loadedConfigs) {
-      const initial: Record<string, TransactionAnnotationConfig> = {};
-      scenario.services.forEach((svc) => {
-        svc.methods.forEach((m) => {
-          initial[m.id] = { propagation: 'NONE' };
-        });
-      });
-      loadedConfigs = initial;
-    }
-
-    setUserConfigs(loadedConfigs);
-    setThreads(loadedThreads);
-    setSelectedMethodId(scenario.services[0]?.methods[0]?.id);
-
-    // 2. Background check cloud draft
-    void fetchTxLabDraftFromCloud(scenario.id).then((cloud) => {
-      if (cloud && cloud.updatedAt > (localDraft?.updatedAt || 0)) {
-        setUserConfigs(cloud.userConfigs);
-        setThreads(cloud.threads);
-        saveTxLabLocalDraft(scenario.id, cloud.userConfigs, cloud.threads);
-      }
-    });
-  }, [scenario]);
-
-  // Autosave: debounced 400ms to local storage, 10s to cloud
-  useEffect(() => {
-    if (!scenario.id || Object.keys(userConfigs).length === 0) return;
-    saveTxLabLocalDraft(scenario.id, userConfigs, threads);
-
-    const cloudTimer = setTimeout(() => {
-      void syncTxLabDraftWithCloud(scenario.id, userConfigs, threads).then((ok) => {
-        if (ok) {
-          setLastSavedTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        }
-      });
-    }, 10_000);
-
-    return () => clearTimeout(cloudTimer);
-  }, [userConfigs, threads, scenario.id]);
-
-  const handleResetScenario = useCallback(() => {
-    if (!window.confirm('Сбросить конфигурацию транзакций к исходным значениям (NONE)?')) return;
-    removeTxLabLocalDraft(scenario.id);
+  const starterState = useMemo(() => {
     const initial: Record<string, TransactionAnnotationConfig> = {};
     scenario.services.forEach((svc) => {
       svc.methods.forEach((m) => {
         initial[m.id] = { propagation: 'NONE' };
       });
     });
-    setUserConfigs(initial);
-    setThreads(scenario.simulatedLoad.defaultThreads);
-    setLastSavedTime(null);
+    return { userConfigs: initial, threads: scenario.simulatedLoad.defaultThreads };
   }, [scenario]);
+
+  const [threads, setThreads] = useState<number>(starterState.threads);
+  const [userConfigs, setUserConfigs] = useState<Record<string, TransactionAnnotationConfig>>(starterState.userConfigs);
+
+  const txValue = useMemo(() => ({ userConfigs, threads }), [userConfigs, threads]);
+
+  const autosave = useDraftAutosave<{ userConfigs: Record<string, TransactionAnnotationConfig>; threads: number }>({
+    entityId: `${currentUserId}:${scenario.id}`,
+    value: txValue,
+    starterValue: starterState,
+    enabled: Object.keys(userConfigs).length > 0,
+    serialize: (v) => JSON.stringify(v),
+    saveLocal: (entityKey, val, meta) => {
+      const sid = entityKey.slice(currentUserId.length + 1);
+      if (sid) saveTxLabLocalDraft(sid, val.userConfigs, val.threads, currentUserId, meta);
+    },
+    saveCloud: async (entityKey, val, opts) => {
+      const sid = entityKey.slice(currentUserId.length + 1);
+      if (!sid) return { ok: false };
+      return syncTxLabDraftWithCloud(sid, val.userConfigs, val.threads, {
+        userId: currentUserId,
+        keepalive: opts.keepalive,
+        signal: opts.signal,
+        updatedAt: opts.updatedAt
+      });
+    },
+    clearDraft: async (entityKey) => {
+      const sid = entityKey.slice(currentUserId.length + 1);
+      if (sid) await clearTxLabDraftEverywhere(sid, currentUserId);
+    }
+  });
+
+  const hydrateBaseline = autosave.hydrateBaseline;
+
+  useEffect(() => {
+    let active = true;
+    const localDraft = getTxLabLocalDraft(scenario.id, currentUserId);
+    const initialWinner = resolveDraftWinner({
+      local: localDraft
+        ? {
+            payload: { userConfigs: localDraft.userConfigs, threads: localDraft.threads },
+            updatedAt: localDraft.updatedAt,
+            syncedServerEpoch: localDraft.syncedServerEpoch,
+            dirty: localDraft.dirty
+          }
+        : null,
+      server: null,
+      starter: starterState
+    });
+
+    setUserConfigs(initialWinner.payload.userConfigs);
+    setThreads(initialWinner.payload.threads);
+    setSelectedMethodId(scenario.services[0]?.methods[0]?.id);
+    hydrateBaseline(initialWinner.payload, starterState, !initialWinner.needsCloudSync, initialWinner.resolvedUpdatedAt);
+
+    void fetchTxLabDraftFromCloud(scenario.id).then((cloud) => {
+      if (!active || !cloud) return;
+      const latestLocal = getTxLabLocalDraft(scenario.id, currentUserId);
+      const merged = resolveDraftWinner({
+        local: latestLocal
+          ? {
+              payload: { userConfigs: latestLocal.userConfigs, threads: latestLocal.threads },
+              updatedAt: latestLocal.updatedAt,
+              syncedServerEpoch: latestLocal.syncedServerEpoch,
+              dirty: latestLocal.dirty
+            }
+          : null,
+        server: {
+          payload: { userConfigs: cloud.userConfigs, threads: cloud.threads },
+          updatedAt: cloud.updatedAt
+        },
+        starter: starterState
+      });
+
+      setUserConfigs(merged.payload.userConfigs);
+      setThreads(merged.payload.threads);
+      hydrateBaseline(merged.payload, starterState, !merged.needsCloudSync, merged.resolvedUpdatedAt);
+      if (merged.source === 'server') {
+        saveTxLabLocalDraft(scenario.id, merged.payload.userConfigs, merged.payload.threads, currentUserId, {
+          dirty: false,
+          updatedAt: merged.resolvedUpdatedAt
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [scenario, starterState, currentUserId, hydrateBaseline]);
+
+  const handleResetScenario = useCallback(() => {
+    if (!window.confirm('Сбросить конфигурацию транзакций к исходным значениям (NONE)?')) return;
+    setUserConfigs(starterState.userConfigs);
+    setThreads(starterState.threads);
+    void autosave.reset(starterState);
+  }, [starterState, autosave]);
 
   const handleMethodConfigChange = useCallback((methodId: string, cfg: TransactionAnnotationConfig) => {
     setUserConfigs((prev) => ({
@@ -232,7 +279,7 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
       <TransactionLabHeader
         scenario={scenario}
         onBack={onBack}
-        lastSavedTime={lastSavedTime}
+        lastSavedTime={autosave.lastSavedTime}
         isVoiceConnected={isVoiceConnected}
         onToggleVoice={togglePracticeVoice}
         isFocusMode={isFocusMode}

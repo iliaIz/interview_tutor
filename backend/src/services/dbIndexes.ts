@@ -95,4 +95,28 @@ export function runSchemaMigrations(db: Database.Database) {
         ON sql_submissions(user_id, challenge_id);
     `);
   } catch {}
+
+  // Spec 64 T3: Additive Transaction Lab draft columns + unique (user_id, scenario_id)
+  safeAddColumn('spring_transaction_submissions', 'draft_configs_json', 'TEXT');
+  safeAddColumn('spring_transaction_submissions', 'draft_threads', 'INTEGER DEFAULT 1');
+  safeAddColumn('spring_transaction_submissions', 'draft_updated_at', 'TEXT');
+  try {
+    db.exec(`
+      DELETE FROM spring_transaction_submissions
+      WHERE rowid NOT IN (
+        SELECT rowid FROM (
+          SELECT rowid,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY user_id, scenario_id
+                   ORDER BY passed DESC, score DESC, updated_at DESC, rowid DESC
+                 ) AS rn
+          FROM spring_transaction_submissions
+        )
+        WHERE rn = 1
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_sub_unique_user_scen
+        ON spring_transaction_submissions(user_id, scenario_id);
+    `);
+  } catch {}
 }

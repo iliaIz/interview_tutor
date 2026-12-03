@@ -86,6 +86,16 @@ router.get('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
   }
 });
 
+// DELETE /api/practice/transaction-lab/draft/:scenarioId - Clear Transaction Lab draft
+router.delete('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
+  try {
+    const userId = getAuthUserId(req);
+    res.json(PracticeChallengeCatalog.clearTransactionLabDraft(userId, String(req.params.scenarioId)));
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/practice/reset/:challengeId - Reset workspace draft to initial state
 router.post('/reset/:challengeId', requireAuth, (req, res) => {
   try {

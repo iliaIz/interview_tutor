@@ -6,7 +6,7 @@
  */
 
 import { db } from '../db';
-import type { CodingChallenge } from '@interview-prep/shared';
+import { normalizeUtcTimestampToIso, type CodingChallenge } from '@interview-prep/shared';
 import { ChallengeSubmissionRepository, validateWorkspaceFiles } from '../sandbox/ChallengeSubmissionRepository';
 import { buildChallengeZipPackage } from '../mavenScaffoldGenerator';
 import { fetchSpringTransactionChallenges, fetchSpringTransactionManifest } from '../practiceTxCatalogService';
@@ -39,6 +39,7 @@ export interface PracticeChallengeItem {
 export interface ChallengeWorkspaceDetails {
   challenge: CodingChallenge;
   savedDraft: any[] | null;
+  draftUpdatedAt?: string;
   activePhase: number;
   lastEvaluation: any | null;
   timeSpentSeconds: number;
@@ -141,15 +142,17 @@ export class PracticeChallengeCatalog {
     const manifest: CodingChallenge = JSON.parse(row.manifest_json);
     (manifest as any).updated_at = row.updated_at;
 
-    const draftRow = db.prepare('SELECT files_json, active_phase, status, score, evaluation_json, time_spent_seconds FROM coding_submissions WHERE challenge_id = ? AND user_id = ?')
+    const draftRow = db.prepare('SELECT files_json, active_phase, status, score, evaluation_json, time_spent_seconds, updated_at FROM coding_submissions WHERE challenge_id = ? AND user_id = ?')
       .get(manifest.id, userId) as any;
 
     let draftFiles = null;
     let activePhase = 1;
     let lastEvaluation = null;
     let timeSpentSeconds = 0;
+    let draftUpdatedAt: string | undefined;
 
     if (draftRow) {
+      draftUpdatedAt = normalizeUtcTimestampToIso(draftRow.updated_at);
       try {
         draftFiles = JSON.parse(draftRow.files_json);
         activePhase = draftRow.active_phase || 1;
@@ -163,10 +166,11 @@ export class PracticeChallengeCatalog {
     return {
       challenge: manifest,
       savedDraft: draftFiles,
+      draftUpdatedAt,
       activePhase,
       lastEvaluation,
       timeSpentSeconds,
-      updatedAt: row.updated_at
+      updatedAt: normalizeUtcTimestampToIso(row.updated_at) || row.updated_at
     };
   }
 
@@ -183,61 +187,78 @@ export class PracticeChallengeCatalog {
 
     const canonicalChallengeId = ChallengeSubmissionRepository.resolveCanonicalChallengeId(challengeId);
     const submissionId = `sub_${canonicalChallengeId}_${userId}`;
+    const nowIso = new Date().toISOString();
     const stmt = db.prepare(`
       INSERT INTO coding_submissions (
         id, challenge_id, user_id, files_json, active_phase, time_spent_seconds, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
+        ?, ?, ?, ?, ?, ?, ?
       )
       ON CONFLICT(id) DO UPDATE SET
         files_json = excluded.files_json,
         active_phase = excluded.active_phase,
         time_spent_seconds = excluded.time_spent_seconds,
-        updated_at = CURRENT_TIMESTAMP
+        updated_at = excluded.updated_at
     `);
 
-    stmt.run(submissionId, canonicalChallengeId, userId, JSON.stringify(files), activePhase, timeSpentSeconds);
-    return { success: true, savedAt: new Date().toISOString() };
+    stmt.run(submissionId, canonicalChallengeId, userId, JSON.stringify(files), activePhase, timeSpentSeconds, nowIso);
+    return { success: true, savedAt: nowIso };
   }
 
   /**
-   * Saves transaction lab scenario draft.
+   * Saves transaction lab scenario draft inside spring_transaction_submissions (FK-safe).
    */
   public static saveTransactionLabDraft(userId: string, scenarioId: string, userConfigs: any, threads: number = 1): { success: boolean; savedAt: string } {
     if (!scenarioId || !userConfigs) {
       throw new Error('scenarioId and userConfigs are required');
     }
-    const submissionId = `tx_sub_${scenarioId}_${userId}`;
+    const submissionId = `tx_${userId}_${scenarioId}`;
+    const nowIso = new Date().toISOString();
     const stmt = db.prepare(`
-      INSERT INTO coding_submissions (
-        id, challenge_id, user_id, files_json, active_phase, time_spent_seconds, updated_at
+      INSERT INTO spring_transaction_submissions (
+        id, user_id, scenario_id, passed, score, user_configs_json, draft_configs_json, draft_threads, draft_updated_at, updated_at
       ) VALUES (
-        ?, ?, ?, ?, 1, 0, CURRENT_TIMESTAMP
+        ?, ?, ?, 0, 0, ?, ?, ?, ?, ?
       )
-      ON CONFLICT(id) DO UPDATE SET
-        files_json = excluded.files_json,
-        updated_at = CURRENT_TIMESTAMP
+      ON CONFLICT(user_id, scenario_id) DO UPDATE SET
+        draft_configs_json = excluded.draft_configs_json,
+        draft_threads = excluded.draft_threads,
+        draft_updated_at = excluded.draft_updated_at,
+        updated_at = excluded.updated_at
     `);
-    stmt.run(submissionId, scenarioId, userId, JSON.stringify({ userConfigs, threads }));
-    return { success: true, savedAt: new Date().toISOString() };
+    const jsonCfg = JSON.stringify(userConfigs);
+    stmt.run(submissionId, userId, scenarioId, jsonCfg, jsonCfg, Math.max(1, Number(threads) || 1), nowIso, nowIso);
+    return { success: true, savedAt: nowIso };
   }
 
   /**
-   * Retrieves transaction lab draft.
+   * Retrieves transaction lab draft without conflating passed submissions.
    */
   public static getTransactionLabDraft(userId: string, scenarioId: string) {
-    const submissionId = `tx_sub_${scenarioId}_${userId}`;
-    const row = db.prepare('SELECT files_json, updated_at FROM coding_submissions WHERE id = ?').get(submissionId) as any;
-    if (!row) {
+    const row = db.prepare(
+      'SELECT draft_configs_json, draft_threads, draft_updated_at, updated_at FROM spring_transaction_submissions WHERE user_id = ? AND scenario_id = ? LIMIT 1'
+    ).get(userId, scenarioId) as any;
+    if (!row?.draft_configs_json) {
       return null;
     }
-    const data = JSON.parse(row.files_json);
+    const data = JSON.parse(row.draft_configs_json);
     return {
       scenarioId,
-      userConfigs: data.userConfigs || {},
-      threads: data.threads || 1,
-      updatedAt: row.updated_at
+      userConfigs: data || {},
+      threads: row.draft_threads || 1,
+      updatedAt: normalizeUtcTimestampToIso(row.draft_updated_at || row.updated_at)
     };
+  }
+
+  /**
+   * Clears transaction lab draft while preserving passed/score progression.
+   */
+  public static clearTransactionLabDraft(userId: string, scenarioId: string): { success: boolean } {
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      'UPDATE spring_transaction_submissions SET draft_configs_json = NULL, draft_threads = NULL, draft_updated_at = NULL, updated_at = ? WHERE user_id = ? AND scenario_id = ?'
+    ).run(nowIso, userId, scenarioId);
+    return { success: true };
   }
 
   /**

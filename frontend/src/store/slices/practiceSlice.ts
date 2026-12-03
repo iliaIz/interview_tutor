@@ -13,7 +13,8 @@ import {
   MutationExecutionResponse
 } from '../../types/practice';
 import { ScenarioEvaluationResult } from '../../types/transactionLab';
-import { getLocalDraft, removeLocalDraft } from '../../services/practiceDraftStorage';
+import { getCanonicalStarterFiles, resolvePracticeDraft } from '../../services/practiceDraftResolver';
+import { useAuthStore } from '../useAuthStore';
 
 /**
  * Resolves the initial active file index for a workspace manifest:
@@ -40,6 +41,14 @@ export function mergePhaseFiles(existing: FileNode[], added: FileNode[]): FileNo
   return [...existing, ...newEntries];
 }
 
+export interface OpenPracticeChallengeOptions {
+  draftUpdatedAt?: string | null;
+  alreadyResolved?: boolean;
+  activePhase?: number;
+  activeWorkspaceFileIndex?: number;
+  userId?: string | null;
+}
+
 export interface PracticeSlice {
   activePracticeChallenge: CodingChallenge | null;
   practiceWorkspaceFiles: FileNode[];
@@ -57,7 +66,7 @@ export interface PracticeSlice {
   setLatestMutationResult: (res: MutationExecutionResponse | null) => void;
   setLatestTxEvaluation: (res: ScenarioEvaluationResult | null) => void;
 
-  openPracticeChallenge: (challenge: CodingChallenge, draftFiles?: FileNode[]) => void;
+  openPracticeChallenge: (challenge: CodingChallenge, draftFiles?: FileNode[], options?: OpenPracticeChallengeOptions) => void;
   openPracticeChallengeById: (idOrSlug: string) => Promise<boolean>;
   setPracticeWorkspaceFiles: (files: FileNode[]) => void;
   closePracticeChallenge: () => void;
@@ -91,57 +100,35 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
   setLatestMutationResult: (res) => set({ latestMutationResult: res }),
   setLatestTxEvaluation: (res) => set({ latestTxEvaluation: res }),
 
-  openPracticeChallenge: (challenge, draftFiles) => {
-    const canonicalFiles = (challenge.workspaceFiles && challenge.workspaceFiles.length > 0)
-      ? challenge.workspaceFiles
-      : (challenge.phases?.[0]?.addedFiles || []);
-
-    let rawDraft = (draftFiles && draftFiles.length > 0) ? draftFiles : null;
-    let activeIndex = 0;
-    let hasSavedFileIndex = false;
-    let activePhase = 1;
-
-    if (!rawDraft) {
-      const localDraft = getLocalDraft(challenge.id);
-      const challengeUpdatedEpoch = (challenge as any).updated_at ? new Date((challenge as any).updated_at).getTime() : 0;
-      if (localDraft && localDraft.files && localDraft.files.length > 0) {
-        if (challengeUpdatedEpoch === 0 || localDraft.updatedAt >= challengeUpdatedEpoch) {
-          rawDraft = localDraft.files;
-          if (typeof localDraft.activeWorkspaceFileIndex === 'number') {
-            activeIndex = localDraft.activeWorkspaceFileIndex;
-            hasSavedFileIndex = true;
-          }
-          activePhase = localDraft.activePhase ?? 1;
-        } else {
-          removeLocalDraft(challenge.id);
+  openPracticeChallenge: (challenge, draftFiles, options) => {
+    const starterFiles = getCanonicalStarterFiles(challenge);
+    const resolved = options?.alreadyResolved
+      ? {
+          effectiveFiles: draftFiles && draftFiles.length > 0 ? draftFiles.map((f) => ({ ...f })) : starterFiles,
+          activePhase: options.activePhase ?? 1,
+          activeWorkspaceFileIndex: options.activeWorkspaceFileIndex
         }
-      }
-    }
-
-    let filesToUse = canonicalFiles.map(f => ({ ...f }));
-    if (rawDraft && rawDraft.length > 0) {
-      const draftMap = new Map(rawDraft.filter(df => df && df.path).map(df => [df.path, df]));
-      const matchCount = canonicalFiles.filter(cf => draftMap.has(cf.path)).length;
-      if (matchCount > 0) {
-        filesToUse = canonicalFiles.map(cf => {
-          const df = draftMap.get(cf.path);
-          if (df && !cf.readOnly && typeof df.content === 'string') {
-            return { ...cf, content: df.content };
-          }
-          return { ...cf };
+      : resolvePracticeDraft({
+          challenge,
+          serverDraft: draftFiles,
+          draftUpdatedAt: options?.draftUpdatedAt,
+          userId: options?.userId ?? useAuthStore.getState().currentUser?.id ?? 'default_user'
         });
-      }
-    }
 
-    if (!hasSavedFileIndex || activeIndex < 0 || activeIndex >= filesToUse.length) {
-      activeIndex = resolveInitialWorkspaceFileIndex(filesToUse);
-    }
+    const filesToUse = resolved.effectiveFiles;
+    const hasSavedFileIndex =
+      typeof resolved.activeWorkspaceFileIndex === 'number' &&
+      resolved.activeWorkspaceFileIndex >= 0 &&
+      resolved.activeWorkspaceFileIndex < filesToUse.length;
+    const activeIndex = hasSavedFileIndex
+      ? resolved.activeWorkspaceFileIndex!
+      : resolveInitialWorkspaceFileIndex(filesToUse);
 
     set({
       activePracticeChallenge: challenge,
       practiceWorkspaceFiles: filesToUse,
       activeWorkspaceFileIndex: activeIndex,
-      activePracticePhase: activePhase,
+      activePracticePhase: resolved.activePhase,
       activePracticeReport: null,
       isPracticeReportModalOpen: false,
       latestSandboxResult: null,
@@ -161,7 +148,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
         const data = await res.json();
         const challenge = data.challenge || data;
         const draft = data.savedDraft;
-        get().openPracticeChallenge(challenge, draft);
+        get().openPracticeChallenge(challenge, draft, { draftUpdatedAt: data.draftUpdatedAt });
         set({ currentStudioTab: 'practice' });
         return true;
       } else {

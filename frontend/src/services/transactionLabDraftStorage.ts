@@ -1,75 +1,103 @@
 /**
  * transactionLabDraftStorage.ts
- * Dual-tier persistence for Spring Transaction Lab scenarios.
- * Saves candidate method annotations, propagation, and concurrency load across page refreshes.
- * Cognitive bounding limit: <= 200 lines (Rule 8 compliant).
+ * Multi-tenant dual-tier persistence for Spring Transaction Lab scenarios (Spec 64 T3).
+ * Uses strict UTC epoch parsing and tenant-scoped localStorage via tenantDraftStorage.
+ * Cognitive bounding limit: <= 130 lines (Rule 8 compliant).
  */
 
-import { TransactionAnnotationConfig } from '../types/transactionLab';
+import { parseUtcEpochMs } from '@interview-prep/shared/tutor';
+import type { TransactionAnnotationConfig } from '../types/transactionLab';
+import {
+  getTenantDraft,
+  markTenantDraftSynced,
+  removeTenantDraft,
+  saveTenantDraft
+} from './tenantDraftStorage';
 
 export interface TransactionLabLocalDraft {
   scenarioId: string;
   userConfigs: Record<string, TransactionAnnotationConfig>;
   threads: number;
   updatedAt: number;
+  syncedServerEpoch?: number;
+  dirty?: boolean;
 }
 
-const TX_DRAFT_PREFIX = 'tx_lab_draft:';
+interface TxDraftPayload {
+  userConfigs: Record<string, TransactionAnnotationConfig>;
+  threads: number;
+}
+
+export const TX_DRAFT_NAMESPACE = 'tx_lab';
 
 export function saveTxLabLocalDraft(
   scenarioId: string,
   userConfigs: Record<string, TransactionAnnotationConfig>,
-  threads: number
+  threads: number,
+  userId?: string | null,
+  meta?: { dirty?: boolean; updatedAt?: number }
 ): void {
   if (!scenarioId || !userConfigs) return;
-
-  try {
-    const draft: TransactionLabLocalDraft = {
-      scenarioId,
-      userConfigs,
-      threads,
-      updatedAt: Date.now()
-    };
-    localStorage.setItem(`${TX_DRAFT_PREFIX}${scenarioId}`, JSON.stringify(draft));
-  } catch (e) {
-    console.warn(`[transactionLabDraftStorage] Failed to save local draft for ${scenarioId}:`, e);
-  }
+  saveTenantDraft<TxDraftPayload>({
+    namespace: TX_DRAFT_NAMESPACE,
+    userId,
+    entityId: scenarioId,
+    payload: { userConfigs, threads },
+    dirty: meta?.dirty ?? true,
+    updatedAt: meta?.updatedAt
+  });
 }
 
-export function getTxLabLocalDraft(scenarioId: string): TransactionLabLocalDraft | null {
+export function getTxLabLocalDraft(
+  scenarioId: string,
+  userId?: string | null
+): TransactionLabLocalDraft | null {
   if (!scenarioId) return null;
-
-  try {
-    const raw = localStorage.getItem(`${TX_DRAFT_PREFIX}${scenarioId}`);
-    if (!raw) return null;
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  const env = getTenantDraft<TxDraftPayload>(TX_DRAFT_NAMESPACE, scenarioId, userId);
+  if (!env?.payload?.userConfigs) return null;
+  return {
+    scenarioId,
+    userConfigs: env.payload.userConfigs,
+    threads: env.payload.threads || 1,
+    updatedAt: env.updatedAt,
+    syncedServerEpoch: env.syncedServerEpoch,
+    dirty: env.dirty
+  };
 }
 
-export function removeTxLabLocalDraft(scenarioId: string): void {
+export function removeTxLabLocalDraft(scenarioId: string, userId?: string | null): void {
   if (!scenarioId) return;
-  try {
-    localStorage.removeItem(`${TX_DRAFT_PREFIX}${scenarioId}`);
-  } catch {}
+  removeTenantDraft(TX_DRAFT_NAMESPACE, scenarioId, userId);
 }
 
 export async function syncTxLabDraftWithCloud(
   scenarioId: string,
   userConfigs: Record<string, TransactionAnnotationConfig>,
-  threads: number
-): Promise<boolean> {
+  threads: number,
+  opts?: { userId?: string | null; keepalive?: boolean; signal?: AbortSignal; updatedAt?: number }
+): Promise<{ ok: boolean; savedAt?: string }> {
   try {
     const res = await fetch('/api/practice/transaction-lab/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
+      keepalive: opts?.keepalive,
+      signal: opts?.signal,
       body: JSON.stringify({ scenarioId, userConfigs, threads })
     });
-    return res.ok;
+    if (!res.ok) return { ok: false };
+    const data = await res.json().catch(() => null);
+    const savedAt: string | undefined = data?.savedAt;
+    markTenantDraftSynced(
+      TX_DRAFT_NAMESPACE,
+      scenarioId,
+      parseUtcEpochMs(savedAt) || Date.now(),
+      opts?.userId,
+      opts?.updatedAt
+    );
+    return { ok: true, savedAt };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 
@@ -88,9 +116,22 @@ export async function fetchTxLabDraftFromCloud(
       scenarioId,
       userConfigs: data.draft.userConfigs || {},
       threads: data.draft.threads || 1,
-      updatedAt: data.draft.updatedAt ? new Date(data.draft.updatedAt).getTime() : 0
+      updatedAt: parseUtcEpochMs(data.draft.updatedAt)
     };
   } catch {
     return null;
   }
+}
+
+export async function clearTxLabDraftEverywhere(
+  scenarioId: string,
+  userId?: string | null
+): Promise<void> {
+  removeTxLabLocalDraft(scenarioId, userId);
+  try {
+    await fetch(`/api/practice/transaction-lab/draft/${encodeURIComponent(scenarioId)}`, {
+      method: 'DELETE',
+      credentials: 'include'
+    });
+  } catch {}
 }

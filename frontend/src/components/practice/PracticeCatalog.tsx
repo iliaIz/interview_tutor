@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAppStore } from '../../store/useAppStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { Code2, ArrowRight, Zap, ChevronDown, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { getLocalDraft, removeLocalDraft } from '../../services/practiceDraftStorage';
+import { removeLocalDraft } from '../../services/practiceDraftStorage';
+import { resolvePracticeDraft } from '../../services/practiceDraftResolver';
 import { PracticeCatalogHeader } from './PracticeCatalogHeader';
 import { PracticeChallengeCard } from './PracticeChallengeCard';
 import { PracticeChallengeInspector } from './PracticeChallengeInspector';
@@ -10,6 +12,7 @@ import { usePracticeCatalogFilter } from './hooks/usePracticeCatalogFilter';
 
 export const PracticeCatalog: React.FC = () => {
   const { openPracticeChallenge, openTransactionLab, showToast } = useAppStore();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
 
@@ -38,39 +41,23 @@ export const PracticeCatalog: React.FC = () => {
   const handleStartChallenge = async (challengeId: string) => {
     setOpeningId(challengeId);
     try {
-      const res = await fetch(`/api/practice/challenges/${challengeId}`);
+      const res = await fetch(`/api/practice/challenges/${challengeId}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const localDraft = getLocalDraft(challengeId);
-      const serverDraft = data.savedDraft;
-      const serverEpoch = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
-      let effectiveDraft = null;
-      let isRestored = false;
+      const resolved = resolvePracticeDraft({
+        challenge: data.challenge,
+        serverDraft: data.savedDraft,
+        draftUpdatedAt: data.draftUpdatedAt,
+        userId: currentUserId
+      });
 
-      // Discard stale local draft if challenge was updated on server after local draft was created
-      if (localDraft && serverEpoch > 0 && localDraft.updatedAt < serverEpoch) {
-        removeLocalDraft(challengeId);
-      } else if (localDraft && serverDraft && serverDraft.length > 0) {
-        effectiveDraft = localDraft.updatedAt >= serverEpoch ? localDraft.files : serverDraft;
-        isRestored = true;
-      } else if (localDraft?.files?.length) {
-        effectiveDraft = localDraft.files;
-        isRestored = true;
-      } else if (serverDraft?.length) {
-        effectiveDraft = serverDraft;
-        isRestored = true;
-      }
-
-      // Invalidate draft if file paths do not match current challenge manifest
-      const canonicalPaths = new Set(((data.challenge?.workspaceFiles) || []).map((f: any) => f.path));
-      if (effectiveDraft && !effectiveDraft.some((df: any) => canonicalPaths.has(df.path))) {
-        effectiveDraft = null;
-        isRestored = false;
-        removeLocalDraft(challengeId);
-      }
-
-      openPracticeChallenge(data.challenge, effectiveDraft);
-      if (isRestored) {
+      openPracticeChallenge(data.challenge, resolved.isRestored ? resolved.effectiveFiles : undefined, {
+        alreadyResolved: true,
+        activePhase: resolved.activePhase,
+        activeWorkspaceFileIndex: resolved.activeWorkspaceFileIndex,
+        userId: currentUserId
+      });
+      if (resolved.isRestored) {
         showToast({ type: 'info', title: 'Черновик восстановлен', message: 'Восстановлен незавершенный код задачи.' });
       }
     } catch (err: any) {
@@ -84,7 +71,7 @@ export const PracticeCatalog: React.FC = () => {
     if (!window.confirm('Сбросить воркспейс до исходного состояния? Все изменения будут удалены.')) return;
     setResettingId(challengeId);
     try {
-      removeLocalDraft(challengeId);
+      removeLocalDraft(challengeId, currentUserId);
       await fetch(`/api/practice/reset/${challengeId}`, { method: 'POST', credentials: 'include' });
       showToast({ type: 'success', title: 'Воркспейс сброшен', message: 'Задача возвращена в исходное состояние.' });
       await fetchChallenges();

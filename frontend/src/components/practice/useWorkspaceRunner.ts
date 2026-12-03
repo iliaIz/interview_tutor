@@ -1,9 +1,9 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { SandboxExecutionResponse } from './SandboxTestConsole';
 import { MutationExecutionResponse } from '../../types/practice';
 import { useWorkspaceAutosave } from './useWorkspaceAutosave';
-import { removeLocalDraft } from '../../services/practiceDraftStorage';
+import { getCanonicalStarterFiles } from '../../services/practiceDraftResolver';
 import { useEvaluationPipeline } from './useEvaluationPipeline';
 import { ReviewProgressEvent } from '../../types/practice';
 
@@ -27,9 +27,15 @@ export function useWorkspaceRunner() {
     setPracticeWorkspaceFiles
   } = useAppStore();
 
+  const starterFiles = useMemo(
+    () => (activePracticeChallenge ? getCanonicalStarterFiles(activePracticeChallenge) : []),
+    [activePracticeChallenge]
+  );
+
   const autosave = useWorkspaceAutosave({
     challengeId: activePracticeChallenge?.id,
     files: practiceWorkspaceFiles,
+    starterFiles,
     activePhase: activePracticePhase,
     activeWorkspaceFileIndex,
     timeSpentSeconds: practiceElapsedSeconds,
@@ -134,11 +140,9 @@ export function useWorkspaceRunner() {
     if (!activePracticeChallenge) return;
 
     try {
-      removeLocalDraft(activePracticeChallenge.id);
-      await fetch(`/api/practice/reset/${activePracticeChallenge.id}`, { method: 'POST' });
-      const initialFiles = (activePracticeChallenge.workspaceFiles || activePracticeChallenge.phases?.[0]?.addedFiles || []).map(f => ({ ...f }));
+      const initialFiles = getCanonicalStarterFiles(activePracticeChallenge);
       setPracticeWorkspaceFiles(initialFiles);
-      autosave.markClean();
+      await autosave.reset(initialFiles);
 
       showToast({
         type: 'info',
