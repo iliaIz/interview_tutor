@@ -40,9 +40,17 @@ function getStorage(): Storage | null {
   return null;
 }
 
-export function normalizeTenantUserId(userId?: string | null): string {
-  const trimmed = typeof userId === 'string' ? userId.trim() : '';
-  return trimmed.length > 0 ? trimmed : 'default_user';
+export function normalizeTenantUserId(userId?: string | null): string | null {
+  if (typeof userId !== 'string') return null;
+  const trimmed = userId.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export function splitTenantEntityKey(entityKey: string): { uid: string; entityId: string } {
+  const sep = entityKey.indexOf(':');
+  return sep >= 0
+    ? { uid: entityKey.slice(0, sep), entityId: entityKey.slice(sep + 1) }
+    : { uid: '', entityId: entityKey };
 }
 
 export function fnv1aHash(input: string): string {
@@ -55,11 +63,21 @@ export function fnv1aHash(input: string): string {
 }
 
 function buildItemKey(namespace: string, userId: string, entityId: string): string {
-  return `draft:${namespace}:${userId}:${entityId}`;
+  return `draft:${namespace}:${encodeURIComponent(userId)}:${encodeURIComponent(entityId)}`;
 }
 
 function buildIndexKey(namespace: string, userId: string): string {
-  return `draft_idx:${namespace}:${userId}`;
+  return `draft_idx:${namespace}:${encodeURIComponent(userId)}`;
+}
+
+function isQuotaError(err: any): boolean {
+  return Boolean(
+    err &&
+      (err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 22 ||
+        err.code === 1014)
+  );
 }
 
 function readIndex(storage: Storage, namespace: string, userId: string): string[] {
@@ -73,29 +91,34 @@ function readIndex(storage: Storage, namespace: string, userId: string): string[
 }
 
 function writeIndex(storage: Storage, namespace: string, userId: string, index: string[]): void {
-  try {
-    storage.setItem(buildIndexKey(namespace, userId), JSON.stringify(index));
-  } catch {}
+  storage.setItem(buildIndexKey(namespace, userId), JSON.stringify(index));
 }
 
-function evictOldest(storage: Storage, namespace: string, userId: string, count = 1): boolean {
-  const index = readIndex(storage, namespace, userId);
-  if (index.length === 0) return false;
-  const toRemove = index.splice(-count);
-  for (const id of toRemove) {
+function evictOldestFromList(
+  storage: Storage,
+  namespace: string,
+  userId: string,
+  index: string[],
+  excludeEntityId?: string
+): string[] | null {
+  for (let i = index.length - 1; i >= 0; i--) {
+    const candidate = index[i];
+    if (excludeEntityId && candidate === excludeEntityId) continue;
     try {
-      storage.removeItem(buildItemKey(namespace, userId, id));
+      storage.removeItem(buildItemKey(namespace, userId, candidate));
     } catch {}
+    const next = [...index];
+    next.splice(i, 1);
+    return next;
   }
-  writeIndex(storage, namespace, userId, index);
-  return toRemove.length > 0;
+  return null;
 }
 
 export function saveTenantDraft<T>(opts: SaveTenantDraftOptions<T>): StoredDraftEnvelope<T> | null {
   const storage = getStorage();
-  if (!storage || !opts.namespace || !opts.entityId) return null;
-
   const uid = normalizeTenantUserId(opts.userId);
+  if (!storage || !uid || !opts.namespace || !opts.entityId) return null;
+
   const existing = getTenantDraft<T>(opts.namespace, opts.entityId, uid);
   const maxEntries = Math.max(1, opts.maxEntries ?? DEFAULT_MAX_ENTRIES);
 
@@ -110,10 +133,14 @@ export function saveTenantDraft<T>(opts: SaveTenantDraftOptions<T>): StoredDraft
     version: STORAGE_VERSION
   };
 
-  const itemKey = buildItemKey(opts.namespace, uid, opts.entityId);
-  const serialized = JSON.stringify(envelope);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(envelope);
+  } catch {
+    return null;
+  }
 
-  // Enforce LRU cap before insert
+  const itemKey = buildItemKey(opts.namespace, uid, opts.entityId);
   let index = readIndex(storage, opts.namespace, uid).filter((id) => id !== opts.entityId);
   index.unshift(opts.entityId);
   if (index.length > maxEntries) {
@@ -126,17 +153,18 @@ export function saveTenantDraft<T>(opts: SaveTenantDraftOptions<T>): StoredDraft
     index = index.slice(0, maxEntries);
   }
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
       storage.setItem(itemKey, serialized);
       writeIndex(storage, opts.namespace, uid, index);
       return envelope;
     } catch (err: any) {
-      const isQuota = err?.name === 'QuotaExceededError' || err?.code === 22;
-      if (isQuota && evictOldest(storage, opts.namespace, uid, 1)) {
-        index = readIndex(storage, opts.namespace, uid).filter((id) => id !== opts.entityId);
-        index.unshift(opts.entityId);
-        continue;
+      if (isQuotaError(err)) {
+        const reduced = evictOldestFromList(storage, opts.namespace, uid, index, opts.entityId);
+        if (reduced) {
+          index = reduced;
+          continue;
+        }
       }
       console.warn(`[tenantDraftStorage] Failed to save ${opts.namespace}:${opts.entityId}:`, err);
       return null;
@@ -151,15 +179,15 @@ export function getTenantDraft<T>(
   userId?: string | null
 ): StoredDraftEnvelope<T> | null {
   const storage = getStorage();
-  if (!storage || !namespace || !entityId) return null;
-
   const uid = normalizeTenantUserId(userId);
+  if (!storage || !uid || !namespace || !entityId) return null;
+
   try {
     const raw = storage.getItem(buildItemKey(namespace, uid, entityId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredDraftEnvelope<T>;
     if (!parsed || parsed.entityId !== entityId) return null;
-    if (parsed.userId && parsed.userId !== uid) return null;
+    if (parsed.userId !== uid) return null;
     return parsed;
   } catch {
     return null;
@@ -174,13 +202,12 @@ export function markTenantDraftSynced(
   expectedUpdatedAt?: number
 ): void {
   const storage = getStorage();
-  if (!storage || !namespace || !entityId) return;
-
   const uid = normalizeTenantUserId(userId);
+  if (!storage || !uid || !namespace || !entityId) return;
+
   const existing = getTenantDraft<unknown>(namespace, entityId, uid);
   if (!existing) return;
 
-  // Never clear dirty flag if user edited again while cloud request was in flight
   const stillClean = expectedUpdatedAt === undefined || existing.updatedAt <= expectedUpdatedAt;
   const updated: StoredDraftEnvelope<unknown> = {
     ...existing,
@@ -198,9 +225,9 @@ export function removeTenantDraft(
   userId?: string | null
 ): void {
   const storage = getStorage();
-  if (!storage || !namespace || !entityId) return;
-
   const uid = normalizeTenantUserId(userId);
+  if (!storage || !uid || !namespace || !entityId) return;
+
   try {
     storage.removeItem(buildItemKey(namespace, uid, entityId));
     const nextIndex = readIndex(storage, namespace, uid).filter((id) => id !== entityId);
@@ -221,7 +248,7 @@ export function listTenantDraftEntityIds(
   userId?: string | null
 ): string[] {
   const storage = getStorage();
-  if (!storage || !namespace) return [];
   const uid = normalizeTenantUserId(userId);
+  if (!storage || !uid || !namespace) return [];
   return readIndex(storage, namespace, uid).filter((id) => getTenantDraft(namespace, id, uid) !== null);
 }

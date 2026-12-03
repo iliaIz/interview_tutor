@@ -68,7 +68,7 @@ export interface SqlSubmissionRecord {
 
 // POST /api/sql-challenges/:id/submit
 // Request:  { sqlQuery: string; passed: boolean; executionTimeMs?: number }
-// Response: { challengeId, status: 'PASSED' | 'FAILED', score: number, solvedIds: string[], passedSql?: string, draftSql: null, savedAt: string }
+// Response: { challengeId, status: 'PASSED' | 'FAILED', score: number, solvedIds: string[], passedSql?: string, draftSql: string | null, savedAt: string }
 // Errors:   404 unknown challenge | 400 blank/invalid sqlQuery
 
 // PUT /api/sql-challenges/:id/draft

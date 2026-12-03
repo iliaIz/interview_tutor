@@ -13,6 +13,7 @@ import { getLocalDraft, removeLocalDraft } from './practiceDraftStorage';
 export interface ResolvePracticeDraftInput {
   challenge: CodingChallenge;
   serverDraft?: FileNode[] | null;
+  serverActivePhase?: number;
   draftUpdatedAt?: string | number | null;
   userId?: string | null;
 }
@@ -27,12 +28,23 @@ export interface ResolvedPracticeDraft {
   resolvedUpdatedAt: number;
 }
 
-export function getCanonicalStarterFiles(challenge: CodingChallenge): FileNode[] {
+export function getCanonicalStarterFiles(challenge: CodingChallenge, activePhase = 1): FileNode[] {
   const base =
     challenge.workspaceFiles && challenge.workspaceFiles.length > 0
       ? challenge.workspaceFiles
       : challenge.phases?.[0]?.addedFiles || [];
-  return base.map((f) => ({ ...f }));
+  const merged = base.map((f) => ({ ...f }));
+  if (activePhase >= 2) {
+    const added: FileNode[] = challenge.phasedRequirements?.[0]?.addedFiles || [];
+    const seen = new Set(merged.map((f) => f.path));
+    for (const f of added) {
+      if (f?.path && !seen.has(f.path)) {
+        seen.add(f.path);
+        merged.push({ ...f });
+      }
+    }
+  }
+  return merged;
 }
 
 export function getPracticeStarterFingerprint(starterFiles: FileNode[]): string {
@@ -51,12 +63,16 @@ export function mergeFilesOntoStarter(canonicalFiles: FileNode[], draftFiles: Fi
 }
 
 export function resolvePracticeDraft(input: ResolvePracticeDraftInput): ResolvedPracticeDraft {
-  const starterFiles = getCanonicalStarterFiles(input.challenge);
-  const canonicalPaths = new Set(starterFiles.map((f) => f.path));
-  const starterFingerprint = getPracticeStarterFingerprint(starterFiles);
+  const phase1Starter = getCanonicalStarterFiles(input.challenge, 1);
+  const fullStarter = getCanonicalStarterFiles(input.challenge, 2);
+  const allCanonicalPaths = new Set(fullStarter.map((f) => f.path));
+  const phase2OnlyPaths = new Set(
+    (input.challenge.phasedRequirements?.[0]?.addedFiles || []).map((f) => f.path)
+  );
+  const starterFingerprint = getPracticeStarterFingerprint(phase1Starter);
 
   const isValidFiles = (files: FileNode[] | null | undefined): boolean =>
-    Array.isArray(files) && files.length > 0 && files.some((df) => Boolean(df?.path && canonicalPaths.has(df.path)));
+    Array.isArray(files) && files.length > 0 && files.some((df) => Boolean(df?.path && allCanonicalPaths.has(df.path)));
 
   const localDraft = getLocalDraft(input.challenge.id, input.userId);
   if (localDraft && !isValidFiles(localDraft.files)) {
@@ -81,22 +97,31 @@ export function resolvePracticeDraft(input: ResolvePracticeDraftInput): Resolved
           updatedAt: input.draftUpdatedAt
         }
       : null,
-    starter: starterFiles,
+    starter: phase1Starter,
     currentStarterFingerprint: starterFingerprint,
     isValidPayload: isValidFiles
   });
 
-  const effectiveFiles =
-    winner.source === 'starter' ? starterFiles : mergeFilesOntoStarter(starterFiles, winner.payload);
+  const hasPhase2Files =
+    winner.source !== 'starter' && winner.payload.some((f) => Boolean(f?.path && phase2OnlyPaths.has(f.path)));
+  let activePhase = 1;
+  if (winner.source === 'local' && localDraft) {
+    activePhase = Math.max(localDraft.activePhase || 1, hasPhase2Files ? 2 : 1);
+  } else if (winner.source === 'server') {
+    activePhase = Math.max(input.serverActivePhase || 1, hasPhase2Files ? 2 : 1);
+  }
 
-  const activePhase = winner.source === 'local' && localDraft ? localDraft.activePhase : 1;
+  const phaseStarter = getCanonicalStarterFiles(input.challenge, activePhase);
+  const effectiveFiles =
+    winner.source === 'starter' ? phaseStarter : mergeFilesOntoStarter(phaseStarter, winner.payload);
+
   const activeWorkspaceFileIndex =
     winner.source === 'local' && localDraft && typeof localDraft.activeWorkspaceFileIndex === 'number'
       ? localDraft.activeWorkspaceFileIndex
       : undefined;
 
   return {
-    starterFiles,
+    starterFiles: phaseStarter,
     effectiveFiles,
     isRestored: winner.source !== 'starter',
     needsCloudSync: winner.needsCloudSync,

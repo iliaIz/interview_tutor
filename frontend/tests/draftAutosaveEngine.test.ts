@@ -56,7 +56,10 @@ async function runTests() {
     const iso = normalizeUtcTimestampToIso(sqliteTs);
     assert.strictEqual(iso, '2026-12-03T12:00:00.000Z');
     assert.strictEqual(parseUtcEpochMs(sqliteTs), Date.UTC(2026, 11, 3, 12, 0, 0));
-    assert.strictEqual(parseUtcEpochMs('2026-12-03T12:00:00'), Date.UTC(2026, 11, 3, 12, 0, 0));
+    assert.strictEqual(parseUtcEpochMs('2026-12-03t12:00'), Date.UTC(2026, 11, 3, 12, 0, 0));
+    assert.strictEqual(parseUtcEpochMs('2026-12-03T15:00:00+03'), Date.UTC(2026, 11, 3, 12, 0, 0));
+    assert.strictEqual(normalizeUtcTimestampToIso(1e16), undefined, 'Out-of-range numeric epoch must not throw RangeError');
+    assert.strictEqual(parseUtcEpochMs('0'), 0);
     assert.strictEqual(parseUtcEpochMs(null), 0);
     console.log('  ✅ UTC timestamp normalization verified (zero local timezone skew)');
   }
@@ -228,9 +231,10 @@ async function runTests() {
 
     slowCoord.update('SELECT 999;');
     const flushPromise = slowCoord.flushNow();
-    await slowCoord.reset('SELECT '); // reset WHILE flushPromise is still in flight!
+    const resetPromise = slowCoord.reset('SELECT '); // reset WHILE flushPromise is still in flight!
+    assert.strictEqual(slowCoord.getState().syncStatus, 'saved', 'UI state resets synchronously before slow upload settles');
     gateResolve();
-    await flushPromise;
+    await Promise.all([flushPromise, resetPromise]);
 
     assert.strictEqual(slowCoord.getState().syncStatus, 'saved', 'Reset state must remain saved after stale in-flight save settles');
     assert.ok(clearedIds.includes('sql-alfa-02'));
@@ -304,9 +308,42 @@ async function runTests() {
     await new Promise((r) => setTimeout(r, 40));
     assert.strictEqual(hydrateCalls.length, 0, 'Hydrating clean server baseline must not re-PUT');
 
+    // Offline serverKnown=false preserves cleanly synced local cache instead of wiping to starter
+    const offlineKeep = resolveDraftWinner({
+      local: { payload: 'SELECT * FROM cached_clean;', updatedAt: 1000, syncedServerEpoch: 1000, dirty: false },
+      server: null,
+      serverKnown: false,
+      starter: 'SELECT '
+    });
+    assert.strictEqual(offlineKeep.source, 'local');
+    assert.strictEqual(offlineKeep.payload, 'SELECT * FROM cached_clean;');
+
+    // maxWaitTimer flushes local BEFORE cloud sync, and starter-revert suppresses stale in-flight save
+    let maxWaitLocalWritten = false;
+    const maxWaitCoord = new DraftAutosaveCoordinator<string>({
+      entityId: 'sql-maxwait',
+      initialValue: 'SELECT ',
+      starterValue: 'SELECT ',
+      serialize: (v) => v,
+      localDebounceMs: 5000,
+      cloudIdleMs: 5000,
+      cloudMaxWaitMs: 35,
+      saveLocal: () => {
+        maxWaitLocalWritten = true;
+      },
+      saveCloud: async () => {
+        assert.strictEqual(maxWaitLocalWritten, true, 'maxWaitTimer MUST flush localStorage BEFORE saveCloud');
+        return { savedAt: new Date().toISOString() };
+      }
+    });
+    maxWaitCoord.update('SELECT 123;');
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(maxWaitLocalWritten, true);
+
     coord.destroy();
     slowCoord.destroy();
     hydrateCoord.destroy();
+    maxWaitCoord.destroy();
     console.log('  ✅ DraftAutosaveCoordinator collision immunity, race barrier, switch & unmount flush verified');
   }
 

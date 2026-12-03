@@ -44,6 +44,7 @@ export function mergePhaseFiles(existing: FileNode[], added: FileNode[]): FileNo
 export interface OpenPracticeChallengeOptions {
   draftUpdatedAt?: string | null;
   alreadyResolved?: boolean;
+  needsCloudSync?: boolean;
   activePhase?: number;
   activeWorkspaceFileIndex?: number;
   userId?: string | null;
@@ -54,6 +55,7 @@ export interface PracticeSlice {
   practiceWorkspaceFiles: FileNode[];
   activeWorkspaceFileIndex: number;
   activePracticePhase: number;
+  practiceInitialNeedsCloudSync: boolean;
   isPracticeEvaluating: boolean;
   activePracticeReport: EvaluationResult | null;
   isPracticeReportModalOpen: boolean;
@@ -88,6 +90,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
   practiceWorkspaceFiles: [],
   activeWorkspaceFileIndex: 0,
   activePracticePhase: 1,
+  practiceInitialNeedsCloudSync: false,
   isPracticeEvaluating: false,
   activePracticeReport: null,
   isPracticeReportModalOpen: false,
@@ -101,18 +104,21 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
   setLatestTxEvaluation: (res) => set({ latestTxEvaluation: res }),
 
   openPracticeChallenge: (challenge, draftFiles, options) => {
-    const starterFiles = getCanonicalStarterFiles(challenge);
+    const resolvedPhase = options?.activePhase ?? 1;
+    const starterFiles = getCanonicalStarterFiles(challenge, resolvedPhase);
     const resolved = options?.alreadyResolved
       ? {
           effectiveFiles: draftFiles && draftFiles.length > 0 ? draftFiles.map((f) => ({ ...f })) : starterFiles,
-          activePhase: options.activePhase ?? 1,
-          activeWorkspaceFileIndex: options.activeWorkspaceFileIndex
+          activePhase: resolvedPhase,
+          activeWorkspaceFileIndex: options.activeWorkspaceFileIndex,
+          needsCloudSync: Boolean(options.needsCloudSync)
         }
       : resolvePracticeDraft({
           challenge,
           serverDraft: draftFiles,
+          serverActivePhase: options?.activePhase,
           draftUpdatedAt: options?.draftUpdatedAt,
-          userId: options?.userId ?? useAuthStore.getState().currentUser?.id ?? 'default_user'
+          userId: options?.userId ?? useAuthStore.getState().currentUser?.id ?? ''
         });
 
     const filesToUse = resolved.effectiveFiles;
@@ -129,6 +135,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
       practiceWorkspaceFiles: filesToUse,
       activeWorkspaceFileIndex: activeIndex,
       activePracticePhase: resolved.activePhase,
+      practiceInitialNeedsCloudSync: resolved.needsCloudSync,
       activePracticeReport: null,
       isPracticeReportModalOpen: false,
       latestSandboxResult: null,
@@ -148,7 +155,10 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
         const data = await res.json();
         const challenge = data.challenge || data;
         const draft = data.savedDraft;
-        get().openPracticeChallenge(challenge, draft, { draftUpdatedAt: data.draftUpdatedAt });
+        get().openPracticeChallenge(challenge, draft, {
+          draftUpdatedAt: data.draftUpdatedAt,
+          activePhase: data.activePhase
+        });
         set({ currentStudioTab: 'practice' });
         return true;
       } else {

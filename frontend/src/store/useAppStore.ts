@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 
+import { registerTenantResetListener } from './useAuthStore';
 import { UiSlice, StudioTab, ActiveAudioJob, ToastNotification, SystemHealth, RecapTarget, createUiSlice } from './slices/uiSlice';
 import { QuestionsSlice, Question, TopicProgress, CheatSheetBookmark, QuestionEvaluationSummary, TopicAccessMeta, ActiveBatchSession, createQuestionsSlice } from './slices/questionsSlice';
 import { AcademySlice, AcademyBreadcrumbContext, createAcademySlice } from './slices/academySlice';
@@ -132,3 +133,33 @@ export const useAppStore = create<AppState>()(
     }
   )
 );
+
+registerTenantResetListener(() => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('interview-prep-storage-v2');
+    }
+  } catch {}
+  useAppStore.setState({
+    activePracticeChallenge: null,
+    practiceWorkspaceFiles: [],
+    activeWorkspaceFileIndex: 0,
+    activePracticePhase: 1,
+    activePracticeReport: null,
+    isPracticeReportModalOpen: false,
+    practiceElapsedSeconds: 0,
+    latestSandboxResult: null,
+    latestMutationResult: null,
+    latestTxEvaluation: null,
+    activeTransactionLabScenarioId: null,
+    evaluationsMap: {},
+    cheatSheetBookmarks: [],
+    topicAccessMap: {},
+    codeRevisions: [],
+    currentBatch: [],
+    currentQuestionIndex: 0,
+    activeBatchSession: null,
+    selectedTopicId: null,
+    selectedTopicName: null
+  });
+});

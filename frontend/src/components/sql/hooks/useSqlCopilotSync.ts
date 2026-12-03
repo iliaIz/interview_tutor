@@ -100,7 +100,12 @@ export function useSqlCopilotSync({
   ]);
 
   const lastSyncedSqlRef = useRef<string>('');
+  const lastChallengeIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (lastChallengeIdRef.current !== activeChallenge?.id) {
+      lastChallengeIdRef.current = activeChallenge?.id;
+      lastSyncedSqlRef.current = '';
+    }
     if (!isVoiceConnected || !syncEditorCode || !activeChallenge) return;
     if (lastSyncedSqlRef.current === editorSql) return;
     const timer = setTimeout(() => {

@@ -12,7 +12,7 @@ import { usePracticeCatalogFilter } from './hooks/usePracticeCatalogFilter';
 
 export const PracticeCatalog: React.FC = () => {
   const { openPracticeChallenge, openTransactionLab, showToast } = useAppStore();
-  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
 
@@ -38,21 +38,24 @@ export const PracticeCatalog: React.FC = () => {
     fetchChallenges
   } = usePracticeCatalogFilter();
 
-  const handleStartChallenge = async (challengeId: string) => {
+  const handleStartChallenge = useCallback(async (challengeId: string) => {
+    if (openingId) return;
     setOpeningId(challengeId);
     try {
-      const res = await fetch(`/api/practice/challenges/${challengeId}`, { credentials: 'include' });
+      const res = await fetch(`/api/practice/challenges/${encodeURIComponent(challengeId)}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       const resolved = resolvePracticeDraft({
         challenge: data.challenge,
         serverDraft: data.savedDraft,
+        serverActivePhase: data.activePhase,
         draftUpdatedAt: data.draftUpdatedAt,
         userId: currentUserId
       });
 
       openPracticeChallenge(data.challenge, resolved.isRestored ? resolved.effectiveFiles : undefined, {
         alreadyResolved: true,
+        needsCloudSync: resolved.needsCloudSync,
         activePhase: resolved.activePhase,
         activeWorkspaceFileIndex: resolved.activeWorkspaceFileIndex,
         userId: currentUserId
@@ -65,14 +68,18 @@ export const PracticeCatalog: React.FC = () => {
     } finally {
       setOpeningId(null);
     }
-  };
+  }, [openingId, currentUserId, openPracticeChallenge, showToast]);
 
   const handleResetDraft = async (challengeId: string) => {
     if (!window.confirm('Сбросить воркспейс до исходного состояния? Все изменения будут удалены.')) return;
     setResettingId(challengeId);
     try {
+      const res = await fetch(`/api/practice/reset/${encodeURIComponent(challengeId)}`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       removeLocalDraft(challengeId, currentUserId);
-      await fetch(`/api/practice/reset/${challengeId}`, { method: 'POST', credentials: 'include' });
       showToast({ type: 'success', title: 'Воркспейс сброшен', message: 'Задача возвращена в исходное состояние.' });
       await fetchChallenges();
     } catch (err: any) {
@@ -98,7 +105,7 @@ export const PracticeCatalog: React.FC = () => {
       e.preventDefault();
       void handleStartChallenge(activeChallenge.id);
     }
-  }, [filteredChallenges, selectedId, activeChallenge]);
+  }, [filteredChallenges, selectedId, activeChallenge, handleStartChallenge]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);

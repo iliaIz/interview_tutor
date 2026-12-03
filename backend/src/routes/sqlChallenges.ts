@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { getAuthUserId } from '../middleware/auth';
+import { getAuthUserId, requireAuthenticatedUser } from '../middleware/auth';
 import { SqlSubmissionRepository } from '../services/companies/SqlSubmissionRepository';
 import { loadSqlChallengesFromCatalog } from '../services/companies/sqlChallengeCatalog';
 
@@ -30,6 +30,9 @@ export function loadSqlChallenges(forceReload = false) {
 // GET /api/sql-challenges - List all interactive SQL challenges (optionally filtered by company)
 router.get('/', (req: Request, res: Response) => {
   try {
+    if (req.query.company !== undefined && typeof req.query.company !== 'string') {
+      return res.status(400).json({ error: 'company query parameter must be a string' });
+    }
     const challenges = loadSqlChallenges();
     const companyFilter = normalizeSqlCompanyFilter(req.query.company as string | undefined);
 
@@ -49,7 +52,7 @@ router.get('/', (req: Request, res: Response) => {
 });
 
 // GET /api/sql-challenges/progress - Retrieve authenticated user's persisted SQL progress
-router.get('/progress', (req: Request, res: Response) => {
+router.get('/progress', requireAuthenticatedUser, (req: Request, res: Response) => {
   try {
     const userId = getAuthUserId(req);
     const repo = new SqlSubmissionRepository();
@@ -61,27 +64,47 @@ router.get('/progress', (req: Request, res: Response) => {
 });
 
 // POST /api/sql-challenges/:id/submit - Persist verified client-side PGlite SQL execution result
-router.post('/:id/submit', (req: Request, res: Response) => {
+router.post('/:id/submit', requireAuthenticatedUser, (req: Request, res: Response) => {
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
     const challenges = loadSqlChallenges();
     const challenge = challenges.find((c) => c.id === req.params.id || c.slug === req.params.id);
     if (!challenge) {
       return res.status(404).json({ error: `Sql challenge '${req.params.id}' not found` });
     }
 
-    const sqlQuery = typeof req.body?.sqlQuery === 'string' ? req.body.sqlQuery : '';
-    if (!sqlQuery.trim()) {
-      return res.status(400).json({ error: 'sqlQuery must be a non-empty string' });
+    const rawSql = req.body.sqlQuery;
+    if (typeof rawSql !== 'string' || !rawSql.trim() || rawSql.length > 100_000) {
+      return res.status(400).json({ error: 'sqlQuery must be a non-empty string <= 100000 characters' });
     }
+    if (typeof req.body.passed !== 'boolean') {
+      return res.status(400).json({ error: 'passed must be a boolean' });
+    }
+    let executionTimeMs = 0;
+    if (req.body.executionTimeMs !== undefined && req.body.executionTimeMs !== null) {
+      if (
+        typeof req.body.executionTimeMs !== 'number' ||
+        !Number.isFinite(req.body.executionTimeMs) ||
+        req.body.executionTimeMs < 0
+      ) {
+        return res.status(400).json({ error: 'executionTimeMs must be a non-negative finite number' });
+      }
+      executionTimeMs = req.body.executionTimeMs;
+    }
+    const clientUpdatedAt =
+      typeof req.body.clientUpdatedAt === 'string' ? req.body.clientUpdatedAt : undefined;
 
     const userId = getAuthUserId(req);
     const repo = new SqlSubmissionRepository();
     const result = repo.recordSubmission({
       userId,
       challengeId: challenge.id,
-      sqlQuery,
-      passed: Boolean(req.body?.passed),
-      executionTimeMs: Number(req.body?.executionTimeMs) || 0
+      sqlQuery: rawSql,
+      passed: req.body.passed,
+      executionTimeMs,
+      clientUpdatedAt
     });
     res.json(result);
   } catch (err: any) {
@@ -91,25 +114,31 @@ router.post('/:id/submit', (req: Request, res: Response) => {
 });
 
 // PUT /api/sql-challenges/:id/draft - Persist unfinished SQL editor draft without inflating CRI
-router.put('/:id/draft', (req: Request, res: Response) => {
+router.put('/:id/draft', requireAuthenticatedUser, (req: Request, res: Response) => {
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
     const challenges = loadSqlChallenges();
     const challenge = challenges.find((c) => c.id === req.params.id || c.slug === req.params.id);
     if (!challenge) {
       return res.status(404).json({ error: `Sql challenge '${req.params.id}' not found` });
     }
 
-    const sqlQuery = req.body?.sqlQuery;
+    const sqlQuery = req.body.sqlQuery;
     if (typeof sqlQuery !== 'string' || sqlQuery.length > 100_000) {
       return res.status(400).json({ error: 'sqlQuery must be a string <= 100000 characters' });
     }
+    const clientUpdatedAt =
+      typeof req.body.clientUpdatedAt === 'string' ? req.body.clientUpdatedAt : undefined;
 
     const userId = getAuthUserId(req);
     const repo = new SqlSubmissionRepository();
     const result = repo.saveDraft({
       userId,
       challengeId: challenge.id,
-      sqlQuery
+      sqlQuery,
+      clientUpdatedAt
     });
     res.json(result);
   } catch (err: any) {
@@ -119,7 +148,7 @@ router.put('/:id/draft', (req: Request, res: Response) => {
 });
 
 // DELETE /api/sql-challenges/:id/draft - Clear unfinished SQL draft while preserving PASSED status
-router.delete('/:id/draft', (req: Request, res: Response) => {
+router.delete('/:id/draft', requireAuthenticatedUser, (req: Request, res: Response) => {
   try {
     const challenges = loadSqlChallenges();
     const challenge = challenges.find((c) => c.id === req.params.id || c.slug === req.params.id);

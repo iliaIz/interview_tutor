@@ -10,6 +10,7 @@ import { useAppStore } from '../../../store/useAppStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useDraftAutosave } from '../../../hooks/useDraftAutosave';
 import type { SqlCompanyScope } from '../SqlArenaHeader';
+import { splitTenantEntityKey } from '../../../services/tenantDraftStorage';
 import {
   clearSqlDraftEverywhere,
   computeSqlDraftIds,
@@ -17,6 +18,7 @@ import {
   getSqlStarter,
   removeDraftFromProgressMap,
   resolveSqlInitialState,
+  resolveTargetSqlChallenge,
   saveSqlCloudDraft,
   saveSqlLocalDraft,
   submitSqlChallengeOutcome,
@@ -61,7 +63,9 @@ export function useSqlArena({
   const [isLoadingChallenges, setIsLoadingChallenges] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
+  const [progressKnown, setProgressKnown] = useState<boolean>(true);
+  const [initialCloudSynced, setInitialCloudSynced] = useState<boolean>(true);
   const showToast = useAppStore((s) => s.showToast);
 
   useEffect(() => {
@@ -85,9 +89,26 @@ export function useSqlArena({
     [visibleChallenges, allChallenges, activeChallengeId]
   );
 
-  // Load SQL catalog + persisted progress & drafts
+  const hydratedKeyRef = useRef<string>('');
+  const consumedInitialIdRef = useRef<string | null | undefined>(undefined);
+  const runSeqRef = useRef<number>(0);
+  const activeChallengeIdRef = useRef<string>(activeChallengeId);
+  const currentUserIdRef = useRef<string>(currentUserId);
+  const latestEditorSqlRef = useRef<string>(editorSql);
+  const allChallengesRef = useRef(allChallenges);
+  activeChallengeIdRef.current = activeChallengeId;
+  currentUserIdRef.current = currentUserId;
+  latestEditorSqlRef.current = editorSql;
+  allChallengesRef.current = allChallenges;
+
+  // Reload SQL catalog + persisted progress cleanly whenever authenticated tenant changes
   useEffect(() => {
     let active = true;
+    hydratedKeyRef.current = '';
+    consumedInitialIdRef.current = undefined;
+    setActiveChallengeId('');
+    setSolvedIds(new Set());
+    setProgressMap(new Map());
     const fetchAll = async () => {
       setIsLoadingChallenges(true);
       setLoadError(null);
@@ -96,6 +117,7 @@ export function useSqlArena({
         if (!active) return;
         setSolvedIds(new Set(res.solvedIds));
         setProgressMap(res.progressMap);
+        setProgressKnown(res.progressKnown);
         setAllChallenges(res.challenges);
       } catch (err: any) {
         if (active) setLoadError(err?.message || 'Ошибка загрузки SQL задач');
@@ -107,12 +129,7 @@ export function useSqlArena({
     return () => {
       active = false;
     };
-  }, []);
-
-  const hydratedKeyRef = useRef<string>('');
-  const consumedInitialIdRef = useRef<string | null | undefined>(undefined);
-  const allChallengesRef = useRef(allChallenges);
-  allChallengesRef.current = allChallenges;
+  }, [currentUserId]);
 
   const activeSubmission = activeChallenge ? progressMap.get(activeChallenge.id) : undefined;
   const passedSql = activeSubmission?.passedSql ?? null;
@@ -120,43 +137,47 @@ export function useSqlArena({
   const baselineSql = passedSql ?? starterSql;
 
   const autosave = useDraftAutosave<string>({
-    entityId: activeChallenge ? activeChallenge.id : '',
+    entityId: activeChallengeId && currentUserId ? `${currentUserId}:${activeChallengeId}` : '',
     value: editorSql,
     starterValue: baselineSql,
-    enabled: Boolean(activeChallenge && !isLoadingChallenges),
+    isInitialCloudSynced: initialCloudSynced,
+    enabled: Boolean(activeChallengeId && currentUserId && !isLoadingChallenges),
     serialize: (sql) => sql,
-    saveLocal: (cid, sql, meta) => {
-      const ch = allChallengesRef.current.find((c) => c.id === cid) || activeChallenge;
-      if (ch) saveSqlLocalDraft(ch, sql, currentUserId, meta);
+    saveLocal: (entityKey, sql, meta) => {
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      const ch = allChallengesRef.current.find((c) => c.id === cid);
+      if (ch && uid) saveSqlLocalDraft(ch, sql, uid, meta);
     },
-    saveCloud: async (cid, sql, opts) => {
-      const res = await saveSqlCloudDraft(cid, sql, currentUserId, opts);
-      if (res.ok) setProgressMap((prev) => upsertDraftInProgressMap(prev, cid, sql, res.savedAt));
+    saveCloud: async (entityKey, sql, opts) => {
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      const res = await saveSqlCloudDraft(cid, sql, uid, opts);
+      if (res.ok && !res.staleIgnored && currentUserIdRef.current === uid) {
+        setProgressMap((prev) => upsertDraftInProgressMap(prev, cid, sql, res.savedAt));
+      }
       return res;
     },
-    clearDraft: async (cid) => {
-      await clearSqlDraftEverywhere(cid, currentUserId);
-      setProgressMap((prev) => removeDraftFromProgressMap(prev, cid));
+    clearDraft: async (entityKey) => {
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      await clearSqlDraftEverywhere(cid, uid);
+      if (currentUserIdRef.current === uid) setProgressMap((prev) => removeDraftFromProgressMap(prev, cid));
     }
   });
 
-  const hydrateBaseline = autosave.hydrateBaseline;
   useEffect(() => {
-    if (allChallenges.length === 0) return;
+    if (isLoadingChallenges || allChallenges.length === 0 || !currentUserId) return;
 
-    let target: SqlChallenge | undefined;
-    if (initialChallengeId && initialChallengeId !== consumedInitialIdRef.current) {
-      target = allChallenges.find((c) => c.id === initialChallengeId);
-      if (target) {
-        consumedInitialIdRef.current = initialChallengeId;
-        if (activeBankSlug && normalizeCompanySlug(target.companyContext?.company) !== activeBankSlug) {
-          setCompanyScope('all');
-        }
+    const { target, consumedInitialId } = resolveTargetSqlChallenge({
+      allChallenges,
+      visibleChallenges,
+      initialChallengeId,
+      consumedInitialId: consumedInitialIdRef.current,
+      activeChallengeId
+    });
+    if (consumedInitialId) {
+      consumedInitialIdRef.current = consumedInitialId;
+      if (target && activeBankSlug && normalizeCompanySlug(target.companyContext?.company) !== activeBankSlug) {
+        setCompanyScope('all');
       }
-    }
-    if (!target) {
-      const stillVisible = visibleChallenges.find((c) => c.id === activeChallengeId);
-      target = stillVisible || visibleChallenges[0];
     }
     if (!target) return;
 
@@ -167,19 +188,15 @@ export function useSqlArena({
     const resolved = resolveSqlInitialState({
       challenge: target,
       serverSubmission: progressMap.get(target.id),
+      serverKnown: progressKnown,
       userId: currentUserId
     });
     setActiveChallengeId(target.id);
     setEditorSql(resolved.editorSql);
+    setInitialCloudSynced(!resolved.needsCloudSync);
     setResult(null);
     setScratchResult(null);
-    hydrateBaseline(
-      resolved.editorSql,
-      resolved.passedSql ?? resolved.starterSql,
-      !resolved.needsCloudSync,
-      resolved.resolvedUpdatedAt
-    );
-  }, [allChallenges, visibleChallenges, initialChallengeId, activeBankSlug, activeChallengeId, currentUserId, progressMap, hydrateBaseline]);
+  }, [isLoadingChallenges, allChallenges, visibleChallenges, initialChallengeId, activeBankSlug, activeChallengeId, currentUserId, progressMap, progressKnown]);
 
   const refreshDatabaseExplorer = useCallback(async (challenge: SqlChallenge) => {
     setIsInspectingDb(true);
@@ -212,54 +229,72 @@ export function useSqlArena({
       const resolved = resolveSqlInitialState({
         challenge: ch,
         serverSubmission: progressMap.get(ch.id),
+        serverKnown: progressKnown,
         userId: currentUserId
       });
       setActiveChallengeId(ch.id);
       setEditorSql(resolved.editorSql);
+      setInitialCloudSynced(!resolved.needsCloudSync);
       setResult(null);
       setScratchResult(null);
     },
-    [allChallenges, activeChallengeId, progressMap, currentUserId]
+    [allChallenges, activeChallengeId, progressMap, progressKnown, currentUserId]
   );
 
   const handleRun = useCallback(async () => {
     if (!activeChallenge || isExecuting) return;
+    const runChallenge = activeChallenge;
+    const runSql = editorSql;
+    const runUserId = currentUserId;
+    const runSeq = ++runSeqRef.current;
+    const runStartedAt = Date.now();
     setIsExecuting(true);
     setResult(null);
     try {
-      const res = await executeSqlChallenge(activeChallenge, editorSql);
+      const res = await executeSqlChallenge(runChallenge, runSql);
+      if (activeChallengeIdRef.current !== runChallenge.id || currentUserIdRef.current !== runUserId || runSeqRef.current !== runSeq) {
+        return;
+      }
       setResult(res);
       const passed = Boolean(res.success && res.diff?.isMatched);
-      if (passed) setSolvedIds((prev) => new Set([...prev, activeChallenge.id]));
-      if (!editorSql.trim()) return;
+      if (passed) setSolvedIds((prev) => new Set([...prev, runChallenge.id]));
+      if (!runSql.trim()) return;
 
       const outcome = await submitSqlChallengeOutcome({
-        challenge: activeChallenge,
-        sqlQuery: editorSql,
+        challenge: runChallenge,
+        sqlQuery: runSql,
         passed,
         executionTimeMs: res.executionTimeMs,
-        userId: currentUserId
+        userId: runUserId,
+        clientUpdatedAt: runStartedAt
       });
+      if (currentUserIdRef.current !== runUserId) return;
 
       if (!outcome.ok) {
-        showToast({
-          type: 'warning',
-          title: outcome.networkError ? 'Нет связи с сервером' : 'Прогресс сохранён локально',
-          message: outcome.networkError
-            ? 'Запрос сохранён локально и будет синхронизирован автоматически.'
-            : `Сервер вернул HTTP ${outcome.httpStatus} при сохранении результата.`
-        });
+        if (activeChallengeIdRef.current === runChallenge.id) {
+          showToast({
+            type: 'warning',
+            title: outcome.networkError ? 'Нет связи с сервером' : 'Прогресс сохранён локально',
+            message: outcome.networkError
+              ? 'Запрос сохранён локально и будет синхронизирован автоматически.'
+              : `Сервер вернул HTTP ${outcome.httpStatus} при сохранении результата.`
+          });
+        }
         return;
       }
 
       if (outcome.solvedIds) setSolvedIds(new Set(outcome.solvedIds));
-      if (outcome.record) setProgressMap((prev) => new Map(prev).set(activeChallenge.id, outcome.record!));
+      if (outcome.record) setProgressMap((prev) => new Map(prev).set(runChallenge.id, outcome.record!));
 
-      if (passed) {
-        autosave.hydrateBaseline(editorSql, editorSql, true, outcome.savedAt);
-        onProgressUpdated?.();
-      } else {
-        autosave.markClean(editorSql, outcome.savedAt);
+      if (activeChallengeIdRef.current === runChallenge.id && runSeqRef.current === runSeq) {
+        if (latestEditorSqlRef.current === runSql) {
+          if (passed) {
+            autosave.hydrateBaseline(runSql, runSql, true, outcome.savedAt);
+          } else {
+            autosave.markClean(runSql, outcome.savedAt);
+          }
+        }
+        if (passed) onProgressUpdated?.();
       }
     } finally {
       setIsExecuting(false);
@@ -269,9 +304,11 @@ export function useSqlArena({
   const handleRunScratch = useCallback(
     async (overrideSql?: string) => {
       if (!activeChallenge || isScratchExecuting) return;
+      const runId = activeChallenge.id;
       setIsScratchExecuting(true);
       try {
-        setScratchResult(await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, overrideSql ?? editorSql, 'scratch'));
+        const scratchRes = await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, overrideSql ?? editorSql, 'scratch');
+        if (activeChallengeIdRef.current === runId) setScratchResult(scratchRes);
       } finally {
         setIsScratchExecuting(false);
       }
@@ -281,9 +318,11 @@ export function useSqlArena({
 
   const handleRunExplain = useCallback(async () => {
     if (!activeChallenge || isScratchExecuting) return;
+    const runId = activeChallenge.id;
     setIsScratchExecuting(true);
     try {
-      setScratchResult(await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, editorSql, 'explain'));
+      const explainRes = await runSqlScratchOrExplain(activeChallenge.schemaSql, activeChallenge.seedSql, editorSql, 'explain');
+      if (activeChallengeIdRef.current === runId) setScratchResult(explainRes);
     } finally {
       setIsScratchExecuting(false);
     }
@@ -306,14 +345,15 @@ export function useSqlArena({
     void autosave.reset(passedSql);
   }, [activeChallenge, passedSql, autosave]);
 
-  const handleSaveDraft = useCallback(async () => {
-    if (!activeChallenge || autosave.isSaving) return;
+  const handleSaveDraft = useCallback(async (): Promise<boolean> => {
+    if (!activeChallenge || autosave.isSaving) return false;
     const ok = await autosave.flushNow();
     showToast(
       ok
         ? { type: 'success', title: 'Черновик сохранён', message: 'SQL-запрос синхронизирован с базой данных.' }
         : { type: 'warning', title: 'Сохранено локально', message: 'Сервер недоступен; черновик сохранён в браузере.' }
     );
+    return ok;
   }, [activeChallenge, autosave, showToast]);
 
   const handleInsertIdentifier = useCallback((identifier: string) => {
@@ -328,41 +368,23 @@ export function useSqlArena({
 
   const draftIds = useMemo(() => {
     const ids = computeSqlDraftIds(progressMap, currentUserId);
-    if (activeChallenge && editorSql !== baselineSql) ids.add(activeChallenge.id);
+    if (
+      activeChallenge &&
+      editorSql !== baselineSql &&
+      (autosave.syncStatus === 'dirty' || autosave.syncStatus === 'local_only' || autosave.syncStatus === 'saving')
+    ) {
+      ids.add(activeChallenge.id);
+    }
     return ids;
-  }, [progressMap, currentUserId, activeChallenge, editorSql, baselineSql]);
+  }, [progressMap, currentUserId, activeChallenge, editorSql, baselineSql, autosave.syncStatus]);
 
   return {
-    allChallenges,
-    visibleChallenges,
-    activeChallenge,
-    solvedIds,
-    draftIds,
-    passedSql,
-    companyScope,
-    setCompanyScope,
-    editorSql,
-    setEditorSql,
-    result,
-    scratchResult,
-    sqlTables,
-    isInspectingDb,
-    dbInspectError,
-    isExecuting,
-    isScratchExecuting,
-    isLoadingChallenges,
-    loadError,
-    syncStatus: autosave.syncStatus,
-    lastSavedTime: autosave.lastSavedTime,
-    isSavingDraft: autosave.isSaving,
-    handleSelectChallenge,
-    handleRun,
-    handleRunScratch,
-    handleRunExplain,
-    handleReset,
-    handleRestorePassedSql,
-    handleSaveDraft,
-    handleInsertIdentifier,
-    refreshDatabaseExplorer
+    allChallenges, visibleChallenges, activeChallenge, solvedIds, draftIds, passedSql,
+    companyScope, setCompanyScope, editorSql, setEditorSql, result, scratchResult,
+    sqlTables, isInspectingDb, dbInspectError, isExecuting, isScratchExecuting,
+    isLoadingChallenges, loadError, syncStatus: autosave.syncStatus,
+    lastSavedTime: autosave.lastSavedTime, isSavingDraft: autosave.isSaving,
+    handleSelectChallenge, handleRun, handleRunScratch, handleRunExplain,
+    handleReset, handleRestorePassedSql, handleSaveDraft, handleInsertIdentifier, refreshDatabaseExplorer
   };
 }

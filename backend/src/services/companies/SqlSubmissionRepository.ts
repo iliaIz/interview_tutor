@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type Database from 'better-sqlite3';
 import {
   normalizeUtcTimestampToIso,
+  parseUtcEpochMs,
   type SqlProgressResponse,
   type SqlSubmissionRecord,
   type SqlSubmissionStatus
@@ -26,7 +27,7 @@ export class SqlSubmissionRepository {
         `SELECT challenge_id, status, score, execution_time_ms, sql_query, passed_sql, draft_sql, draft_updated_at, updated_at
          FROM sql_submissions
          WHERE user_id = ?
-         ORDER BY updated_at DESC`
+         ORDER BY datetime(COALESCE(updated_at, draft_updated_at, '')) DESC, rowid DESC`
       )
       .all(userId) as Array<{
       challenge_id: string;
@@ -50,6 +51,10 @@ export class SqlSubmissionRepository {
         solvedSet.add(r.challenge_id);
       } else if (r.status === 'DRAFT') {
         normalizedStatus = 'DRAFT';
+      }
+
+      if (r.status === 'DRAFT' && (r.draft_sql === null || r.draft_sql === undefined)) {
+        continue;
       }
 
       if (!latestByChallenge.has(r.challenge_id)) {
@@ -86,8 +91,26 @@ export class SqlSubmissionRepository {
     userId: string;
     challengeId: string;
     sqlQuery: string;
-  }): { challengeId: string; draftSql: string; savedAt: string } {
+    clientUpdatedAt?: string;
+  }): { challengeId: string; draftSql: string; savedAt: string; staleIgnored?: boolean } {
     const nowIso = new Date().toISOString();
+    const clientEpoch = parseUtcEpochMs(input.clientUpdatedAt);
+    const existing = this.database
+      .prepare('SELECT draft_sql, draft_updated_at, updated_at FROM sql_submissions WHERE user_id = ? AND challenge_id = ? LIMIT 1')
+      .get(input.userId, input.challengeId) as { draft_sql: string | null; draft_updated_at: string | null; updated_at: string | null } | undefined;
+
+    if (clientEpoch > 0 && existing) {
+      const serverEpoch = Math.max(parseUtcEpochMs(existing.draft_updated_at), parseUtcEpochMs(existing.updated_at));
+      if (serverEpoch > clientEpoch) {
+        return {
+          challengeId: input.challengeId,
+          draftSql: existing.draft_sql ?? '',
+          savedAt: normalizeUtcTimestampToIso(existing.draft_updated_at || existing.updated_at) || nowIso,
+          staleIgnored: true
+        };
+      }
+    }
+
     const id = `sqlsub_${crypto.randomBytes(8).toString('hex')}`;
 
     this.database
@@ -122,12 +145,20 @@ export class SqlSubmissionRepository {
     return { challengeId: input.challengeId, cleared: true };
   }
 
+  private getSolvedChallengeIds(userId: string): string[] {
+    const rows = this.database
+      .prepare("SELECT DISTINCT challenge_id FROM sql_submissions WHERE user_id = ? AND (status = 'PASSED' OR score >= 80)")
+      .all(userId) as Array<{ challenge_id: string }>;
+    return rows.map((r) => r.challenge_id);
+  }
+
   public recordSubmission(input: {
     userId: string;
     challengeId: string;
     sqlQuery: string;
     passed: boolean;
     executionTimeMs?: number;
+    clientUpdatedAt?: string;
   }): {
     challengeId: string;
     status: 'PASSED' | 'FAILED';
@@ -138,12 +169,26 @@ export class SqlSubmissionRepository {
     savedAt: string;
   } {
     const existing = this.database
-      .prepare('SELECT id, status, score, passed_sql, sql_query FROM sql_submissions WHERE user_id = ? AND challenge_id = ? LIMIT 1')
+      .prepare('SELECT id, status, score, passed_sql, draft_sql, submitted_at, sql_query FROM sql_submissions WHERE user_id = ? AND challenge_id = ? LIMIT 1')
       .get(input.userId, input.challengeId) as
-      | { id: string; status: string; score: number; passed_sql: string | null; sql_query: string }
+      | { id: string; status: string; score: number; passed_sql: string | null; draft_sql: string | null; submitted_at: string | null; sql_query: string }
       | undefined;
 
     const alreadyPassed = existing?.status === 'PASSED' || (existing?.score ?? 0) >= 80;
+    const clientEpoch = parseUtcEpochMs(input.clientUpdatedAt);
+    const serverSubmitEpoch = parseUtcEpochMs(existing?.submitted_at);
+    if (clientEpoch > 0 && serverSubmitEpoch > clientEpoch && existing) {
+      return {
+        challengeId: input.challengeId,
+        status: alreadyPassed ? 'PASSED' : 'FAILED',
+        score: existing.score,
+        solvedIds: this.getSolvedChallengeIds(input.userId),
+        ...(existing.passed_sql ? { passedSql: existing.passed_sql } : {}),
+        draftSql: existing.draft_sql,
+        savedAt: normalizeUtcTimestampToIso(existing.submitted_at) || new Date().toISOString()
+      };
+    }
+
     const nextStatus: 'PASSED' | 'FAILED' = input.passed || alreadyPassed ? 'PASSED' : 'FAILED';
     const nextScore = nextStatus === 'PASSED' ? Math.max(100, existing?.score ?? 0) : Math.max(0, existing?.score ?? 0);
     const execMs = Math.max(0, Math.round(input.executionTimeMs ?? 0));
@@ -200,7 +245,7 @@ export class SqlSubmissionRepository {
       challengeId: input.challengeId,
       status: nextStatus,
       score: nextScore,
-      solvedIds: this.getProgress(input.userId).solvedIds,
+      solvedIds: this.getSolvedChallengeIds(input.userId),
       ...(nextPassedSql ? { passedSql: nextPassedSql } : {}),
       draftSql: nextDraftSql,
       savedAt: nowIso

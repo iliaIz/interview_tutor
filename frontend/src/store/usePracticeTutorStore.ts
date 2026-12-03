@@ -9,6 +9,7 @@ import { TutorDomain } from '../components/practice/tutor/TutorDomain';
 import { getDomainWelcomeMessage } from '../components/practice/tutor/tutorWelcomeMessages';
 import { TutorTransportPort } from './tutorTransport';
 import { useAppStore } from './useAppStore';
+import { registerTenantResetListener } from './useAuthStore';
 import {
   buildWorkbenchDockSlice,
   type WorkbenchDockStateSlice
@@ -385,3 +386,8 @@ export function createPracticeTutorStore(transport: TutorTransportPort = DEFAULT
 
 export const usePracticeTutorStore = createPracticeTutorStore(singletonTransportProxy);
 export const useTutorStore = usePracticeTutorStore;
+
+registerTenantResetListener(() => {
+  usePracticeTutorStore.getState().abortGeneration();
+  usePracticeTutorStore.setState({ messages: [], activeContext: null, draftInput: '', currentStreamingText: '', isLoading: false });
+});

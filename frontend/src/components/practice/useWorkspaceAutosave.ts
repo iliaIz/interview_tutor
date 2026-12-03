@@ -7,11 +7,12 @@
  */
 
 import { useMemo, useRef } from 'react';
-import { parseUtcEpochMs } from '@interview-prep/shared/tutor';
+import { normalizeUtcTimestampToIso, parseUtcEpochMs } from '@interview-prep/shared/tutor';
 import type { FileNode } from '../../types/practice';
 import { useDraftAutosave, type DraftSyncStatus } from '../../hooks/useDraftAutosave';
 import { useAuthStore } from '../../store/useAuthStore';
 import { getPracticeStarterFingerprint } from '../../services/practiceDraftResolver';
+import { splitTenantEntityKey } from '../../services/tenantDraftStorage';
 import { markLocalDraftSynced, removeLocalDraft, saveLocalDraft } from '../../services/practiceDraftStorage';
 
 export type AutosaveSyncStatus = DraftSyncStatus;
@@ -23,6 +24,7 @@ interface UseWorkspaceAutosaveOptions {
   activePhase?: number;
   activeWorkspaceFileIndex?: number;
   timeSpentSeconds?: number;
+  isInitialCloudSynced?: boolean;
   enabled?: boolean;
 }
 
@@ -38,9 +40,10 @@ export function useWorkspaceAutosave({
   activePhase = 1,
   activeWorkspaceFileIndex = 0,
   timeSpentSeconds = 0,
+  isInitialCloudSynced = true,
   enabled = true
 }: UseWorkspaceAutosaveOptions) {
-  const userId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
+  const userId = useAuthStore((s) => s.currentUser?.id ?? '');
   const activePhaseRef = useRef(activePhase);
   const activeFileIndexRef = useRef(activeWorkspaceFileIndex);
   const timeSpentRef = useRef(timeSpentSeconds);
@@ -52,23 +55,24 @@ export function useWorkspaceAutosave({
   const starterFingerprint = useMemo(() => getPracticeStarterFingerprint(starter), [starter]);
 
   return useDraftAutosave<FileNode[]>({
-    entityId: challengeId && files.length > 0 ? `${userId}:${challengeId}` : '',
+    entityId: challengeId && userId && files.length > 0 ? `${userId}:${challengeId}` : '',
     value: files,
     starterValue: starter,
-    enabled: Boolean(enabled && challengeId && files.length > 0),
+    isInitialCloudSynced,
+    enabled: Boolean(enabled && challengeId && userId && files.length > 0),
     serialize: serializeFiles,
     saveLocal: (entityKey, currentFiles, meta) => {
-      const cid = entityKey.slice(userId.length + 1);
-      if (!cid || currentFiles.length === 0) return;
-      saveLocalDraft(cid, currentFiles, activePhaseRef.current, activeFileIndexRef.current, userId, {
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      if (!uid || !cid || currentFiles.length === 0) return;
+      saveLocalDraft(cid, currentFiles, activePhaseRef.current, activeFileIndexRef.current, uid, {
         dirty: meta.dirty,
         updatedAt: meta.updatedAt,
         starterFingerprint
       });
     },
     saveCloud: async (entityKey, currentFiles, opts) => {
-      const cid = entityKey.slice(userId.length + 1);
-      if (!cid || currentFiles.length === 0) return { ok: false };
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      if (!uid || !cid || currentFiles.length === 0) return { ok: false };
       const res = await fetch('/api/practice/draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -79,22 +83,26 @@ export function useWorkspaceAutosave({
           challengeId: cid,
           files: currentFiles,
           activePhase: activePhaseRef.current,
-          timeSpentSeconds: timeSpentRef.current
+          timeSpentSeconds: timeSpentRef.current,
+          clientUpdatedAt: normalizeUtcTimestampToIso(opts.updatedAt)
         })
       });
       if (!res.ok) return { ok: false };
       const data = await res.json().catch(() => null);
       const savedAt: string | undefined = data?.savedAt;
-      markLocalDraftSynced(cid, parseUtcEpochMs(savedAt) || Date.now(), userId, opts.updatedAt);
+      if (!data?.staleIgnored) {
+        markLocalDraftSynced(cid, parseUtcEpochMs(savedAt) || Date.now(), uid, opts.updatedAt);
+      }
       return { ok: true, savedAt };
     },
     clearDraft: async (entityKey) => {
-      const cid = entityKey.slice(userId.length + 1);
-      if (!cid) return;
-      removeLocalDraft(cid, userId);
-      await fetch(`/api/practice/reset/${encodeURIComponent(cid)}`, {
-        method: 'POST',
-        credentials: 'include'
+      const { uid, entityId: cid } = splitTenantEntityKey(entityKey);
+      if (!uid || !cid) return;
+      removeLocalDraft(cid, uid);
+      await fetch(`/api/practice/draft/${encodeURIComponent(cid)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+        keepalive: true
       }).catch(() => {});
     }
   });

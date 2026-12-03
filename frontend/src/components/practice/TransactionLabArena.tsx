@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { BookOpen } from 'lucide-react';
 import { TRANSACTION_LAB_SCENARIOS } from '../../data/transactionLabCatalog';
 import {
@@ -8,13 +8,17 @@ import {
 } from '../../types/transactionLab';
 import { TransactionValidator } from '../../services/transactionValidator';
 import {
-  saveTxLabLocalDraft,
-  getTxLabLocalDraft,
-  syncTxLabDraftWithCloud,
+  buildTxStarterState,
+  clearTxLabDraftEverywhere,
   fetchTxLabDraftFromCloud,
-  clearTxLabDraftEverywhere
+  getTxLabLocalDraft,
+  removeTxLabLocalDraft,
+  saveTxLabLocalDraft,
+  serializeCanonicalTxDraft,
+  syncTxLabDraftWithCloud
 } from '../../services/transactionLabDraftStorage';
 import { resolveDraftWinner } from '../../services/draftArbitration';
+import { splitTenantEntityKey } from '../../services/tenantDraftStorage';
 import { useDraftAutosave } from '../../hooks/useDraftAutosave';
 import { useAuthStore } from '../../store/useAuthStore';
 import { TransactionLabHeader } from './TransactionLabHeader';
@@ -111,46 +115,40 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
     );
   }, [activeScenarioId]);
 
-  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'default_user');
-
-  const starterState = useMemo(() => {
-    const initial: Record<string, TransactionAnnotationConfig> = {};
-    scenario.services.forEach((svc) => {
-      svc.methods.forEach((m) => {
-        initial[m.id] = { propagation: 'NONE' };
-      });
-    });
-    return { userConfigs: initial, threads: scenario.simulatedLoad.defaultThreads };
-  }, [scenario]);
-
-  const [threads, setThreads] = useState<number>(starterState.threads);
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
+  const starterState = useMemo(() => buildTxStarterState(scenario), [scenario]);
+  const [threads, setThreadsState] = useState<number>(starterState.threads);
   const [userConfigs, setUserConfigs] = useState<Record<string, TransactionAnnotationConfig>>(starterState.userConfigs);
+  const [hydratedKey, setHydratedKey] = useState<string>('');
+  const editSeqRef = useRef<number>(0);
+  const lastSubmittedKeyRef = useRef<string>('');
 
   const txValue = useMemo(() => ({ userConfigs, threads }), [userConfigs, threads]);
+  const currentScopeKey = `${currentUserId}:${scenario.id}`;
 
   const autosave = useDraftAutosave<{ userConfigs: Record<string, TransactionAnnotationConfig>; threads: number }>({
-    entityId: `${currentUserId}:${scenario.id}`,
+    entityId: currentUserId && Object.keys(userConfigs).length > 0 ? currentScopeKey : '',
     value: txValue,
     starterValue: starterState,
-    enabled: Object.keys(userConfigs).length > 0,
-    serialize: (v) => JSON.stringify(v),
+    enabled: Boolean(currentUserId && hydratedKey === currentScopeKey && Object.keys(userConfigs).length > 0),
+    serialize: serializeCanonicalTxDraft,
     saveLocal: (entityKey, val, meta) => {
-      const sid = entityKey.slice(currentUserId.length + 1);
-      if (sid) saveTxLabLocalDraft(sid, val.userConfigs, val.threads, currentUserId, meta);
+      const { uid, entityId: sid } = splitTenantEntityKey(entityKey);
+      if (uid && sid) saveTxLabLocalDraft(sid, val.userConfigs, val.threads, uid, meta);
     },
     saveCloud: async (entityKey, val, opts) => {
-      const sid = entityKey.slice(currentUserId.length + 1);
-      if (!sid) return { ok: false };
+      const { uid, entityId: sid } = splitTenantEntityKey(entityKey);
+      if (!uid || !sid) return { ok: false };
       return syncTxLabDraftWithCloud(sid, val.userConfigs, val.threads, {
-        userId: currentUserId,
+        userId: uid,
         keepalive: opts.keepalive,
         signal: opts.signal,
         updatedAt: opts.updatedAt
       });
     },
     clearDraft: async (entityKey) => {
-      const sid = entityKey.slice(currentUserId.length + 1);
-      if (sid) await clearTxLabDraftEverywhere(sid, currentUserId);
+      const { uid, entityId: sid } = splitTenantEntityKey(entityKey);
+      if (uid && sid) await clearTxLabDraftEverywhere(sid, uid);
     }
   });
 
@@ -169,16 +167,19 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
           }
         : null,
       server: null,
+      serverKnown: false,
       starter: starterState
     });
 
     setUserConfigs(initialWinner.payload.userConfigs);
-    setThreads(initialWinner.payload.threads);
+    setThreadsState(initialWinner.payload.threads);
     setSelectedMethodId(scenario.services[0]?.methods[0]?.id);
+    setHydratedKey(currentScopeKey);
     hydrateBaseline(initialWinner.payload, starterState, !initialWinner.needsCloudSync, initialWinner.resolvedUpdatedAt);
 
-    void fetchTxLabDraftFromCloud(scenario.id).then((cloud) => {
-      if (!active || !cloud) return;
+    const startEditSeq = editSeqRef.current;
+    void fetchTxLabDraftFromCloud(scenario.id).then(({ known, draft: cloud }) => {
+      if (!active || !known || editSeqRef.current !== startEditSeq) return;
       const latestLocal = getTxLabLocalDraft(scenario.id, currentUserId);
       const merged = resolveDraftWinner({
         local: latestLocal
@@ -189,49 +190,64 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
               dirty: latestLocal.dirty
             }
           : null,
-        server: {
-          payload: { userConfigs: cloud.userConfigs, threads: cloud.threads },
-          updatedAt: cloud.updatedAt
-        },
+        server: cloud ? { payload: { userConfigs: cloud.userConfigs, threads: cloud.threads }, updatedAt: cloud.updatedAt } : null,
+        serverKnown: true,
         starter: starterState
       });
 
-      setUserConfigs(merged.payload.userConfigs);
-      setThreads(merged.payload.threads);
-      hydrateBaseline(merged.payload, starterState, !merged.needsCloudSync, merged.resolvedUpdatedAt);
       if (merged.source === 'server') {
+        setUserConfigs(merged.payload.userConfigs);
+        setThreadsState(merged.payload.threads);
+        hydrateBaseline(merged.payload, starterState, true, merged.resolvedUpdatedAt);
         saveTxLabLocalDraft(scenario.id, merged.payload.userConfigs, merged.payload.threads, currentUserId, {
           dirty: false,
-          updatedAt: merged.resolvedUpdatedAt
+          updatedAt: merged.resolvedUpdatedAt,
+          syncedServerEpoch: merged.resolvedUpdatedAt
         });
+      } else if (merged.source === 'starter' && latestLocal) {
+        removeTxLabLocalDraft(scenario.id, currentUserId);
+        setUserConfigs(starterState.userConfigs);
+        setThreadsState(starterState.threads);
+        hydrateBaseline(starterState, starterState, true, 0);
       }
     });
 
     return () => {
       active = false;
     };
-  }, [scenario, starterState, currentUserId, hydrateBaseline]);
+  }, [scenario, starterState, currentUserId, currentScopeKey, hydrateBaseline]);
+
+  const setThreads = useCallback((nextThreads: number) => {
+    editSeqRef.current++;
+    setThreadsState(nextThreads);
+  }, []);
 
   const handleResetScenario = useCallback(() => {
     if (!window.confirm('Сбросить конфигурацию транзакций к исходным значениям (NONE)?')) return;
+    editSeqRef.current++;
     setUserConfigs(starterState.userConfigs);
-    setThreads(starterState.threads);
+    setThreadsState(starterState.threads);
     void autosave.reset(starterState);
   }, [starterState, autosave]);
 
   const handleMethodConfigChange = useCallback((methodId: string, cfg: TransactionAnnotationConfig) => {
+    editSeqRef.current++;
     setUserConfigs((prev) => ({
       ...prev,
       [methodId]: cfg
     }));
   }, []);
 
-  // Real-time evaluation of transactions & HikariCP pool
+  // Real-time evaluation only after active scenario state finishes hydrating
+  const isScenarioSynced = hydratedKey === currentScopeKey;
   const evalResult: ScenarioEvaluationResult = useMemo(() => {
-    return TransactionValidator.evaluateScenario(scenario, userConfigs, threads);
-  }, [scenario, userConfigs, threads]);
+    const cfg = isScenarioSynced ? userConfigs : starterState.userConfigs;
+    const thr = isScenarioSynced ? threads : starterState.threads;
+    return TransactionValidator.evaluateScenario(scenario, cfg, thr);
+  }, [isScenarioSynced, scenario, userConfigs, threads, starterState]);
 
   useEffect(() => {
+    if (!isScenarioSynced) return;
     setLatestTxEvaluation(evalResult);
     if (evalResult.isPassed) {
       if (academyBreadcrumbContext) {
@@ -241,6 +257,9 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
           true
         );
       }
+      const dedupeKey = `${currentScopeKey}:${serializeCanonicalTxDraft({ userConfigs, threads })}`;
+      if (lastSubmittedKeyRef.current === dedupeKey) return;
+      lastSubmittedKeyRef.current = dedupeKey;
       void fetch('/api/roadmaps/transactions/submissions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -253,7 +272,7 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
         })
       }).catch((e) => console.warn('[TransactionLabArena] Failed to save submission:', e));
     }
-  }, [evalResult, scenario.id, userConfigs, academyBreadcrumbContext, toggleAcademyStepProgress, setLatestTxEvaluation]);
+  }, [isScenarioSynced, evalResult, currentScopeKey, scenario.id, userConfigs, threads, academyBreadcrumbContext, toggleAcademyStepProgress, setLatestTxEvaluation]);
 
   const handleAskTutorAboutRule = useCallback((ruleTitle: string, ruleSummary: string) => {
     toggleOpen(true);

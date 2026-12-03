@@ -60,13 +60,25 @@ roadmapsRouter.get('/transactions/submissions', (req: Request, res: Response) =>
 // POST /api/roadmaps/transactions/submissions
 roadmapsRouter.post('/transactions/submissions', (req: Request, res: Response) => {
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
     const userId = getRequestUserId(req);
     const { scenarioId, passed, score, userConfigs } = req.body;
-    if (!scenarioId) {
-      return res.status(400).json({ error: 'scenarioId is required' });
+    if (typeof scenarioId !== 'string' || !scenarioId.trim()) {
+      return res.status(400).json({ error: 'scenarioId must be a non-empty string' });
     }
-    RoadmapProgressionEngine.recordTransactionSubmission(userId, scenarioId, Boolean(passed), score, userConfigs);
-    res.json({ success: true, scenarioId, passed: Boolean(passed) });
+    if (userConfigs !== undefined && (!userConfigs || typeof userConfigs !== 'object' || Array.isArray(userConfigs))) {
+      return res.status(400).json({ error: 'userConfigs must be a JSON object' });
+    }
+    if (userConfigs && JSON.stringify(userConfigs).length > 50_000) {
+      return res.status(400).json({ error: 'userConfigs exceeds 50000 characters' });
+    }
+    const cleanScore = typeof score === 'number' && Number.isFinite(score)
+      ? Math.max(0, Math.min(100, Math.round(score)))
+      : undefined;
+    RoadmapProgressionEngine.recordTransactionSubmission(userId, scenarioId.trim(), Boolean(passed), cleanScore, userConfigs);
+    res.json({ success: true, scenarioId: scenarioId.trim(), passed: Boolean(passed) });
   } catch (err: any) {
     console.error('Error saving transaction submission:', err);
     res.status(500).json({ error: 'Failed to save transaction submission', message: err.message });

@@ -30,6 +30,23 @@ export interface AuthState {
  * Persists currentUser in localStorage to prevent unauthenticated flashes on page reload.
  * Cognitive bounding limit: <= 350 lines.
  */
+const tenantResetListeners = new Set<() => void>();
+
+export function registerTenantResetListener(listener: () => void): () => void {
+  tenantResetListeners.add(listener);
+  return () => {
+    tenantResetListeners.delete(listener);
+  };
+}
+
+function notifyTenantSessionChanged() {
+  for (const listener of tenantResetListeners) {
+    try {
+      listener();
+    } catch {}
+  }
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -53,6 +70,11 @@ export const useAuthStore = create<AuthState>()(
           });
           const data = await res.json();
           if (res.ok && data.success) {
+            const prevId = get().currentUser?.id ?? null;
+            const nextId = data.user?.id ?? null;
+            if (prevId && prevId !== nextId) {
+              notifyTenantSessionChanged();
+            }
             set({ currentUser: data.user, isAuthChecking: false });
             return { success: true, user: data.user };
           } else {
@@ -90,13 +112,13 @@ export const useAuthStore = create<AuthState>()(
             credentials: 'include'
           });
         } catch {}
+        notifyTenantSessionChanged();
         set({ currentUser: null, isAuthChecking: false });
       },
 
       checkAuthSession: async () => {
-        // If we already have a cached user, we don't block the UI with a full-page spinner
-        const hasCachedUser = Boolean(get().currentUser);
-        if (!hasCachedUser) {
+        const prevUserId = get().currentUser?.id ?? null;
+        if (!prevUserId) {
           set({ isAuthChecking: true });
         }
 
@@ -106,12 +128,16 @@ export const useAuthStore = create<AuthState>()(
           });
           if (res.ok) {
             const data = await res.json();
+            const nextUserId = data.user?.id ?? null;
+            if (prevUserId && prevUserId !== nextUserId) {
+              notifyTenantSessionChanged();
+            }
             set({ currentUser: data.user, isAuthChecking: false });
           } else {
+            if (prevUserId) notifyTenantSessionChanged();
             set({ currentUser: null, isAuthChecking: false });
           }
         } catch {
-          // In case of transient network error, preserve cached user so candidate is not kicked out
           set({ isAuthChecking: false });
         }
       }

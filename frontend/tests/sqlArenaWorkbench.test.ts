@@ -28,9 +28,11 @@ import { SqlDataGrid } from '../src/components/sql/SqlDataGrid';
 import { evaluateSqlTabularDiff } from '../src/services/sql/tableDiffEvaluator';
 import {
   resolveSqlInitialState,
+  resolveTargetSqlChallenge,
   saveSqlLocalDraft,
   computeSqlDraftIds
 } from '../src/components/sql/sqlDraftPersistence';
+import { SqlWorkbenchPanel } from '../src/components/sql/components/SqlWorkbenchPanel';
 import { removeTenantDraft } from '../src/services/tenantDraftStorage';
 
 async function runSqlArenaWorkbenchTests() {
@@ -369,6 +371,51 @@ async function runSqlArenaWorkbenchTests() {
     const draftBadgeIds = computeSqlDraftIds(new Map(), 'alice');
     assert.strictEqual(draftBadgeIds.has(alfa02.id), true);
     removeTenantDraft('sql', alfa02.id, 'alice');
+
+    // 8e. initialChallengeId selection must target exact task rather than falling back to visibleChallenges[0]
+    const targetPick = resolveTargetSqlChallenge({
+      allChallenges: alfaChallenges,
+      visibleChallenges: alfaChallenges,
+      initialChallengeId: alfa02.id
+    });
+    assert.strictEqual(targetPick.target?.id, alfa02.id);
+
+    // 8f. Offline /progress (serverKnown: false) preserves clean local draft instead of wiping
+    saveSqlLocalDraft(alfa02, 'SELECT 777;', 'alice', { dirty: false, updatedAt: 1000 });
+    const offlineSql = resolveSqlInitialState({
+      challenge: alfa02,
+      serverSubmission: undefined,
+      serverKnown: false,
+      userId: 'alice'
+    });
+    assert.strictEqual(offlineSql.editorSql, 'SELECT 777;');
+    removeTenantDraft('sql', alfa02.id, 'alice');
+
+    // 8g. SqlWorkbenchPanel renders "Вернуть принятый SQL" ONLY when editor diverges from passedSql
+    const withRestoreBtn = renderToStaticMarkup(
+      React.createElement(SqlWorkbenchPanel, {
+        editorSql: 'SELECT * FROM wip;',
+        onEditorSqlChange: () => {},
+        onRun: () => {},
+        onReset: () => {},
+        onRestorePassedSql: () => {},
+        passedSql: alfa01.expectedQuery,
+        isExecuting: false
+      })
+    );
+    assert.ok(withRestoreBtn.includes('Вернуть принятый SQL'));
+    const withoutRestoreBtn = renderToStaticMarkup(
+      React.createElement(SqlWorkbenchPanel, {
+        editorSql: alfa01.expectedQuery,
+        onEditorSqlChange: () => {},
+        onRun: () => {},
+        onReset: () => {},
+        onRestorePassedSql: () => {},
+        passedSql: alfa01.expectedQuery,
+        isExecuting: false
+      })
+    );
+    assert.strictEqual(withoutRestoreBtn.includes('Вернуть принятый SQL'), false);
     console.log('  ✅ Spec 64 T2 SQL draft restoration, passedSql fallback, and tenant isolation verified');
   }
 

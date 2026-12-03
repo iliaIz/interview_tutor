@@ -7,6 +7,7 @@ import {
   isChallengeInArchetype
 } from '../PracticeCatalogConstants';
 import { useAppStore } from '../../../store/useAppStore';
+import { useAuthStore } from '../../../store/useAuthStore';
 
 export interface UsePracticeCatalogFilterReturn {
   challenges: CodingChallenge[];
@@ -44,6 +45,7 @@ export interface UsePracticeCatalogFilterReturn {
 
 export function usePracticeCatalogFilter(): UsePracticeCatalogFilterReturn {
   const { showToast } = useAppStore();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
   const [challenges, setChallenges] = useState<CodingChallenge[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,9 +76,10 @@ export function usePracticeCatalogFilter(): UsePracticeCatalogFilterReturn {
     } finally {
       setLoading(false);
     }
-  }, [showToast, selectedId]);
+  }, [showToast, selectedId, currentUserId]);
 
   useEffect(() => {
+    setChallenges([]);
     void fetchChallenges();
   }, [fetchChallenges]);
 

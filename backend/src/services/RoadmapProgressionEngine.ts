@@ -279,14 +279,20 @@ export class RoadmapProgressionEngine {
 
   static recordTransactionSubmission(userId: string, scenarioId: string, passed: boolean, score?: number, userConfigs?: any): void {
     const id = `tx_${userId}_${scenarioId}`;
+    const nowIso = new Date().toISOString();
+    const numericPassed = passed ? 1 : 0;
+    const numericScore = score !== undefined ? score : (passed ? 100 : 0);
     db.prepare(`
       INSERT INTO spring_transaction_submissions (id, user_id, scenario_id, passed, score, user_configs_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(id) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, scenario_id) DO UPDATE SET
         passed = MAX(spring_transaction_submissions.passed, excluded.passed),
         score = MAX(spring_transaction_submissions.score, excluded.score),
         user_configs_json = excluded.user_configs_json,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(id, userId, scenarioId, passed ? 1 : 0, score !== undefined ? score : (passed ? 100 : 0), JSON.stringify(userConfigs || {}));
+        draft_configs_json = CASE WHEN excluded.passed = 1 THEN NULL ELSE spring_transaction_submissions.draft_configs_json END,
+        draft_threads = CASE WHEN excluded.passed = 1 THEN NULL ELSE spring_transaction_submissions.draft_threads END,
+        draft_updated_at = CASE WHEN excluded.passed = 1 THEN NULL ELSE spring_transaction_submissions.draft_updated_at END,
+        updated_at = excluded.updated_at
+    `).run(id, userId, scenarioId, numericPassed, numericScore, JSON.stringify(userConfigs || {}), nowIso);
   }
 }

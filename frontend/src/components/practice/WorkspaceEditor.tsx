@@ -88,9 +88,12 @@ export const WorkspaceEditor: React.FC = () => {
             runner.handleRunSandbox();
           } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
             e.preventDefault();
-            setManualSaveBanner(true);
-            setTimeout(() => setManualSaveBanner(false), 1800);
-            void runner.handleSaveDraft();
+            void runner.handleSaveDraft().then((ok) => {
+              if (ok !== false) {
+                setManualSaveBanner(true);
+                setTimeout(() => setManualSaveBanner(false), 1800);
+              }
+            });
           }
         }}
       >

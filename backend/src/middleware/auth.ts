@@ -65,6 +65,26 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   next();
 }
 
+/**
+ * Enforces an authenticated user context on standalone routers:
+ * validates any presented bearer/cookie token via requireAuth, allows trusted
+ * upstream middleware req.user, and rejects anonymous unauthenticated requests with 401.
+ */
+export function requireAuthenticatedUser(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const token = extractSessionToken(req);
+  if (token) {
+    return requireAuth(req, res, next);
+  }
+  if (req.user?.id) {
+    return next();
+  }
+  return res.status(401).json({
+    error: 'Unauthorized',
+    code: 'AUTH_REQUIRED',
+    message: 'Требуется авторизация'
+  });
+}
+
 export function optionalAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const token = extractSessionToken(req);
   if (token) {

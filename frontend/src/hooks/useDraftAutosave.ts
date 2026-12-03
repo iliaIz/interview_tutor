@@ -51,28 +51,39 @@ export function useDraftAutosave<T>({
     lastSavedEpoch: 0
   });
 
-  const callbacksRef = useRef({ serialize, saveLocal, saveCloud, clearDraft });
-  callbacksRef.current = { serialize, saveLocal, saveCloud, clearDraft };
+  const effectiveId = enabled && entityId ? entityId : '';
+  const callbacksByEntityRef = useRef<Map<string, {
+    serialize: (value: T) => string;
+    saveLocal: DraftAutosaveCoordinatorOptions<T>['saveLocal'];
+    saveCloud: DraftAutosaveCoordinatorOptions<T>['saveCloud'];
+    clearDraft?: DraftAutosaveCoordinatorOptions<T>['clearDraft'];
+  }>>(new Map());
+  const latestCallbacksRef = useRef({ serialize, saveLocal, saveCloud, clearDraft });
+  latestCallbacksRef.current = { serialize, saveLocal, saveCloud, clearDraft };
+  if (effectiveId) {
+    callbacksByEntityRef.current.set(effectiveId, { serialize, saveLocal, saveCloud, clearDraft });
+  }
+
+  const resolveCallbacks = (id: string) =>
+    callbacksByEntityRef.current.get(id) ?? latestCallbacksRef.current;
 
   const coordRef = useRef<DraftAutosaveCoordinator<T> | null>(null);
   if (!coordRef.current) {
     coordRef.current = new DraftAutosaveCoordinator<T>({
-      entityId: enabled && entityId ? entityId : '',
+      entityId: effectiveId,
       initialValue: value,
       starterValue,
       isInitialCloudSynced,
-      serialize: (v) => callbacksRef.current.serialize(v),
-      saveLocal: (id, v, meta) => callbacksRef.current.saveLocal(id, v, meta),
-      saveCloud: (id, v, opts) => callbacksRef.current.saveCloud(id, v, opts),
-      clearDraft: (id) => callbacksRef.current.clearDraft?.(id),
+      serialize: (v) => latestCallbacksRef.current.serialize(v),
+      saveLocal: (id, v, meta) => resolveCallbacks(id).saveLocal(id, v, meta),
+      saveCloud: (id, v, opts) => resolveCallbacks(id).saveCloud(id, v, opts),
+      clearDraft: (id) => resolveCallbacks(id).clearDraft?.(id),
       localDebounceMs,
       cloudIdleMs,
       cloudMaxWaitMs,
       onStatusChange: (next) => setStatusState(next)
     });
   }
-
-  const effectiveId = enabled && entityId ? entityId : '';
 
   useEffect(() => {
     coordRef.current?.setEntity(effectiveId, value, starterValue, isInitialCloudSynced);

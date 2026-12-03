@@ -46,3 +46,11 @@ export function estimateUtf8Bytes(str: string): number {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str).length;
   return str.length * 2;
 }
+
+export function normalizeCloudSaveResult(
+  raw: DraftCloudSaveResult | { savedAt?: string | number } | boolean
+): { ok: boolean; savedAt?: string | number } {
+  const ok = typeof raw === 'boolean' ? raw : 'ok' in raw ? raw.ok : true;
+  const savedAt = typeof raw === 'object' && raw && 'savedAt' in raw ? raw.savedAt : undefined;
+  return { ok, savedAt };
+}

@@ -23,6 +23,7 @@ export interface ServerDraftCandidate<T> {
 export interface ArbitrateDraftInput<T> {
   local: LocalDraftCandidate<T> | null;
   server: ServerDraftCandidate<T> | null;
+  serverKnown?: boolean;
   starter: T;
   currentStarterFingerprint?: string;
   isValidPayload?: (payload: T) => boolean;
@@ -97,8 +98,8 @@ export function resolveDraftWinner<T>(input: ArbitrateDraftInput<T>): Arbitrated
   }
 
   if (validLocal) {
-    // If local was previously synced and cleanly cleared on another device, fall back to starter
-    if (validLocal.dirty === false && (validLocal.syncedServerEpoch || 0) > 0) {
+    // Only treat synced local cache as remotely deleted when server state was actually fetched
+    if (input.serverKnown !== false && validLocal.dirty === false && (validLocal.syncedServerEpoch || 0) > 0) {
       return {
         payload: input.starter,
         source: 'starter',

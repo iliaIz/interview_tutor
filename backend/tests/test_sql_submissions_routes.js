@@ -156,14 +156,75 @@ async function run() {
     });
     assert.strictEqual(d400.status, 400);
 
+    // 5e. Spec 64 hardening: strict boolean/bounds validation, auth enforcement, submit clearing pre-existing draft, and stale clientUpdatedAt barrier
+    const sBadBool = await fetch(`${baseUrl}/sql-alfa-01/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT 1;', passed: 'false' })
+    });
+    assert.strictEqual(sBadBool.status, 400, 'String "false" must NOT coerce to boolean passed');
+
+    const sTooBig = await fetch(`${baseUrl}/sql-alfa-01/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'x'.repeat(100_001), passed: true })
+    });
+    assert.strictEqual(sTooBig.status, 400, 'Oversized submit sqlQuery must return 400');
+
+    const sBadExec = await fetch(`${baseUrl}/sql-alfa-01/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT 1;', passed: true, executionTimeMs: -5 })
+    });
+    assert.strictEqual(sBadExec.status, 400, 'Negative executionTimeMs must return 400');
+
+    const unauthProg = await fetch(`${baseUrl}/progress`);
+    assert.strictEqual(unauthProg.status, 401, 'Unauthenticated GET /progress must fail closed with 401');
+
+    // Out-of-order stale PUT /draft after DELETE /draft must NOT resurrect draft
+    await fetch(`${baseUrl}/sql-alfa-02/draft`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT 42;' })
+    });
+    await fetch(`${baseUrl}/sql-alfa-02/draft`, {
+      method: 'DELETE',
+      headers: { 'x-test-user': 'user_alice' }
+    });
+    const stalePut = await fetch(`${baseUrl}/sql-alfa-02/draft`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT stale_resurrected;', clientUpdatedAt: '2020-01-01T00:00:00.000Z' })
+    });
+    assert.strictEqual(stalePut.status, 200);
+    const staleJson = await stalePut.json();
+    assert.strictEqual(staleJson.staleIgnored, true, 'Older clientUpdatedAt PUT must not resurrect cleared draft');
+    const progAfterStale = await (await fetch(`${baseUrl}/progress`, { headers: { 'x-test-user': 'user_alice' } })).json();
+    assert.strictEqual(progAfterStale.submissions.find((s) => s.challengeId === 'sql-alfa-02'), undefined, 'Cleared DRAFT row must not emit phantom draft after stale PUT');
+
+    // Passing submit clears pre-existing draft_sql while leaving CRI consistent
+    await fetch(`${baseUrl}/sql-alfa-01/draft`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT 99;' })
+    });
+    const rePass = await fetch(`${baseUrl}/sql-alfa-01/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user_alice' },
+      body: JSON.stringify({ sqlQuery: 'SELECT c.name FROM customer c;', passed: true })
+    });
+    const rePassJson = await rePass.json();
+    assert.strictEqual(rePassJson.draftSql, null, 'Passing submit must clear draft_sql');
+
     // Direct repository check
     const repo = new SqlSubmissionRepository(db);
-    assert.strictEqual(repo.getProgress('user_alice').submissions.length, 3);
+    assert.strictEqual(repo.getProgress('user_alice').submissions.length, 2);
 
     // 6. Legacy duplicate-row deduplication & passed_sql backfill migration test
     const Database = require('better-sqlite3');
     const { runSchemaMigrations } = require('../dist/services/dbIndexes');
     const legacyDb = new Database(':memory:');
+    legacyDb.pragma('foreign_keys = ON');
     legacyDb.exec(`
       CREATE TABLE sql_submissions (
         id TEXT PRIMARY KEY,
@@ -178,13 +239,19 @@ async function run() {
       );
       INSERT INTO sql_submissions (id, challenge_id, user_id, sql_query, status, score)
       VALUES ('dup1', 'sql-alfa-01', 'u1', 'SELECT wrong;', 'FAILED', 0),
-             ('dup2', 'sql-alfa-01', 'u1', 'SELECT ok;', 'PASSED', 100);
+             ('dup2', 'sql-alfa-01', 'u1', 'SELECT ok;', 'PASSED', 100),
+             ('score85', 'sql-alfa-02', 'u1', 'SELECT partial;', 'FAILED', 85);
     `);
     runSchemaMigrations(legacyDb);
     const deduped = legacyDb.prepare('SELECT id, status, passed_sql FROM sql_submissions WHERE user_id = ? AND challenge_id = ?').all('u1', 'sql-alfa-01');
     assert.strictEqual(deduped.length, 1, 'Legacy duplicate (user_id, challenge_id) rows must deduplicate safely');
     assert.strictEqual(deduped[0].status, 'PASSED', 'Deduplication must retain PASSED row');
     assert.strictEqual(deduped[0].passed_sql, 'SELECT ok;', 'Migration must backfill passed_sql');
+    const backfilledByScore = legacyDb.prepare('SELECT passed_sql FROM sql_submissions WHERE user_id = ? AND challenge_id = ?').get('u1', 'sql-alfa-02');
+    assert.strictEqual(backfilledByScore.passed_sql, 'SELECT partial;', 'score >= 80 must also backfill passed_sql');
+    assert.throws(() => {
+      legacyDb.prepare("INSERT INTO sql_submissions (id, challenge_id, user_id, sql_query, status, score) VALUES ('dup3', 'sql-alfa-01', 'u1', 'x', 'DRAFT', 0)").run();
+    }, /UNIQUE/i, 'idx_sql_sub_unique_user_chall must reject duplicate inserts post-migration');
     legacyDb.close();
     console.log('  ✅ Legacy duplicate deduplication & passed_sql backfill migration verified');
   } finally {

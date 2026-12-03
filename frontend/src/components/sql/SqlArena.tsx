@@ -310,7 +310,7 @@ export const SqlArena: React.FC<SqlArenaProps> = ({
                   onRunScratch={() => void handleRunScratch()}
                   onRunExplain={() => void handleRunExplain()}
                   onReset={handleReset}
-                  onSaveDraft={() => void handleSaveDraft()}
+                  onSaveDraft={() => handleSaveDraft()}
                   onRestorePassedSql={handleRestorePassedSql}
                   passedSql={passedSql}
                   syncStatus={syncStatus}

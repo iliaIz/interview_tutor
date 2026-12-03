@@ -6,21 +6,33 @@
  */
 
 import { Router } from 'express';
-import { getAuthUserId, requireAuth } from '../middleware/auth';
+import { getAuthUserId, requireAuth, requireAuthenticatedUser } from '../middleware/auth';
 import { AstAuditService } from '../services/astAuditService';
 import { DynamicTaskGenerator } from '../services/dynamicTaskGenerator';
 import { handleEvaluationStream } from './practiceSseAdapter';
 import { PracticeChallengeCatalog } from '../services/practice/PracticeChallengeCatalog';
+import { UnknownChallengeError, WorkspaceValidationError } from '../services/sandbox/ChallengeSubmissionRepository';
 
 const router = Router();
 
+function sendDomainError(res: any, err: unknown) {
+  if (err instanceof WorkspaceValidationError || err instanceof UnknownChallengeError) {
+    return res.status(err.statusCode).json({ error: err.message });
+  }
+  const msg = err instanceof Error ? err.message : 'Internal server error';
+  return res.status(500).json({ error: msg });
+}
+
 // GET /api/practice/challenges - List challenges with optional category/track filter
-router.get('/challenges', (req, res) => {
+router.get('/challenges', requireAuthenticatedUser, (req, res) => {
   try {
-    const userId = getAuthUserId(req);
     const { category, track } = req.query;
+    if ((category !== undefined && typeof category !== 'string') || (track !== undefined && typeof track !== 'string')) {
+      return res.status(400).json({ error: 'category and track query parameters must be strings' });
+    }
+    const userId = getAuthUserId(req);
     const result = PracticeChallengeCatalog.listChallenges(
-      { category: category as string, track: track as string },
+      { category: category as string | undefined, track: track as string | undefined },
       userId
     );
     res.json(result);
@@ -31,7 +43,7 @@ router.get('/challenges', (req, res) => {
 });
 
 // GET /api/practice/challenges/:id - Get challenge manifest and active user draft
-router.get('/challenges/:id', (req, res) => {
+router.get('/challenges/:id', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
     const details = PracticeChallengeCatalog.getChallengeManifest(String(req.params.id), userId);
@@ -55,28 +67,46 @@ const handleDraftSave = (req: any, res: any) => {
     const userId = getAuthUserId(req);
     const result = PracticeChallengeCatalog.saveDraft(userId, req.body);
     res.json(result);
-  } catch (err: any) {
-    const status = err.message.includes('required') || err.message.includes('exceed') ? 400 : 500;
-    res.status(status).json({ error: err.message });
+  } catch (err: unknown) {
+    sendDomainError(res, err);
   }
 };
-router.post('/draft', requireAuth, handleDraftSave);
-router.post('/save-draft', requireAuth, handleDraftSave);
+router.post('/draft', requireAuthenticatedUser, handleDraftSave);
+router.post('/save-draft', requireAuthenticatedUser, handleDraftSave);
 
-// POST /api/practice/transaction-lab/draft - Save Transaction Lab draft
-router.post('/transaction-lab/draft', requireAuth, (req, res) => {
+// DELETE /api/practice/draft/:challengeId - Clear unfinished workspace draft while preserving PASSED grade
+router.delete('/draft/:challengeId', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
-    const { scenarioId, userConfigs, threads = 1 } = req.body;
-    const result = PracticeChallengeCatalog.saveTransactionLabDraft(userId, scenarioId, userConfigs, threads);
+    res.json(PracticeChallengeCatalog.clearPracticeDraft(userId, String(req.params.challengeId)));
+  } catch (err: unknown) {
+    sendDomainError(res, err);
+  }
+});
+
+// POST /api/practice/transaction-lab/draft - Save Transaction Lab draft
+router.post('/transaction-lab/draft', requireAuthenticatedUser, (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
+    const userId = getAuthUserId(req);
+    const { scenarioId, userConfigs, threads = 1, clientUpdatedAt } = req.body;
+    const result = PracticeChallengeCatalog.saveTransactionLabDraft(
+      userId,
+      scenarioId,
+      userConfigs,
+      threads,
+      typeof clientUpdatedAt === 'string' ? clientUpdatedAt : undefined
+    );
     res.json(result);
-  } catch (err: any) {
-    res.status(400).json({ error: err.message });
+  } catch (err: unknown) {
+    sendDomainError(res, err);
   }
 });
 
 // GET /api/practice/transaction-lab/draft/:scenarioId - Get Transaction Lab draft
-router.get('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
+router.get('/transaction-lab/draft/:scenarioId', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
     const draft = PracticeChallengeCatalog.getTransactionLabDraft(userId, String(req.params.scenarioId));
@@ -87,7 +117,7 @@ router.get('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
 });
 
 // DELETE /api/practice/transaction-lab/draft/:scenarioId - Clear Transaction Lab draft
-router.delete('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
+router.delete('/transaction-lab/draft/:scenarioId', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
     res.json(PracticeChallengeCatalog.clearTransactionLabDraft(userId, String(req.params.scenarioId)));
@@ -97,7 +127,7 @@ router.delete('/transaction-lab/draft/:scenarioId', requireAuth, (req, res) => {
 });
 
 // POST /api/practice/reset/:challengeId - Reset workspace draft to initial state
-router.post('/reset/:challengeId', requireAuth, (req, res) => {
+router.post('/reset/:challengeId', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
     PracticeChallengeCatalog.resetWorkspace(userId, String(req.params.challengeId));
@@ -108,10 +138,16 @@ router.post('/reset/:challengeId', requireAuth, (req, res) => {
 });
 
 // POST /api/practice/audit - Run deterministic AST static audit
-router.post('/audit', (req, res) => {
+router.post('/audit', requireAuthenticatedUser, (req, res) => {
   try {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
     const { code } = req.body;
-    const result = AstAuditService.audit(code || '');
+    if (typeof code !== 'string' || code.length > 200_000) {
+      return res.status(400).json({ error: 'code must be a string <= 200000 characters' });
+    }
+    const result = AstAuditService.audit(code);
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -119,9 +155,18 @@ router.post('/audit', (req, res) => {
 });
 
 // POST /api/practice/generate-task - Generate dynamic Java kata
-router.post('/generate-task', async (req, res) => {
+router.post('/generate-task', requireAuthenticatedUser, async (req, res) => {
   try {
-    const task = await DynamicTaskGenerator.generateTask(req.body || {});
+    if (req.body !== undefined && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) {
+      return res.status(400).json({ error: 'Request body must be a JSON object' });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    for (const key of ['domain', 'difficulty', 'archetype', 'scenarioTheme']) {
+      if (body[key] !== undefined && (typeof body[key] !== 'string' || (body[key] as string).length > 500)) {
+        return res.status(400).json({ error: `${key} must be a string <= 500 characters` });
+      }
+    }
+    const task = await DynamicTaskGenerator.generateTask(body as any);
     res.json(task);
   } catch (err: any) {
     if (err.name === 'LlmGatewayUnavailableError') {
@@ -141,7 +186,7 @@ router.post('/generate-task', async (req, res) => {
 });
 
 // GET /api/practice/:challengeId/export-zip - Download Maven project ZIP
-router.get('/:challengeId/export-zip', requireAuth, (req, res) => {
+router.get('/:challengeId/export-zip', requireAuthenticatedUser, (req, res) => {
   try {
     const userId = getAuthUserId(req);
     const { filename, buffer } = PracticeChallengeCatalog.exportMavenPackage(String(req.params.challengeId), userId);

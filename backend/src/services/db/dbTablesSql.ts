@@ -173,7 +173,7 @@ export const CANONICAL_TABLES_SQL = `
   CREATE TABLE IF NOT EXISTS coding_submissions (
     id TEXT PRIMARY KEY,
     challenge_id TEXT NOT NULL,
-    user_id TEXT DEFAULT 'default_user',
+    user_id TEXT NOT NULL DEFAULT 'default_user',
     files_json TEXT NOT NULL,
     active_phase INTEGER DEFAULT 1,
     status TEXT DEFAULT 'DRAFT',
@@ -259,7 +259,7 @@ export const CANONICAL_TABLES_SQL = `
   );
   CREATE TABLE IF NOT EXISTS spring_transaction_submissions (
     id TEXT PRIMARY KEY,
-    user_id TEXT DEFAULT 'default_user',
+    user_id TEXT NOT NULL DEFAULT 'default_user',
     scenario_id TEXT NOT NULL,
     passed INTEGER DEFAULT 0,
     score INTEGER DEFAULT 0,

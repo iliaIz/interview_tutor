@@ -15,7 +15,7 @@ export interface SqlWorkbenchPanelProps {
   onRunScratch?: () => void;
   onRunExplain?: () => void;
   onReset: () => void;
-  onSaveDraft?: () => void;
+  onSaveDraft?: () => Promise<boolean> | boolean | void;
   onRestorePassedSql?: () => void;
   passedSql?: string | null;
   syncStatus?: DraftSyncStatus;
@@ -72,9 +72,12 @@ export const SqlWorkbenchPanel: React.FC<SqlWorkbenchPanelProps> = ({
           onRun();
         } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && onSaveDraft) {
           e.preventDefault();
-          setManualSaveBanner(true);
-          setTimeout(() => setManualSaveBanner(false), 1800);
-          onSaveDraft();
+          void Promise.resolve(onSaveDraft()).then((ok) => {
+            if (ok !== false) {
+              setManualSaveBanner(true);
+              setTimeout(() => setManualSaveBanner(false), 1800);
+            }
+          });
         }
       }}
     >

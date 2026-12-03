@@ -15,7 +15,9 @@ if (typeof globalThis.localStorage === 'undefined') {
     removeItem: (k: string) => store.delete(k),
     clear: () => store.clear(),
     key: (i: number) => Array.from(store.keys())[i] ?? null,
-    length: 0
+    get length() {
+      return store.size;
+    }
   } as any;
 }
 
@@ -44,11 +46,11 @@ const testFiles = [
   { path: 'src/test/java/SolutionTest.java', content: '@Test void test() {}', readOnly: true }
 ];
 
-const saved = saveLocalDraft('lld-parking-lot', testFiles, 1, 0);
+const saved = saveLocalDraft('lld-parking-lot', testFiles, 1, 0, 'test_user');
 assert.strictEqual(saved, true, 'saveLocalDraft must return true on valid input');
-assert.strictEqual(hasLocalDraft('lld-parking-lot'), true, 'hasLocalDraft must be true');
+assert.strictEqual(hasLocalDraft('lld-parking-lot', 'test_user'), true, 'hasLocalDraft must be true');
 
-const retrieved = getLocalDraft('lld-parking-lot');
+const retrieved = getLocalDraft('lld-parking-lot', 'test_user');
 assert.ok(retrieved, 'getLocalDraft must return saved draft');
 assert.strictEqual(retrieved?.challengeId, 'lld-parking-lot');
 assert.strictEqual(retrieved?.files.length, 2);
@@ -59,9 +61,9 @@ console.log('  ✅ Local draft saved and retrieved intact');
 
 // Test 2: Draft Removal
 console.log('\n[Test 2] Draft Removal on Reset');
-removeLocalDraft('lld-parking-lot');
-assert.strictEqual(hasLocalDraft('lld-parking-lot'), false, 'Draft must be cleared');
-assert.strictEqual(getLocalDraft('lld-parking-lot'), null, 'getLocalDraft must return null');
+removeLocalDraft('lld-parking-lot', 'test_user');
+assert.strictEqual(hasLocalDraft('lld-parking-lot', 'test_user'), false, 'Draft must be cleared');
+assert.strictEqual(getLocalDraft('lld-parking-lot', 'test_user'), null, 'getLocalDraft must return null');
 console.log('  ✅ Draft removal verified');
 
 // Test 3: LRU Eviction of Old Drafts (Bound to 15 entries)
@@ -69,16 +71,16 @@ console.log('\n[Test 3] LRU Eviction Limit (Max 15 Drafts)');
 localStorage.clear();
 
 for (let i = 1; i <= 20; i++) {
-  saveLocalDraft(`challenge-${i}`, [{ path: 'Test.java', content: `// Task ${i}` }], 1, 0);
+  saveLocalDraft(`challenge-${i}`, [{ path: 'Test.java', content: `// Task ${i}` }], 1, 0, 'test_user');
 }
 
 // Challenges 1 to 5 should have been evicted
 for (let i = 1; i <= 5; i++) {
-  assert.strictEqual(hasLocalDraft(`challenge-${i}`), false, `challenge-${i} should be evicted by LRU`);
+  assert.strictEqual(hasLocalDraft(`challenge-${i}`, 'test_user'), false, `challenge-${i} should be evicted by LRU`);
 }
 // Challenges 6 to 20 should be present
 for (let i = 6; i <= 20; i++) {
-  assert.strictEqual(hasLocalDraft(`challenge-${i}`), true, `challenge-${i} must be preserved`);
+  assert.strictEqual(hasLocalDraft(`challenge-${i}`, 'test_user'), true, `challenge-${i} must be preserved`);
 }
 console.log('  ✅ LRU bound to 15 drafts verified, preventing storage exhaustion');
 
@@ -91,15 +93,15 @@ const userConfigs = {
   'PaymentService#processPayment': { propagation: 'REQUIRES_NEW' as const }
 };
 
-saveTxLabLocalDraft('self_invocation_bypass', userConfigs, 4);
-const txDraft = getTxLabLocalDraft('self_invocation_bypass');
+saveTxLabLocalDraft('self_invocation_bypass', userConfigs, 4, 'test_user');
+const txDraft = getTxLabLocalDraft('self_invocation_bypass', 'test_user');
 assert.ok(txDraft, 'Transaction draft must exist');
 assert.strictEqual(txDraft?.scenarioId, 'self_invocation_bypass');
 assert.strictEqual(txDraft?.threads, 4);
 assert.strictEqual(txDraft?.userConfigs['OrderService#createOrder']?.propagation, 'REQUIRED');
 
-removeTxLabLocalDraft('self_invocation_bypass');
-assert.strictEqual(getTxLabLocalDraft('self_invocation_bypass'), null, 'Tx draft cleared on reset');
+removeTxLabLocalDraft('self_invocation_bypass', 'test_user');
+assert.strictEqual(getTxLabLocalDraft('self_invocation_bypass', 'test_user'), null, 'Tx draft cleared on reset');
 console.log('  ✅ Transaction Lab draft saved and cleared successfully');
 
 // Test 5: Resolution Strategy (Local vs Server Timestamp Ordering)
@@ -201,6 +203,27 @@ saveTxLabLocalDraft('self_invocation_bypass', { m1: { propagation: 'REQUIRES_NEW
 assert.ok(getTxLabLocalDraft('self_invocation_bypass', 'alice'));
 assert.strictEqual(getTxLabLocalDraft('self_invocation_bypass', 'bob'), null);
 removeTxLabLocalDraft('self_invocation_bypass', 'alice');
+// Phase 2 addedFiles restoration without stripping
+const phasedChallenge: CodingChallenge = {
+  ...sampleChallenge,
+  id: 'kata-phase2',
+  phasedRequirements: [
+    { phaseNumber: 2, title: 'Phase 2', instructionsMarkdown: 'P2', addedFiles: [{ path: 'src/test/java/EdgeCaseTest.java', content: '// p2 starter' }] }
+  ]
+} as any;
+const p2Resolved = resolvePracticeDraft({
+  challenge: phasedChallenge,
+  serverDraft: [
+    { path: 'src/test/java/CalcTest.java', content: '// edited p1' },
+    { path: 'src/test/java/EdgeCaseTest.java', content: '// edited p2' }
+  ],
+  serverActivePhase: 2,
+  draftUpdatedAt: '2026-12-03T12:00:00.000Z',
+  userId: 'alice'
+});
+assert.strictEqual(p2Resolved.activePhase, 2);
+assert.strictEqual(p2Resolved.effectiveFiles.length, 2, 'Phase 2 addedFiles must be preserved on server restore');
+assert.strictEqual(p2Resolved.effectiveFiles[1].content, '// edited p2');
 console.log('  ✅ Spec 64 T3 tenant isolation, UTC arbitration & restart immunity verified');
 
 console.log('\n🎉 ALL WORKSPACE AUTOSAVE & DRAFT TESTS PASSED SUCCESSFULLY!');

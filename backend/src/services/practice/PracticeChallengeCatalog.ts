@@ -6,10 +6,21 @@
  */
 
 import { db } from '../db';
-import { normalizeUtcTimestampToIso, type CodingChallenge } from '@interview-prep/shared';
-import { ChallengeSubmissionRepository, validateWorkspaceFiles } from '../sandbox/ChallengeSubmissionRepository';
+import { normalizeUtcTimestampToIso, parseUtcEpochMs, type CodingChallenge } from '@interview-prep/shared';
+import {
+  ChallengeSubmissionRepository,
+  UnknownChallengeError,
+  validateWorkspaceFiles,
+  WorkspaceValidationError
+} from '../sandbox/ChallengeSubmissionRepository';
 import { buildChallengeZipPackage } from '../mavenScaffoldGenerator';
-import { fetchSpringTransactionChallenges, fetchSpringTransactionManifest } from '../practiceTxCatalogService';
+import {
+  clearSpringTransactionDraft,
+  fetchSpringTransactionChallenges,
+  fetchSpringTransactionManifest,
+  getSpringTransactionDraft,
+  saveSpringTransactionDraft
+} from '../practiceTxCatalogService';
 
 export interface ChallengeFilter {
   category?: string;
@@ -51,6 +62,16 @@ export interface SaveDraftPayload {
   files: Array<{ path: string; content: string }>;
   activePhase?: number;
   timeSpentSeconds?: number;
+  clientUpdatedAt?: string;
+}
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
 }
 
 export class PracticeChallengeCatalog {
@@ -79,21 +100,27 @@ export class PracticeChallengeCatalog {
 
     const rows = db.prepare(query).all(...params) as any[];
 
-    // Fetch submission status for the authenticated user
-    const subStmt = db.prepare('SELECT challenge_id, status, score, files_json, time_spent_seconds, updated_at FROM coding_submissions WHERE user_id = ?');
+    // Fetch lightweight submission status (omit files_json blob, keep deterministic ordering)
+    const subStmt = db.prepare(`
+      SELECT challenge_id, status, score, length(COALESCE(files_json, '')) > 2 AS has_files, time_spent_seconds, updated_at
+      FROM coding_submissions
+      WHERE user_id = ?
+      ORDER BY datetime(COALESCE(updated_at, '')) ASC, rowid ASC
+    `);
     const submissions = subStmt.all(userId) as any[];
     const subMap = new Map(submissions.map((s) => [s.challenge_id, s]));
 
     const standardChallenges: PracticeChallengeItem[] = rows.map((r) => {
       const sub = subMap.get(r.id);
-      const isCompleted = sub?.status === 'PASSED' || (sub?.score !== undefined && sub.score >= 70);
+      const hasScore = typeof sub?.score === 'number' && Number.isFinite(sub.score);
+      const isCompleted = sub?.status === 'PASSED' || (hasScore && sub.score >= 70);
       let status: 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_STARTED' = 'NOT_STARTED';
 
       if (isCompleted) {
         status = 'COMPLETED';
-      } else if (sub?.status === 'FAILED' || (sub?.score !== undefined && sub.score < 70)) {
+      } else if (sub?.status === 'FAILED' || (sub?.status !== 'DRAFT' && hasScore && sub.score < 70)) {
         status = 'FAILED';
-      } else if (sub && (sub.files_json || (sub.time_spent_seconds && sub.time_spent_seconds > 0))) {
+      } else if (sub && (sub.has_files || (sub.time_spent_seconds && sub.time_spent_seconds > 0))) {
         status = 'IN_PROGRESS';
       }
 
@@ -110,10 +137,10 @@ export class PracticeChallengeCatalog {
         shortDescription: r.short_description,
         isCompleted,
         status,
-        lastScore: sub?.score,
+        lastScore: hasScore ? sub.score : undefined,
         lastStatus: status,
         timeSpentSeconds: sub?.time_spent_seconds || 0,
-        completedAt: isCompleted ? sub?.updated_at : undefined
+        completedAt: isCompleted ? normalizeUtcTimestampToIso(sub?.updated_at) : undefined
       };
     });
 
@@ -139,28 +166,31 @@ export class PracticeChallengeCatalog {
       return txData ? (txData as any) : null;
     }
 
-    const manifest: CodingChallenge = JSON.parse(row.manifest_json);
+    const manifest = safeJsonParse<CodingChallenge | null>(row.manifest_json, null);
+    if (!manifest) return null;
     (manifest as any).updated_at = row.updated_at;
 
-    const draftRow = db.prepare('SELECT files_json, active_phase, status, score, evaluation_json, time_spent_seconds, updated_at FROM coding_submissions WHERE challenge_id = ? AND user_id = ?')
-      .get(manifest.id, userId) as any;
+    const draftRow = db.prepare(`
+      SELECT files_json, active_phase, status, score, evaluation_json, time_spent_seconds, updated_at
+      FROM coding_submissions
+      WHERE challenge_id = ? AND user_id = ?
+      ORDER BY datetime(COALESCE(updated_at, '')) DESC, rowid DESC
+      LIMIT 1
+    `).get(manifest.id, userId) as any;
 
-    let draftFiles = null;
+    let draftFiles: any[] | null = null;
     let activePhase = 1;
     let lastEvaluation = null;
     let timeSpentSeconds = 0;
     let draftUpdatedAt: string | undefined;
 
     if (draftRow) {
-      draftUpdatedAt = normalizeUtcTimestampToIso(draftRow.updated_at);
-      try {
-        draftFiles = JSON.parse(draftRow.files_json);
-        activePhase = draftRow.active_phase || 1;
-        timeSpentSeconds = draftRow.time_spent_seconds || 0;
-        if (draftRow.evaluation_json) {
-          lastEvaluation = JSON.parse(draftRow.evaluation_json);
-        }
-      } catch {}
+      const parsedFiles = safeJsonParse<any[] | null>(draftRow.files_json, null);
+      draftFiles = Array.isArray(parsedFiles) && parsedFiles.length > 0 ? parsedFiles : null;
+      draftUpdatedAt = draftFiles ? normalizeUtcTimestampToIso(draftRow.updated_at) : undefined;
+      activePhase = draftRow.active_phase || 1;
+      timeSpentSeconds = draftRow.time_spent_seconds || 0;
+      lastEvaluation = safeJsonParse<any>(draftRow.evaluation_json, null);
     }
 
     return {
@@ -177,97 +207,98 @@ export class PracticeChallengeCatalog {
   /**
    * Saves workspace draft files for a challenge, enforcing length and size invariants.
    */
-  public static saveDraft(userId: string, payload: SaveDraftPayload): { success: boolean; savedAt: string } {
-    const { challengeId, files, activePhase = 1, timeSpentSeconds = 0 } = payload;
-
-    if (!challengeId) {
-      throw new Error('challengeId and files array are required');
+  public static saveDraft(userId: string, payload: SaveDraftPayload): { success: boolean; savedAt: string; staleIgnored?: boolean } {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new WorkspaceValidationError('INVALID_FILES', 'Request body must be a JSON object');
     }
-    validateWorkspaceFiles(files, { allowEmpty: true });
+    const { challengeId, files, activePhase = 1, timeSpentSeconds = 0, clientUpdatedAt } = payload;
 
-    const canonicalChallengeId = ChallengeSubmissionRepository.resolveCanonicalChallengeId(challengeId);
+    if (typeof challengeId !== 'string' || !challengeId.trim()) {
+      throw new WorkspaceValidationError('INVALID_FILES', 'challengeId and files array are required');
+    }
+    const normalizedFiles = validateWorkspaceFiles(files, { allowEmpty: true });
+    const phaseInt = activePhase === 2 ? 2 : 1;
+    const spentSec = typeof timeSpentSeconds === 'number' && Number.isFinite(timeSpentSeconds) && timeSpentSeconds >= 0
+      ? Math.round(timeSpentSeconds)
+      : 0;
+
+    const canonicalRow = db
+      .prepare('SELECT id FROM coding_challenges WHERE id = ? OR slug = ? LIMIT 1')
+      .get(challengeId.trim(), challengeId.trim()) as { id: string } | undefined;
+    if (!canonicalRow) {
+      throw new UnknownChallengeError(`Coding challenge '${challengeId}' not found`);
+    }
+
+    const canonicalChallengeId = canonicalRow.id;
     const submissionId = `sub_${canonicalChallengeId}_${userId}`;
+    const existing = db
+      .prepare("SELECT updated_at FROM coding_submissions WHERE challenge_id = ? AND user_id = ? ORDER BY datetime(COALESCE(updated_at, '')) DESC LIMIT 1")
+      .get(canonicalChallengeId, userId) as { updated_at: string | null } | undefined;
+
+    const clientEpoch = parseUtcEpochMs(clientUpdatedAt);
+    const serverEpoch = parseUtcEpochMs(existing?.updated_at);
     const nowIso = new Date().toISOString();
-    const stmt = db.prepare(`
+    if (clientEpoch > 0 && serverEpoch > clientEpoch) {
+      return { success: true, savedAt: normalizeUtcTimestampToIso(serverEpoch) || nowIso, staleIgnored: true };
+    }
+
+    db.prepare(`
       INSERT INTO coding_submissions (
-        id, challenge_id, user_id, files_json, active_phase, time_spent_seconds, updated_at
+        id, challenge_id, user_id, files_json, active_phase, status, time_spent_seconds, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?
+        ?, ?, ?, ?, ?, 'DRAFT', ?, ?
       )
       ON CONFLICT(id) DO UPDATE SET
         files_json = excluded.files_json,
         active_phase = excluded.active_phase,
-        time_spent_seconds = excluded.time_spent_seconds,
+        time_spent_seconds = MAX(COALESCE(coding_submissions.time_spent_seconds, 0), excluded.time_spent_seconds),
         updated_at = excluded.updated_at
-    `);
-
-    stmt.run(submissionId, canonicalChallengeId, userId, JSON.stringify(files), activePhase, timeSpentSeconds, nowIso);
+    `).run(submissionId, canonicalChallengeId, userId, JSON.stringify(normalizedFiles), phaseInt, spentSec, nowIso);
     return { success: true, savedAt: nowIso };
   }
 
-  /**
-   * Saves transaction lab scenario draft inside spring_transaction_submissions (FK-safe).
-   */
-  public static saveTransactionLabDraft(userId: string, scenarioId: string, userConfigs: any, threads: number = 1): { success: boolean; savedAt: string } {
-    if (!scenarioId || !userConfigs) {
-      throw new Error('scenarioId and userConfigs are required');
-    }
-    const submissionId = `tx_${userId}_${scenarioId}`;
-    const nowIso = new Date().toISOString();
-    const stmt = db.prepare(`
-      INSERT INTO spring_transaction_submissions (
-        id, user_id, scenario_id, passed, score, user_configs_json, draft_configs_json, draft_threads, draft_updated_at, updated_at
-      ) VALUES (
-        ?, ?, ?, 0, 0, ?, ?, ?, ?, ?
-      )
-      ON CONFLICT(user_id, scenario_id) DO UPDATE SET
-        draft_configs_json = excluded.draft_configs_json,
-        draft_threads = excluded.draft_threads,
-        draft_updated_at = excluded.draft_updated_at,
-        updated_at = excluded.updated_at
-    `);
-    const jsonCfg = JSON.stringify(userConfigs);
-    stmt.run(submissionId, userId, scenarioId, jsonCfg, jsonCfg, Math.max(1, Number(threads) || 1), nowIso, nowIso);
-    return { success: true, savedAt: nowIso };
+  public static saveTransactionLabDraft(
+    userId: string,
+    scenarioId: unknown,
+    userConfigs: unknown,
+    threads: unknown = 1,
+    clientUpdatedAt?: string
+  ) {
+    return saveSpringTransactionDraft(userId, scenarioId, userConfigs, threads, clientUpdatedAt);
   }
 
-  /**
-   * Retrieves transaction lab draft without conflating passed submissions.
-   */
   public static getTransactionLabDraft(userId: string, scenarioId: string) {
-    const row = db.prepare(
-      'SELECT draft_configs_json, draft_threads, draft_updated_at, updated_at FROM spring_transaction_submissions WHERE user_id = ? AND scenario_id = ? LIMIT 1'
-    ).get(userId, scenarioId) as any;
-    if (!row?.draft_configs_json) {
-      return null;
-    }
-    const data = JSON.parse(row.draft_configs_json);
-    return {
-      scenarioId,
-      userConfigs: data || {},
-      threads: row.draft_threads || 1,
-      updatedAt: normalizeUtcTimestampToIso(row.draft_updated_at || row.updated_at)
-    };
+    return getSpringTransactionDraft(userId, scenarioId);
+  }
+
+  public static clearTransactionLabDraft(userId: string, scenarioId: string): { success: boolean } {
+    return clearSpringTransactionDraft(userId, scenarioId);
   }
 
   /**
-   * Clears transaction lab draft while preserving passed/score progression.
+   * Clears ONLY unfinished workspace draft edits while preserving PASSED/FAILED submission status, score, and CRI.
    */
-  public static clearTransactionLabDraft(userId: string, scenarioId: string): { success: boolean } {
+  public static clearPracticeDraft(userId: string, challengeId: string): { success: boolean } {
+    const canonicalChallengeId = ChallengeSubmissionRepository.resolveCanonicalChallengeId(challengeId);
     const nowIso = new Date().toISOString();
     db.prepare(
-      'UPDATE spring_transaction_submissions SET draft_configs_json = NULL, draft_threads = NULL, draft_updated_at = NULL, updated_at = ? WHERE user_id = ? AND scenario_id = ?'
-    ).run(nowIso, userId, scenarioId);
+      "UPDATE coding_submissions SET files_json = '[]', active_phase = 1, updated_at = ? WHERE challenge_id = ? AND user_id = ?"
+    ).run(nowIso, canonicalChallengeId, userId);
     return { success: true };
   }
 
   /**
-   * Resets a user's workspace draft.
+   * Resets a user's workspace files (preserves PASSED grade if already solved, removes unpassed draft).
    */
   public static resetWorkspace(userId: string, challengeId: string): void {
     const canonicalChallengeId = ChallengeSubmissionRepository.resolveCanonicalChallengeId(challengeId);
-    const submissionId = `sub_${canonicalChallengeId}_${userId}`;
-    db.prepare('DELETE FROM coding_submissions WHERE id = ? OR (challenge_id = ? AND user_id = ?)').run(submissionId, canonicalChallengeId, userId);
+    const nowIso = new Date().toISOString();
+    db.prepare(
+      "DELETE FROM coding_submissions WHERE (id = ? OR (challenge_id = ? AND user_id = ?)) AND status != 'PASSED' AND (score IS NULL OR score < 70)"
+    ).run(`sub_${canonicalChallengeId}_${userId}`, canonicalChallengeId, userId);
+    db.prepare(
+      "UPDATE coding_submissions SET files_json = '[]', active_phase = 1, updated_at = ? WHERE challenge_id = ? AND user_id = ?"
+    ).run(nowIso, canonicalChallengeId, userId);
   }
 
   /**
@@ -279,19 +310,24 @@ export class PracticeChallengeCatalog {
       throw new Error('Challenge not found');
     }
 
-    const challenge: CodingChallenge = JSON.parse(row.manifest_json);
+    const challenge = safeJsonParse<CodingChallenge | null>(row.manifest_json, null);
+    if (!challenge) {
+      throw new Error('Invalid challenge manifest');
+    }
     const defaultFiles = challenge.workspaceFiles || [];
 
     const sub = db.prepare('SELECT files_json FROM coding_submissions WHERE user_id = ? AND challenge_id = ?').get(userId, challenge.id) as any;
     let files = defaultFiles;
-    if (sub && sub.files_json) {
+    const parsedSub = safeJsonParse<any[] | null>(sub?.files_json, null);
+    if (Array.isArray(parsedSub) && parsedSub.length > 0) {
       try {
-        files = JSON.parse(sub.files_json);
+        files = validateWorkspaceFiles(parsedSub, { allowEmpty: true });
       } catch {}
     }
 
     const zipBuffer = buildChallengeZipPackage(challenge, files);
-    const filename = `challenge-${challenge.slug || challenge.id}.zip`;
+    const safeSlug = String(challenge.slug || challenge.id).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const filename = `challenge-${safeSlug}.zip`;
     return { filename, buffer: zipBuffer };
   }
 }

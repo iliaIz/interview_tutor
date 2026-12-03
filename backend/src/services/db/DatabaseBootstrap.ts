@@ -71,8 +71,8 @@ export class DatabaseBootstrap {
    */
   public static initSchema(database: Database.Database): void {
     database.exec(CANONICAL_TABLES_SQL);
-    database.exec(COMPOSITE_INDEXES_SQL);
     runSchemaMigrations(database);
+    database.exec(COMPOSITE_INDEXES_SQL);
   }
 
   /**

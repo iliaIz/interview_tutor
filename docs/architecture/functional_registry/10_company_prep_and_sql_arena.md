@@ -216,7 +216,16 @@ This subsystem introduces company-targeted technical assessment pipelines (start
 - **2. Hypotheses & Root Cause:**
   - `db.query(..., { rowMode: 'object' })` overwrote colliding column keys (e.g. `SELECT c.name, pr.name` collapsed both columns to `pr.name`), while `Object.keys(actualRows[0])` returned `['name']` (hiding column mismatches) and `[]` on 0 rows (falsely claiming `columnMismatch`). Positional tuple arrays (`rowMode: 'array'`) and explicit `fields` metadata eliminate key collisions, timezone shifts, and empty-row column false positives.
 
+---
 
-
-
+### 2.17. Spec 64 (#237–#241): Durable Multi-Tenant SQL Draft Autosave & Progress Persistence
+- **Files Touched:** `shared/src/utils/utcTimestamp.ts`, `shared/src/schemas/sqlChallenge.ts`, `backend/src/services/db/DatabaseBootstrap.ts`, `backend/src/services/dbIndexes.ts`, `backend/src/services/companies/SqlSubmissionRepository.ts`, `backend/src/routes/sqlChallenges.ts`, `frontend/src/components/sql/sqlDraftPersistence.ts`, `frontend/src/components/sql/hooks/useSqlArena.ts`, `frontend/src/components/sql/components/SqlWorkbenchPanel.tsx`, `frontend/src/components/sql/SqlArenaHeader.tsx`
+- **1. What Was Done:**
+  1. Fixed broken `useSqlArena` -> `POST /api/sql-challenges/:id/submit` contract (`{ sqlQuery, passed, executionTimeMs, clientUpdatedAt }` validated strictly for boolean `passed`, `<= 100_000` chars, finite non-negative `executionTimeMs`, plus `requireAuthenticatedUser` guard) and added `PUT`/`DELETE /api/sql-challenges/:id/draft`.
+  2. Added additive `sql_submissions` columns (`draft_sql`, `draft_updated_at`, `passed_sql`, `submitted_at`), atomic legacy `(user_id, challenge_id)` dedupe + `passed_sql` backfill + unique index `idx_sql_sub_unique_user_chall` in `dbIndexes.ts`, and `clientUpdatedAt` stale-write barriers in `SqlSubmissionRepository`.
+  3. Migrated `useSqlArena` onto `useDraftAutosave` + `tenantDraftStorage`, returning unfinished `draftSql` on re-entry with a `'Вернуть принятый SQL'` button (`handleRestorePassedSql`) when `passedSql` exists, eliminating initial-load `visibleChallenges[0]` bleed and async `handleRun` overwrites.
+- **2. Hypotheses & Rationale:**
+  - Separating mutable `draft_sql` from verified `passed_sql` and monotonic `PASSED` status/score guarantees post-solve experiments persist cleanly across sessions without inflating `CompanyReadinessRepository` CRI counts or losing solved badges.
+- **3. Failure Modes & Invariants:**
+  - `normalizeUtcTimestampToIso`/`parseUtcEpochMs` append `Z` to SQLite `CURRENT_TIMESTAMP` strings (`' '`/`'t'`, clamped to JS `±8.64e15` ms) so LWW arbitration never suffers local-timezone skew; `serverKnown: false` (offline `/progress` failure) never wipes valid cached local SQL drafts.
 

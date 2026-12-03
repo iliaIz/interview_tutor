@@ -15,6 +15,7 @@ export function useWorkspaceRunner() {
     practiceWorkspaceFiles,
     activeWorkspaceFileIndex,
     activePracticePhase,
+    practiceInitialNeedsCloudSync,
     practiceElapsedSeconds,
     isPracticeEvaluating,
     setIsPracticeEvaluating,
@@ -24,12 +25,13 @@ export function useWorkspaceRunner() {
     toggleAcademyStepProgress,
     setLatestSandboxResult,
     setLatestMutationResult,
-    setPracticeWorkspaceFiles
+    setPracticeWorkspaceFiles,
+    setActivePracticePhase
   } = useAppStore();
 
   const starterFiles = useMemo(
-    () => (activePracticeChallenge ? getCanonicalStarterFiles(activePracticeChallenge) : []),
-    [activePracticeChallenge]
+    () => (activePracticeChallenge ? getCanonicalStarterFiles(activePracticeChallenge, activePracticePhase) : []),
+    [activePracticeChallenge, activePracticePhase]
   );
 
   const autosave = useWorkspaceAutosave({
@@ -39,6 +41,7 @@ export function useWorkspaceRunner() {
     activePhase: activePracticePhase,
     activeWorkspaceFileIndex,
     timeSpentSeconds: practiceElapsedSeconds,
+    isInitialCloudSynced: !practiceInitialNeedsCloudSync,
     enabled: Boolean(activePracticeChallenge)
   });
 
@@ -56,6 +59,7 @@ export function useWorkspaceRunner() {
 
   const handleRunSandbox = useCallback(async () => {
     if (!activePracticeChallenge || isSandboxRunning) return;
+    const runChallengeId = activePracticeChallenge.id;
     void autosave.flushNow();
     setIsSandboxRunning(true);
     setSandboxResult(null);
@@ -68,7 +72,7 @@ export function useWorkspaceRunner() {
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
-            challengeId: activePracticeChallenge.id,
+            challengeId: runChallengeId,
             files: practiceWorkspaceFiles,
             mutants: activePracticeChallenge.mutants || [],
             requiredScore: activePracticeChallenge.requiredMutationScore || 85
@@ -76,6 +80,7 @@ export function useWorkspaceRunner() {
         });
 
         const data: MutationExecutionResponse = await res.json();
+        if (useAppStore.getState().activePracticeChallenge?.id !== runChallengeId) return;
         setMutationResult(data);
         setLatestMutationResult(data);
 
@@ -85,13 +90,14 @@ export function useWorkspaceRunner() {
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
-            challengeId: activePracticeChallenge.id,
+            challengeId: runChallengeId,
             files: practiceWorkspaceFiles,
             activePhase: activePracticePhase
           })
         });
 
         const data: SandboxExecutionResponse = await res.json();
+        if (useAppStore.getState().activePracticeChallenge?.id !== runChallengeId) return;
         setSandboxResult(data);
         setLatestSandboxResult(data);
       }
@@ -118,21 +124,23 @@ export function useWorkspaceRunner() {
 
   const handleStartEvaluation = evalPipeline.handleStartEvaluation;
 
-  const handleSaveDraft = useCallback(async () => {
-    if (!activePracticeChallenge || autosave.isSaving) return;
+  const handleSaveDraft = useCallback(async (): Promise<boolean> => {
+    if (!activePracticeChallenge || autosave.isSaving) return false;
     try {
-      await autosave.flushNow();
-      showToast({
-        type: 'success',
-        title: 'Черновик сохранен',
-        message: 'Решение синхронизировано с базой данных'
-      });
+      const ok = await autosave.flushNow();
+      showToast(
+        ok
+          ? { type: 'success', title: 'Черновик сохранен', message: 'Решение синхронизировано с базой данных' }
+          : { type: 'warning', title: 'Сохранено локально', message: 'Сервер недоступен; черновик сохранён в браузере' }
+      );
+      return ok;
     } catch {
       showToast({
         type: 'error',
         title: 'Ошибка сохранения',
         message: 'Не удалось сохранить черновик'
       });
+      return false;
     }
   }, [activePracticeChallenge, autosave, showToast]);
 
@@ -140,7 +148,8 @@ export function useWorkspaceRunner() {
     if (!activePracticeChallenge) return;
 
     try {
-      const initialFiles = getCanonicalStarterFiles(activePracticeChallenge);
+      const initialFiles = getCanonicalStarterFiles(activePracticeChallenge, 1);
+      setActivePracticePhase(1);
       setPracticeWorkspaceFiles(initialFiles);
       await autosave.reset(initialFiles);
 
@@ -152,7 +161,7 @@ export function useWorkspaceRunner() {
     } catch (e) {
       console.error('Error resetting workspace:', e);
     }
-  }, [activePracticeChallenge, setPracticeWorkspaceFiles, autosave, showToast]);
+  }, [activePracticeChallenge, setActivePracticePhase, setPracticeWorkspaceFiles, autosave, showToast]);
 
   return {
     isSandboxRunning,

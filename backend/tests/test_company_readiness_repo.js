@@ -1,3 +1,5 @@
+process.env.DB_PATH = ':memory:';
+
 const assert = require('assert');
 const Database = require('better-sqlite3');
 const express = require('express');
@@ -124,8 +126,27 @@ async function runTests() {
     assert.strictEqual(victimRow.is_mastered, 0, 'Route MUST NOT mutate spoofed query/body user_id');
     assert.strictEqual(authRow.is_mastered, 1, 'Route MUST attribute mastery to authenticated req.user.id');
     console.log('  ✅ Companies route tenancy enforcement (getAuthUserId) verified');
+    const sqlMem = createTestDb();
+    sqlMem.exec(`
+      CREATE TABLE sql_submissions (
+        id TEXT PRIMARY KEY,
+        challenge_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        score INTEGER NOT NULL
+      );
+      INSERT INTO sql_submissions (id, challenge_id, user_id, status, score)
+      VALUES ('sql1', 'sql-alfa-02', 'alice', 'PASSED', 100);
+    `);
+    const sqlRepo = new CompanyReadinessRepository(sqlMem);
+    assert.strictEqual(sqlRepo.calculateReadiness('alfa_digital', 'alice').sql.completed, 1);
+    sqlMem.close();
   } finally {
     server.close();
+    try {
+      const { db } = require('../dist/services/db');
+      db.close();
+    } catch {}
   }
 
   console.log('\n🎉 All Spec 44 CompanyReadinessRepository tests PASSED!\n');

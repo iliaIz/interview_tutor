@@ -11,7 +11,8 @@ import {
   type DraftCloudSaveResult,
   type DraftSyncStatus,
   estimateUtf8Bytes,
-  formatAutosaveClock
+  formatAutosaveClock,
+  normalizeCloudSaveResult
 } from './draftAutosaveTypes';
 
 export type { DraftAutosaveCoordinatorOptions, DraftAutosaveState, DraftCloudSaveResult, DraftSyncStatus };
@@ -30,6 +31,8 @@ export class DraftAutosaveCoordinator<T> {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlightPromise: Promise<boolean> | null = null;
+  private inFlightGen = -1;
+  private inFlightSeq = 0;
   private inFlightAbort: AbortController | null = null;
   private pendingCoalescedSync = false;
 
@@ -93,11 +96,20 @@ export class DraftAutosaveCoordinator<T> {
     if (nextSerialized === this.starterSerialized) {
       this.clearTimers();
       if (this.lastCloudSyncedSerialized !== this.starterSerialized) {
+        this.inFlightAbort?.abort();
+        this.inFlightAbort = null;
+        this.generation++;
+        this.pendingCoalescedSync = false;
         this.lastLocalSerialized = nextSerialized;
         this.lastCloudSyncedSerialized = nextSerialized;
-        void Promise.resolve(this.opts.clearDraft?.(this.entityId)).catch(() => {});
+        const clearTarget = this.entityId;
+        const priorPromise = this.inFlightPromise;
+        void (async () => {
+          if (priorPromise) await priorPromise.catch(() => false);
+          await Promise.resolve(this.opts.clearDraft?.(clearTarget)).catch(() => {});
+        })();
       }
-      this.emitState({ syncStatus: 'saved' });
+      this.emitState({ syncStatus: 'saved', isSaving: false });
       return;
     }
 
@@ -118,13 +130,15 @@ export class DraftAutosaveCoordinator<T> {
     if (!this.entityId) return;
     if (this.idleTimer !== null) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
-      this.clearCloudTimers();
+      this.clearTimers();
+      this.flushLocal();
       void this.executeCloudSync(false);
     }, this.opts.cloudIdleMs ?? 2000);
 
     if (this.maxWaitTimer === null) {
       this.maxWaitTimer = setTimeout(() => {
-        this.clearCloudTimers();
+        this.clearTimers();
+        this.flushLocal();
         void this.executeCloudSync(false);
       }, this.opts.cloudMaxWaitMs ?? 20_000);
     }
@@ -142,14 +156,22 @@ export class DraftAutosaveCoordinator<T> {
   }
 
   private canUseKeepalive(serializedPayload: string): boolean {
-    return estimateUtf8Bytes(serializedPayload) <= (this.opts.maxKeepaliveBytes ?? 60_000);
+    return estimateUtf8Bytes(serializedPayload) <= (this.opts.maxKeepaliveBytes ?? 56_000);
   }
 
   private async executeCloudSync(useKeepalive: boolean): Promise<boolean> {
     if (!this.entityId || !this.isDirtyVsCloud()) return true;
     if (this.inFlightPromise) {
-      this.pendingCoalescedSync = true;
-      return this.inFlightPromise;
+      if (this.inFlightGen === this.generation) {
+        this.pendingCoalescedSync = true;
+        return this.inFlightPromise;
+      }
+      await this.inFlightPromise.catch(() => false);
+      if (!this.entityId || !this.isDirtyVsCloud()) return true;
+      if (this.inFlightPromise) {
+        this.pendingCoalescedSync = true;
+        return this.inFlightPromise;
+      }
     }
 
     const targetEntity = this.entityId;
@@ -161,6 +183,8 @@ export class DraftAutosaveCoordinator<T> {
 
     const abortCtrl = !keepaliveFlag && typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.inFlightAbort = abortCtrl;
+    this.inFlightGen = capturedGen;
+    const mySeq = ++this.inFlightSeq;
     if (!keepaliveFlag) this.emitState({ syncStatus: 'saving', isSaving: true });
 
     const runPromise = (async (): Promise<boolean> => {
@@ -170,31 +194,12 @@ export class DraftAutosaveCoordinator<T> {
           signal: abortCtrl?.signal,
           updatedAt: snapshotEditAt
         });
-        const ok = typeof raw === 'boolean' ? raw : 'ok' in raw ? raw.ok : true;
-        const savedAtRaw = typeof raw === 'object' && raw && 'savedAt' in raw ? raw.savedAt : undefined;
-        if (capturedGen !== this.generation || targetEntity !== this.entityId) return ok;
-
-        if (ok) {
-          this.lastCloudSyncedSerialized = snapshotSerialized;
-          const epoch = parseUtcEpochMs(savedAtRaw) || Date.now();
-          this.emitState({
-            syncStatus: this.currentSerialized !== this.lastCloudSyncedSerialized ? 'dirty' : 'saved',
-            isSaving: false,
-            lastSavedEpoch: epoch,
-            lastSavedTime: formatAutosaveClock(epoch)
-          });
-          return true;
-        }
-        this.emitState({ syncStatus: 'local_only', isSaving: false });
-        return false;
+        return this.applyCloudOutcome(targetEntity, capturedGen, snapshotSerialized, normalizeCloudSaveResult(raw));
       } catch {
-        if (capturedGen === this.generation && targetEntity === this.entityId) {
-          this.emitState({ syncStatus: 'local_only', isSaving: false });
-        }
-        return false;
+        return this.applyCloudOutcome(targetEntity, capturedGen, snapshotSerialized, { ok: false });
       } finally {
         if (this.inFlightAbort === abortCtrl) this.inFlightAbort = null;
-        this.inFlightPromise = null;
+        if (this.inFlightSeq === mySeq) this.inFlightPromise = null;
         if (this.pendingCoalescedSync && capturedGen === this.generation && targetEntity === this.entityId && this.isDirtyVsCloud()) {
           this.pendingCoalescedSync = false;
           void this.executeCloudSync(false);
@@ -208,6 +213,28 @@ export class DraftAutosaveCoordinator<T> {
     return runPromise;
   }
 
+  private applyCloudOutcome(
+    targetEntity: string,
+    capturedGen: number,
+    snapshotSer: string,
+    outcome: { ok: boolean; savedAt?: string | number }
+  ): boolean {
+    if (capturedGen !== this.generation || targetEntity !== this.entityId) return outcome.ok;
+    if (outcome.ok) {
+      this.lastCloudSyncedSerialized = snapshotSer;
+      const epoch = parseUtcEpochMs(outcome.savedAt) || Date.now();
+      this.emitState({
+        syncStatus: this.currentSerialized !== this.lastCloudSyncedSerialized ? 'dirty' : 'saved',
+        isSaving: false,
+        lastSavedEpoch: epoch,
+        lastSavedTime: formatAutosaveClock(epoch)
+      });
+      return true;
+    }
+    this.emitState({ syncStatus: 'local_only', isSaving: false });
+    return false;
+  }
+
   public async flushNow(): Promise<boolean> {
     this.clearTimers();
     this.flushLocal();
@@ -215,26 +242,29 @@ export class DraftAutosaveCoordinator<T> {
   }
 
   public flushForLifecycleExit(): void {
-    if (!this.entityId) return;
+    const targetEntity = this.entityId;
+    if (!targetEntity) return;
     this.clearTimers();
     this.flushLocal();
-    if (this.isDirtyVsCloud() && this.currentSerialized !== this.starterSerialized) {
-      const keepalive = this.canUseKeepalive(this.currentSerialized);
-      void Promise.resolve(
-        this.opts.saveCloud(this.entityId, this.currentValue, {
-          keepalive,
-          updatedAt: this.lastEditAt || Date.now()
-        })
-      ).catch(() => {});
+    const snapshotValue = this.currentValue;
+    const snapshotSer = this.currentSerialized;
+    const snapshotEditAt = this.lastEditAt || Date.now();
+    const targetGen = this.generation;
+    if (snapshotSer !== this.lastCloudSyncedSerialized && snapshotSer !== this.starterSerialized) {
+      this.inFlightAbort?.abort();
+      this.inFlightAbort = null;
+      this.inFlightGen = targetGen;
+      const mySeq = ++this.inFlightSeq;
+      const keepalive = this.canUseKeepalive(snapshotSer);
+      const p = Promise.resolve(this.opts.saveCloud(targetEntity, snapshotValue, { keepalive, updatedAt: snapshotEditAt }))
+        .then((raw) => this.applyCloudOutcome(targetEntity, targetGen, snapshotSer, normalizeCloudSaveResult(raw)))
+        .catch(() => this.applyCloudOutcome(targetEntity, targetGen, snapshotSer, { ok: false }))
+        .finally(() => { if (this.inFlightSeq === mySeq) this.inFlightPromise = null; });
+      this.inFlightPromise = p;
     }
   }
 
-  public setEntity(
-    nextEntityId: string,
-    nextInitialValue: T,
-    nextStarterValue: T,
-    isInitialCloudSynced = true
-  ): void {
+  public setEntity(nextEntityId: string, nextInitialValue: T, nextStarterValue: T, isInitialCloudSynced = true): void {
     const nextInitSer = this.opts.serialize(nextInitialValue);
     const nextStarterSer = this.opts.serialize(nextStarterValue);
     if (nextEntityId === this.entityId) {
@@ -256,6 +286,9 @@ export class DraftAutosaveCoordinator<T> {
   public markClean(syncedValue?: T, savedAt?: string | number): void {
     this.clearTimers();
     this.generation++;
+    this.pendingCoalescedSync = false;
+    this.inFlightAbort?.abort();
+    this.inFlightAbort = null;
     if (syncedValue !== undefined) {
       this.currentValue = syncedValue;
       this.currentSerialized = this.opts.serialize(syncedValue);
@@ -297,7 +330,9 @@ export class DraftAutosaveCoordinator<T> {
 
   public async reset(nextValue: T): Promise<void> {
     const targetId = this.entityId;
+    const prevInFlight = this.inFlightPromise;
     this.hydrateBaseline(nextValue, nextValue, true, 0);
+    if (prevInFlight) await prevInFlight.catch(() => false);
     if (targetId) await Promise.resolve(this.opts.clearDraft?.(targetId)).catch(() => {});
   }
 

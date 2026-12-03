@@ -5,7 +5,7 @@
  */
 
 import type { SqlChallenge, SqlSubmissionRecord } from '@interview-prep/shared';
-import { parseUtcEpochMs } from '@interview-prep/shared/tutor';
+import { normalizeUtcTimestampToIso, parseUtcEpochMs } from '@interview-prep/shared/tutor';
 import {
   fnv1aHash,
   getTenantDraft,
@@ -35,9 +35,27 @@ export function getSqlStarterFingerprint(challenge: Pick<SqlChallenge, 'initialE
   return fnv1aHash(getSqlStarter(challenge));
 }
 
+export function resolveTargetSqlChallenge(opts: {
+  allChallenges: SqlChallenge[];
+  visibleChallenges: SqlChallenge[];
+  initialChallengeId?: string | null;
+  consumedInitialId?: string | null;
+  activeChallengeId?: string;
+}): { target?: SqlChallenge; consumedInitialId?: string } {
+  const { allChallenges, visibleChallenges, initialChallengeId, consumedInitialId, activeChallengeId } = opts;
+  if (allChallenges.length === 0) return {};
+  if (initialChallengeId && initialChallengeId !== consumedInitialId) {
+    const matched = allChallenges.find((c) => c.id === initialChallengeId);
+    if (matched) return { target: matched, consumedInitialId: initialChallengeId };
+  }
+  const stillVisible = visibleChallenges.find((c) => c.id === activeChallengeId);
+  return { target: stillVisible || visibleChallenges[0] };
+}
+
 export function resolveSqlInitialState(opts: {
   challenge: Pick<SqlChallenge, 'id' | 'initialEditorSql'>;
   serverSubmission?: SqlSubmissionRecord;
+  serverKnown?: boolean;
   userId?: string | null;
 }): ResolvedSqlInitialState {
   const starterSql = getSqlStarter(opts.challenge);
@@ -64,6 +82,7 @@ export function resolveSqlInitialState(opts: {
         }
       : null,
     server: serverDraft,
+    serverKnown: opts.serverKnown,
     starter: baselineSql,
     currentStarterFingerprint: getSqlStarterFingerprint(opts.challenge),
     isValidPayload: (sql) => typeof sql === 'string'
@@ -101,40 +120,50 @@ export async function saveSqlCloudDraft(
   sqlQuery: string,
   userId: string | null | undefined,
   opts: { keepalive: boolean; signal?: AbortSignal; updatedAt: number }
-): Promise<{ ok: boolean; savedAt?: string }> {
+): Promise<{ ok: boolean; savedAt?: string; staleIgnored?: boolean }> {
   const res = await fetch(`/api/sql-challenges/${encodeURIComponent(challengeId)}/draft`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
     keepalive: opts.keepalive,
     signal: opts.signal,
-    body: JSON.stringify({ sqlQuery })
+    body: JSON.stringify({
+      sqlQuery,
+      clientUpdatedAt: normalizeUtcTimestampToIso(opts.updatedAt)
+    })
   });
   if (!res.ok) return { ok: false };
   const data = await res.json().catch(() => null);
   const savedAt: string | undefined = data?.savedAt;
-  const epoch = parseUtcEpochMs(savedAt) || Date.now();
-  markTenantDraftSynced(SQL_DRAFT_NAMESPACE, challengeId, epoch, userId, opts.updatedAt);
-  return { ok: true, savedAt };
+  if (!data?.staleIgnored) {
+    const epoch = parseUtcEpochMs(savedAt) || Date.now();
+    markTenantDraftSynced(SQL_DRAFT_NAMESPACE, challengeId, epoch, userId, opts.updatedAt);
+  }
+  return { ok: true, savedAt, staleIgnored: Boolean(data?.staleIgnored) };
 }
 
 export async function clearSqlDraftEverywhere(
   challengeId: string,
   userId?: string | null
-): Promise<void> {
+): Promise<boolean> {
   removeTenantDraft(SQL_DRAFT_NAMESPACE, challengeId, userId);
   try {
-    await fetch(`/api/sql-challenges/${encodeURIComponent(challengeId)}/draft`, {
+    const res = await fetch(`/api/sql-challenges/${encodeURIComponent(challengeId)}/draft`, {
       method: 'DELETE',
-      credentials: 'include'
+      credentials: 'include',
+      keepalive: true
     });
-  } catch {}
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchSqlCatalogAndProgress(): Promise<{
   challenges: SqlChallenge[];
   solvedIds: string[];
   progressMap: Map<string, SqlSubmissionRecord>;
+  progressKnown: boolean;
 }> {
   const [challengesRes, progressRes] = await Promise.all([
     fetch('/api/sql-challenges', { credentials: 'include' }),
@@ -144,17 +173,21 @@ export async function fetchSqlCatalogAndProgress(): Promise<{
   const challenges: SqlChallenge[] = await challengesRes.json();
 
   let solvedIds: string[] = [];
+  let progressKnown = false;
   const progressMap = new Map<string, SqlSubmissionRecord>();
   if (progressRes && progressRes.ok) {
-    const prog = await progressRes.json();
-    if (Array.isArray(prog?.solvedIds)) solvedIds = prog.solvedIds;
-    if (Array.isArray(prog?.submissions)) {
-      for (const s of prog.submissions as SqlSubmissionRecord[]) {
-        progressMap.set(s.challengeId, s);
+    const prog = await progressRes.json().catch(() => null);
+    if (prog && typeof prog === 'object') {
+      progressKnown = true;
+      if (Array.isArray(prog.solvedIds)) solvedIds = prog.solvedIds;
+      if (Array.isArray(prog.submissions)) {
+        for (const s of prog.submissions as SqlSubmissionRecord[]) {
+          progressMap.set(s.challengeId, s);
+        }
       }
     }
   }
-  return { challenges, solvedIds, progressMap };
+  return { challenges, solvedIds, progressMap, progressKnown };
 }
 
 export function upsertDraftInProgressMap(
@@ -219,6 +252,7 @@ export async function submitSqlChallengeOutcome(opts: {
   passed: boolean;
   executionTimeMs: number;
   userId?: string | null;
+  clientUpdatedAt?: number;
 }): Promise<SubmitSqlOutcomeResult> {
   try {
     const res = await fetch(`/api/sql-challenges/${encodeURIComponent(opts.challenge.id)}/submit`, {
@@ -228,7 +262,8 @@ export async function submitSqlChallengeOutcome(opts: {
       body: JSON.stringify({
         sqlQuery: opts.sqlQuery,
         passed: opts.passed,
-        executionTimeMs: opts.executionTimeMs
+        executionTimeMs: opts.executionTimeMs,
+        ...(opts.clientUpdatedAt ? { clientUpdatedAt: normalizeUtcTimestampToIso(opts.clientUpdatedAt) } : {})
       })
     });
 
