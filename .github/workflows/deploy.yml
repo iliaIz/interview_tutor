@@ -328,7 +328,7 @@ jobs:
         run: |
           echo "Waiting 8s for containers to initialize..."
           sleep 8
-          RESPONSE=$(curl -s -L -f --retry 5 --retry-delay 3 --retry-connrefused https://java.djelu.site/api/health)
+          RESPONSE=$(curl -s -L -f --retry 5 --retry-delay 3 --retry-connrefused https://java.djelu.site:8443/api/health)
           echo "Healthcheck Response: $RESPONSE"
           echo "$RESPONSE" | grep '"status":"ready"' || (echo "Healthcheck failed!" && exit 1)
-          echo "🎉 Production deployment verified successfully on https://java.djelu.site!"
+          echo "🎉 Production deployment verified successfully on https://java.djelu.site:8443!"
