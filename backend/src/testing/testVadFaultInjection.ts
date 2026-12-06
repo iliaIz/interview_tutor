@@ -1063,6 +1063,12 @@ async function testStreamSentinelPassiveAutoVad(): Promise<void> {
   assert(!sentinel.isPostSpeechArmed(), 'Silent code reading keeps post-speech watchdogs disarmed');
   assert(phase1Count === 0 && phase2Count === 0, '0 false thinking/recovery alarms during silent reading');
 
+  // 14a2: Single-frame transient spike MUST NOT arm watchdogs
+  sentinel.observeClientAudio(speechPcm, 1000, 'auto', 4200);
+  sentinel.observeClientAudio(silentPcm, 1000, 'auto', 4300);
+  sentinel.observeClientAudio(silentPcm, 1000, 'auto', 5600);
+  assert(!sentinel.isPostSpeechArmed(), 'Single-frame click/pop does not falsely arm post-speech watchdog');
+
   // 14b: Real speech burst followed by trailing silence > vadPauseMs (1000) + slack (200) arms Phase 1 & Phase 2
   sentinel.observeClientAudio(speechPcm, 1000, 'auto', 5000);
   sentinel.observeClientAudio(speechPcm, 1000, 'auto', 5100);
@@ -1082,6 +1088,69 @@ async function testStreamSentinelPassiveAutoVad(): Promise<void> {
   assert(phase2Count === 2 && lastStallReason === 'mid_generation_stall', 'Mid-generation stall recovery fired on hung turn');
 
   sentinel.dispose();
+}
+
+// =========================================================================
+// TEST 15: Client Barge-In & Session Hold Reset LiveStreamSentinel
+// =========================================================================
+async function testBargeInAndHoldResetStreamSentinel(): Promise<void> {
+  console.log('\n[Test 15] Client Barge-In & Session Hold Reset LiveStreamSentinel');
+  const clientPair = await createSocketPair();
+  const geminiPair = await createSocketPair();
+  let midTurnStalls = 0;
+
+  const sentinel = new LiveStreamSentinel({
+    phase1DelayMs: 40,
+    phase2DelayMs: 80,
+    midTurnStallMs: 80,
+    vadSlackMs: 50,
+    onPhase2StallRecovery: () => { midTurnStalls++; }
+  });
+
+  const session: ProxySession = {
+    clientSocket: clientPair.remote,
+    upstreamTransport: wrapSocketTransport(geminiPair.client),
+    isSetupComplete: true,
+    frameQueue: [],
+    sessionId: 'test_barge_sentinel_reset',
+    lastActivityAt: Date.now(),
+    isAiGenerating: true,
+    streamSentinel: sentinel
+  };
+
+  const pipe = new DownstreamClientPipe({
+    session,
+    clientSocket: clientPair.remote,
+    turnMode: 'auto',
+    terminate: () => {}
+  });
+
+  sentinel.observeUpstreamSignal('model_turn_start', 1000);
+  assert(sentinel.isMidTurnArmed(), 'Mid-turn guard armed before client barge-in');
+
+  pipe.handleFrame(Buffer.from(JSON.stringify({ type: 'barge_in', bargeIn: true, bargeInType: 'acoustic', epoch: Date.now() })));
+  assert(!sentinel.isMidTurnArmed(), 'Client barge_in disarms mid-turn stall guard and resets streamSentinel');
+
+  const speechSamples = new Int16Array(512);
+  for (let i = 0; i < speechSamples.length; i++) speechSamples[i] = i % 2 === 0 ? 8000 : -8000;
+  const speechPcm = Buffer.from(speechSamples.buffer).toString('base64');
+  const silentPcm = Buffer.alloc(1024, 0).toString('base64');
+
+  sentinel.observeClientAudio(speechPcm, 500, 'auto', 2000);
+  sentinel.observeClientAudio(speechPcm, 500, 'auto', 2050);
+  sentinel.observeClientAudio(silentPcm, 500, 'auto', 2100);
+  sentinel.observeClientAudio(silentPcm, 500, 'auto', 2700);
+  assert(sentinel.isPostSpeechArmed(), 'Post-barge-in candidate speech arms post-speech watchdog cleanly');
+
+  pipe.handleFrame(Buffer.from(JSON.stringify({ type: 'session_hold', paused: true })));
+  assert(session.isOnHold === true && !sentinel.isPostSpeechArmed(), 'Session hold disarms active streamSentinel timers');
+
+  await sleep(110);
+  assert(midTurnStalls === 0, '0 spurious stall callbacks after barge-in reset and session hold');
+
+  sentinel.dispose();
+  await cleanupSocketPair(clientPair);
+  await cleanupSocketPair(geminiPair);
 }
 
 // =========================================================================
@@ -1107,6 +1176,7 @@ async function runAllTests(): Promise<void> {
     await testZeroChunkBargeInRecoveryContract();
     await testNonSpeechTokenInterceptionContract();
     await testStreamSentinelPassiveAutoVad();
+    await testBargeInAndHoldResetStreamSentinel();
 
     console.log('\n=========================================================================');
     console.log(`Fault-Injection Results: ${ctx.passed} Passed, ${ctx.failed} Failed`);

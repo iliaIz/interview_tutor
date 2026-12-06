@@ -148,4 +148,5 @@ export interface ProxySession {
   resumptionHandle?: string;
   streamSentinel?: LiveStreamSentinel;
   awaitingToolSpeech?: boolean;
+  pendingStallRecoveryReason?: 'auto_vad_stream_stall' | 'mid_generation_stall';
 }

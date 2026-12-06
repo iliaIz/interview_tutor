@@ -104,9 +104,7 @@ export async function checkSystemHealth(): Promise<SystemHealthStatus> {
 
         // Verify models existence dynamically from envConfig / LiteLLM registry
         textModelReady = availableInProxy.includes(textModelName);
-        liveModelReady = availableInProxy.includes(liveModelName) ||
-                         envConfig.models.supportedLiveModels.some((m) => availableInProxy.includes(m)) ||
-                         availableInProxy.includes('gemini-live');
+        liveModelReady = availableInProxy.includes(liveModelName);
         livePreviewModelReady = !livePreviewModelName ||
                                 availableInProxy.includes(livePreviewModelName) ||
                                 envConfig.models.supportedLiveModels.some((m) => availableInProxy.includes(m));

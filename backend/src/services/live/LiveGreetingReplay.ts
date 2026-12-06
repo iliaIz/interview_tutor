@@ -4,6 +4,7 @@ import { ProxySession, UpstreamTransportPort } from './liveSessionTypes';
 import { liveSessionRegistry } from './liveSessionRegistry';
 import { getHrQuestion } from './hrContextResolver';
 import { LiveSessionBlueprintBuilder } from './LiveSessionBlueprintBuilder';
+import { SessionTurnState } from './SessionTurnState';
 import {
   resolveGuidedSessionBeats,
   createInitialGuidedState,
@@ -90,6 +91,9 @@ export function handleSetupCompleteGreeting(options: GreetingReplayOptions): voi
   if (wasReconnecting) {
     console.log(`🔄 [HOT_RECONNECT] Upstream connected for session ${session.sessionId || 'anon'}. Resuming conversation.`);
 
+    const stallRecoveryReason = session.pendingStallRecoveryReason;
+    session.pendingStallRecoveryReason = undefined;
+
     // Avoid polluting native KV-cache with text replay when cryptographic resumption handle is active
     if (!session.resumptionHandle) {
       dispatchReconnectContextReplay(session, upstream, { bugTitle, questionText, topic });
@@ -97,6 +101,21 @@ export function handleSetupCompleteGreeting(options: GreetingReplayOptions): voi
 
     session.isGreetingSent = true;
     session.hasCandidateResponded = true;
+
+    if (stallRecoveryReason && upstream.isUpstreamOpen()) {
+      session.frameQueue = [];
+      const recoveryPrompt = stallRecoveryReason === 'mid_generation_stall'
+        ? '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь кратковременно прервалась во время твоего ответа. Кратко (1–2 фразы на русском языке) продолжи свою мысль, не здоровайся заново.'
+        : '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь с кандидатом кратковременно подвисла и была переподключена. Скажи 1 короткую живую фразу на русском языке (например: «Прости, связь на секунду подвисла — повтори, пожалуйста, последнюю мысль»), не здоровайся заново.';
+      upstream.sendUpstream(JSON.stringify({
+        clientContent: {
+          turns: [{ role: 'user', parts: [{ text: recoveryPrompt }] }],
+          turnComplete: true
+        }
+      }));
+      session.isAiGenerating = true;
+      SessionTurnState.armTurnWatchdogs(session, clientSocket);
+    }
 
     if (clientSocket.readyState === WebSocket.OPEN) {
       clientSocket.send(JSON.stringify({ type: 'upstream_ready' }));
@@ -119,7 +138,7 @@ export function handleSetupCompleteGreeting(options: GreetingReplayOptions): voi
         type: 'setupComplete',
         hasInitialUserMessage: !!initialUserMessage,
         reconnected: true,
-        silent: true
+        silent: !stallRecoveryReason
       }));
     }
     return;

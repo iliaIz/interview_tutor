@@ -151,7 +151,12 @@ export class UpstreamMessagePipeline {
 
     const vaSignal = parsed.serverContent?.voiceActivity;
     if (vaSignal === 'ACTIVITY_START') session.streamSentinel?.observeUpstreamSignal('activity_start');
-    else if (vaSignal === 'ACTIVITY_END') session.streamSentinel?.observeUpstreamSignal('activity_end');
+    else if (vaSignal === 'ACTIVITY_END') {
+      session.streamSentinel?.observeUpstreamSignal('activity_end');
+      if (session.currentTurnMetrics && !session.currentTurnMetrics.candidateSpeechEndedAt) {
+        session.currentTurnMetrics.candidateSpeechEndedAt = Date.now();
+      }
+    }
     if (parsed.serverContent?.inputTranscription || parsed.serverContent?.input_transcription) {
       session.streamSentinel?.observeUpstreamSignal('input_transcription');
     }

@@ -13,6 +13,7 @@ import { LiveVoiceSession } from '../services/live/LiveVoiceSession';
 import { LiveSessionBlueprintBuilder } from '../services/live/LiveSessionBlueprintBuilder';
 import { mergeInitFrameIntoConfig } from '../services/live/liveBlueprintParamParser';
 import { SessionTurnState } from '../services/live/SessionTurnState';
+import { handleSetupCompleteGreeting } from '../services/live/LiveGreetingReplay';
 import { EventEmitter } from 'events';
 
 function assert(cond: boolean, msg: string) {
@@ -209,6 +210,93 @@ async function runTests() {
   });
   assert(Boolean(timeoutSession) && timeoutInitFrame === undefined, 'Spec 53 ?awaitInit=1 timeout degrades gracefully without failing handshake');
   timeoutSession!.terminate('Spec53TimeoutTestComplete', 1000, 'UnitTest');
+
+  // --- Suite 4: First-Stall Auto-VAD StreamSentinel Reconnect & Verbal Recovery ---
+  const stallClient = new EventEmitter() as any;
+  stallClient.readyState = 1;
+  const stallClientEvents: any[] = [];
+  stallClient.send = (raw: string) => {
+    try { stallClientEvents.push(JSON.parse(raw)); } catch {}
+  };
+  stallClient.close = () => {};
+
+  const reconnectReasons: string[] = [];
+  const upstreamSentOnRecovery: any[] = [];
+  let stallUpstreamRef: any = null;
+  const stallSession = await LiveVoiceSession.start({
+    clientSocket: stallClient,
+    blueprint,
+    sentinelTimings: { phase1DelayMs: 15, phase2DelayMs: 35, midTurnStallMs: 35, vadSlackMs: 20 },
+    createUpstream: (opts) => {
+      opts.session.isSetupComplete = true;
+      stallUpstreamRef = {
+        connect: () => {},
+        sendUpstream: (data: string | Buffer) => {
+          try { upstreamSentOnRecovery.push(JSON.parse(data.toString())); } catch {}
+          return true;
+        },
+        isUpstreamOpen: () => true,
+        reconnect: (reason?: string) => {
+          reconnectReasons.push(reason || '');
+          opts.session.isUpstreamReconnecting = true;
+        },
+        close: () => {}
+      };
+      return stallUpstreamRef;
+    }
+  });
+
+  const stallProxy = stallSession!.turnState.proxySession;
+  const speechSamples = new Int16Array(512);
+  for (let i = 0; i < speechSamples.length; i++) speechSamples[i] = i % 2 === 0 ? 8000 : -8000;
+  const speechPcm = Buffer.from(speechSamples.buffer).toString('base64');
+  const silentPcm = Buffer.alloc(1024, 0).toString('base64');
+  const nowBase = Date.now();
+  stallProxy.streamSentinel!.observeClientAudio(speechPcm, 500, 'auto', nowBase);
+  stallProxy.streamSentinel!.observeClientAudio(speechPcm, 500, 'auto', nowBase + 30);
+  stallProxy.streamSentinel!.observeClientAudio(silentPcm, 500, 'auto', nowBase + 60);
+  stallProxy.streamSentinel!.observeClientAudio(silentPcm, 500, 'auto', nowBase + 700);
+
+  await new Promise((r) => setTimeout(r, 90));
+  assert(
+    reconnectReasons.length === 1 && reconnectReasons[0] === 'stream_sentinel',
+    'LiveVoiceSession triggers upstream reconnect immediately on first stall (stalls=1)'
+  );
+  assert(
+    stallProxy.pendingStallRecoveryReason === 'auto_vad_stream_stall',
+    'LiveVoiceSession records pendingStallRecoveryReason for post-reconnect nudge'
+  );
+  assert(
+    stallClientEvents.some((e) => e.type === 'dead_air_recovery') &&
+      stallClientEvents.some((e) => e.type === 'upstream_reconnecting'),
+    'Client receives both dead_air_recovery and upstream_reconnecting on stall=1'
+  );
+
+  stallProxy.frameQueue.push(Buffer.from('stale_frame'));
+  handleSetupCompleteGreeting({
+    session: stallProxy,
+    upstream: stallUpstreamRef,
+    clientSocket: stallClient,
+    sessionType: 'tutor',
+    tutorMode: 'sql_pair',
+    bugTitle: '',
+    questionText: 'SQL task',
+    topic: 'SQL',
+    isResumed: false,
+    wasReconnecting: true,
+    questionIndex: 0,
+    totalQuestions: 1
+  });
+  assert(stallProxy.pendingStallRecoveryReason === undefined, 'pendingStallRecoveryReason cleared after reconnect greeting');
+  assert(stallProxy.frameQueue.length === 0, 'Stale pre-reconnect frames purged before recovery prompt');
+  assert(
+    upstreamSentOnRecovery.some((m) =>
+      m.clientContent?.turnComplete === true &&
+      m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Связь с кандидатом кратковременно подвисла')
+    ),
+    'Post-reconnect setupComplete dispatches spoken recovery prompt after stall'
+  );
+  stallSession!.terminate('StallRecoveryTestComplete', 1000, 'UnitTest');
 
   console.log('\n🎉 All Live WebSocket Protocol & Session Port tests passed successfully!');
 }

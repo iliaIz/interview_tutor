@@ -19,7 +19,7 @@ import { DownstreamClientPipe } from './DownstreamClientPipe';
 import { WatchdogManager } from './WatchdogManager';
 import { SessionFsm, LiveSessionState } from './sessionFsm';
 import { SessionTurnState } from './SessionTurnState';
-import { LiveStreamSentinel } from './LiveStreamSentinel';
+import { LiveStreamSentinel, LiveStreamSentinelOptions } from './LiveStreamSentinel';
 
 export interface SessionStartupOptions {
   clientSocket: WebSocket;
@@ -31,6 +31,7 @@ export interface SessionStartupOptions {
   blueprint?: LiveSessionBlueprint;
   blueprintBuilder?: (req: http.IncomingMessage, rawInitFrame?: any) => Promise<LiveSessionBlueprint | null>;
   initWaitTimeoutMs?: number;
+  sentinelTimings?: Pick<LiveStreamSentinelOptions, 'phase1DelayMs' | 'phase2DelayMs' | 'midTurnStallMs' | 'vadSlackMs'>;
 }
 
 export class LiveVoiceSession {
@@ -228,16 +229,18 @@ export class LiveVoiceSession {
     session.upstreamTransport = router;
 
     session.streamSentinel = new LiveStreamSentinel({
+      ...options.sentinelTimings,
       onPhase1ThinkingDelay: (elapsedMs) => {
         if (!session.isTerminated && clientSocket.readyState === WebSocket.OPEN) {
           try { clientSocket.send(JSON.stringify({ type: 'thinking_delay', elapsedMs })); } catch {}
         }
       },
       onPhase2StallRecovery: (reason, consecutiveStalls) => {
-        if (session.isTerminated) return;
+        if (session.isTerminated || session.isOnHold) return;
         console.warn(`🛟 [STREAM_SENTINEL] ${reason} detected (stalls=${consecutiveStalls}, session=${config.sessionId}). Recovering turn.`);
         session.isAiGenerating = false;
         session.awaitingToolSpeech = false;
+        session.streamSentinel?.resetTurnState();
         fsm.transition('CANDIDATE_LISTENING');
         if (clientSocket.readyState === WebSocket.OPEN) {
           try {
@@ -245,8 +248,13 @@ export class LiveVoiceSession {
             clientSocket.send(JSON.stringify({ type: 'dead_air_recovery', reason, timestamp: Date.now() }));
           } catch {}
         }
-        const upstreamDead = !router.isUpstreamOpen();
-        if ((upstreamDead || consecutiveStalls >= 2) && !router.isHandoffActive?.()) {
+        if (!session.isUpstreamReconnecting && !router.isHandoffActive?.()) {
+          session.pendingStallRecoveryReason = reason;
+          if (clientSocket.readyState === WebSocket.OPEN) {
+            try {
+              clientSocket.send(JSON.stringify({ type: 'upstream_reconnecting', attempt: 1, maxAttempts: 1, mode: 'reconnect' }));
+            } catch {}
+          }
           router.reconnect('stream_sentinel');
         }
       }

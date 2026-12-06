@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { usePracticeVoice } from './PracticeVoiceContext';
 import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
 import { useAppStore } from '../../../store/useAppStore';
+import { isActiveVoiceRuntimeStatus } from '../../../config/voiceDefaults';
 import {
   Mic,
   MicOff,
@@ -133,6 +134,8 @@ export const AmbientVoicePill: React.FC = () => {
                 ? 'ИИ говорит вслух...'
                 : isUserSpeaking
                 ? 'Слушаю вас...'
+                : isActiveVoiceRuntimeStatus(statusMessage)
+                ? statusMessage
                 : isRecording
                 ? 'Ожидание голоса'
                 : statusMessage}

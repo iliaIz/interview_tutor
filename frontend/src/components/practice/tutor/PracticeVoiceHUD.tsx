@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { usePracticeVoice } from './PracticeVoiceContext';
 import { useAppStore } from '../../../store/useAppStore';
 import { useInterviewConfig } from '../../../hooks/useInterviewConfig';
-import { VOICE_DEFAULTS } from '../../../config/voiceDefaults';
+import { VOICE_DEFAULTS, isActiveVoiceRuntimeStatus } from '../../../config/voiceDefaults';
 import { Mic, MicOff, Volume2, PhoneOff, Radio, Sparkles, Send, Loader2, RefreshCw } from 'lucide-react';
 
 interface PracticeVoiceHUDProps {
@@ -49,6 +49,7 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
   }, [isConnected, isError, startPracticeSession]);
 
   const isManualMode = interviewConfig.turnMode === 'manual';
+  const hasActiveRuntimeStatus = isActiveVoiceRuntimeStatus(statusMessage);
 
   return (
     <div className="flex flex-col items-center justify-between p-4 rounded-2xl bg-gradient-to-b from-[#FFF0F5]/80 via-white to-pastel-lavender/20 border border-pastel-accentRose/30 shadow-sm relative overflow-hidden">
@@ -177,6 +178,8 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
             ? (statusMessage || 'Пауза: ИИ осмысливает ваш ответ...')
             : isUserSpeaking
             ? 'Вы говорите (голос передается напарнику)...'
+            : hasActiveRuntimeStatus
+            ? statusMessage
             : isRecording
             ? isManualMode
               ? 'Говорите, затем нажмите кнопку для отправки'

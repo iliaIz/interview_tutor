@@ -158,6 +158,9 @@ export class LiveTelemetryAccumulator {
     // SOTA Multi-Turn Isolation: Cleanly reset current turn state
     session.currentTurnMetrics = null;
     session.lastTurnCommitTime = undefined;
+    if (!session.awaitingToolSpeech) {
+      session.lastToolCallTime = undefined;
+    }
 
     if (session.currentAiTurnText && session.sessionId) {
       const textToSave = session.currentAiTurnText.trim();

@@ -78,6 +78,7 @@ export class DownstreamClientPipe {
         LiveClientGuardService.handleBargeIn(session, parsed.bargeInType || (parsed.type === 'barge_in' ? 'tactile' : 'acoustic'), parsed.epoch || Date.now());
         session.watchdogs?.disarmAll();
         session.deadAirGuard?.reset();
+        session.streamSentinel?.resetTurnState();
         session.fsm?.transition('CANDIDATE_LISTENING');
         if (!parsed.realtimeInput && !parsed.realtime_input) {
           return;
@@ -237,6 +238,9 @@ export class DownstreamClientPipe {
 
     if (parsed.type === 'session_hold') {
       session.isOnHold = Boolean(parsed.paused);
+      if (session.isOnHold) {
+        session.streamSentinel?.resetTurnState();
+      }
       session.lastActivityAt = Date.now();
       return true;
     }

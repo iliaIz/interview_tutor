@@ -103,6 +103,16 @@ export function getLiveModelUiMeta(modelId: string, defaultModelId?: string): Li
   };
 }
 
+export function isActiveVoiceRuntimeStatus(statusMessage?: string | null): boolean {
+  return Boolean(
+    statusMessage && (
+      statusMessage.startsWith('🧠') ||
+      statusMessage.startsWith('🔄') ||
+      statusMessage.startsWith('🎨')
+    )
+  );
+}
+
 export interface VadPresetOption {
   ms: number;
   label: string;

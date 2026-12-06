@@ -226,5 +226,13 @@ Client-side Web Audio DSP, AudioWorklet ring buffers, speech capture, audio play
   2. Added `noopStateStorage` fallback in `useAppStore.ts` so Zustand v5 always attaches `.persist` APIs safely in SSR/Node tests without DOM `localStorage`.
 - **Invariants:** Explicit user model choices survive `/api/config` hydration; cross-tab sync performs zero redundant writes; `useAppStore.persist` is functional in Node tests (`voiceConfigStore.test.ts`).
 
+---
+
+### 2.25 `PracticeVoiceHUD, AmbientVoicePill & voiceDefaults: Active Recovery & Thinking Status Visibility`
+- **Location:** [`PracticeVoiceHUD.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/PracticeVoiceHUD.tsx), [`AmbientVoicePill.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/AmbientVoicePill.tsx), [`voiceDefaults.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/config/voiceDefaults.ts)
+- **What Was Done:** Extracted `isActiveVoiceRuntimeStatus` in `voiceDefaults.ts` and surfaced active `statusMessage` indicators prefixed with `🧠`, `🔄`, or `🎨` (`thinking_delay`, `stream_stall_detected`, `upstream_reconnecting`, `hot_handoff_started`, `tool_awaiting_speech`) ahead of the static `isRecording` prompt in both `PracticeVoiceHUD` and `AmbientVoicePill`.
+- **Rationale & "Why":** Previously, while `state === 'LISTENING'` (`isRecording === true`), `PracticeVoiceHUD` and `AmbientVoicePill` masked recovery and thinking messages behind static `"Говорите свободно..."` / `"Ожидание голоса"` text, leaving users unaware when the gateway was waiting on upstream or reconnecting.
+- **Invariants:** Recovery/thinking telemetry from `LiveTransportSupervisor` remains visible to the candidate during `LISTENING` state without blocking microphone capture.
+
 
 

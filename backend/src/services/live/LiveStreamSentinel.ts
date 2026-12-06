@@ -38,6 +38,7 @@ export class LiveStreamSentinel {
   private readonly vadSlackMs: number;
 
   private noiseFloorRms = 0.005;
+  private consecutiveSpeechFrames = 0;
   private hasSpokenInTurn = false;
   private isAiActive = false;
   private trailingSilenceStartedAt: number | null = null;
@@ -76,11 +77,16 @@ export class LiveStreamSentinel {
     const isSpeech = rms > speechThreshold;
 
     if (isSpeech) {
-      this.hasSpokenInTurn = true;
+      this.consecutiveSpeechFrames += 1;
+      if (this.consecutiveSpeechFrames >= 2) {
+        this.hasSpokenInTurn = true;
+      }
       this.trailingSilenceStartedAt = null;
       this.disarmPostSpeechWatchdogs();
       return;
     }
+
+    this.consecutiveSpeechFrames = 0;
 
     // Zero false triggers while reading code silently before any utterance
     if (!this.hasSpokenInTurn) {
@@ -108,12 +114,14 @@ export class LiveStreamSentinel {
     switch (signal) {
       case 'activity_start':
       case 'input_transcription':
+        this.consecutiveSpeechFrames = 2;
         this.hasSpokenInTurn = true;
         this.trailingSilenceStartedAt = null;
         this.disarmPostSpeechWatchdogs();
         break;
 
       case 'activity_end':
+        this.consecutiveSpeechFrames = 0;
         this.hasSpokenInTurn = false;
         this.trailingSilenceStartedAt = null;
         if (!this.isAiActive) {
@@ -158,6 +166,7 @@ export class LiveStreamSentinel {
 
   public resetTurnState(): void {
     this.isAiActive = false;
+    this.consecutiveSpeechFrames = 0;
     this.hasSpokenInTurn = false;
     this.trailingSilenceStartedAt = null;
     this.disarmAll();
