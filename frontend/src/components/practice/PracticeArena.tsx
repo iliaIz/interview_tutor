@@ -3,6 +3,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { PracticeCatalog } from './PracticeCatalog';
 import { TransactionLabArena } from './TransactionLabArena';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
+import { useSelectionFocusStore } from '../../store/useSelectionFocusStore';
 import { usePracticeVoice } from './tutor/PracticeVoiceContext';
 import { StudioErrorBoundary } from '../StudioErrorBoundary';
 import { VoiceModal } from '../VoiceModal';
@@ -25,12 +26,16 @@ export const PracticeArena: React.FC = () => {
     activePracticeChallenge,
     closePracticeChallenge,
     activeTransactionLabScenarioId,
-    closeTransactionLab
+    closeTransactionLab,
+    clearCodeRevisions
   } = useAppStore();
 
-  const { initChallengeContext } = usePracticeTutorStore();
+  const { initChallengeContext, setActiveContext } = usePracticeTutorStore();
+  const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
 
   React.useEffect(() => {
+    clearCodeRevisions();
+    clearFocus();
     if (activeTransactionLabScenarioId !== null) {
       initChallengeContext('transactions', 'Spring Transactions Lab');
     } else if (activePracticeChallenge) {
@@ -40,8 +45,10 @@ export const PracticeArena: React.FC = () => {
         title: activePracticeChallenge.title
       });
       initChallengeContext(domain, activePracticeChallenge.title);
+    } else {
+      setActiveContext(null);
     }
-  }, [activePracticeChallenge?.id, activeTransactionLabScenarioId, initChallengeContext]);
+  }, [activePracticeChallenge?.id, activeTransactionLabScenarioId, initChallengeContext, setActiveContext, clearCodeRevisions, clearFocus]);
 
   const [activeVoiceDefenseScenario, setActiveVoiceDefenseScenario] = useState<TransactionScenario | null>(null);
   const [voiceDefenseQuestion, setVoiceDefenseQuestion] = useState<string>('');

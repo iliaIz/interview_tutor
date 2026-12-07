@@ -11,8 +11,14 @@ import {
   resolveEffectiveLiveModel,
   clampClientVadPauseMs
 } from '../src/audio/voiceConfigResolver';
-import { buildLiveVoiceWebSocketUrl } from '../src/audio/LiveTransportSupervisor';
+import { buildLiveVoiceWebSocketUrl, sendLiveSessionInit } from '../src/audio/LiveTransportSupervisor';
 import { buildPracticeSessionParams } from '../src/components/practice/tutor/practiceSessionParamsBuilder';
+import {
+  resolveActiveVoiceEntity,
+  doesBoundSessionMatchEntity,
+  resolveLiveActiveWorkspaceMeta
+} from '../src/components/practice/tutor/voiceEntityIdentity';
+import { LiveTransportSupervisor } from '../src/audio/LiveTransportSupervisor';
 import type { InterviewConfig } from '../src/types/interviewConfig';
 import type { RuntimeVoiceConfig } from '../src/config/voiceDefaults';
 
@@ -324,6 +330,76 @@ function runContractTests() {
     assert(built.seniorReview?.overallScore === 81, 'Practice params carry seniorReview');
     assert(built.academyBridgeContext?.courseId === 'c1', 'Practice params bridge Academy context');
     assert((built.codeRevisionsSummary?.length ?? 0) === 1, 'Practice params serialize codeRevisionsSummary');
+  }
+
+  // [Test 7] Cross-task voice entity custody & workspace meta isolation
+  console.log('\n[Test 7] Cross-Task Voice Entity Custody & Bleed Prevention');
+  {
+    const sqlCtx05 = {
+      arena: 'sql_arena' as const,
+      entityId: 'sql-alfa-05',
+      entityTitle: 'SQL Задача 5',
+      domain: 'PostgreSQL 16',
+      persona: 'senior_socratic' as const,
+      assistanceLevel: 2,
+      activeCodeOrQuery: 'SELECT * FROM t5;',
+      quickActionChips: [],
+      messages: []
+    };
+    const sqlCtx06 = {
+      ...sqlCtx05,
+      entityId: 'sql-alfa-06',
+      entityTitle: 'SQL Задача 6',
+      activeCodeOrQuery: 'SELECT * FROM t6;'
+    };
+    const appSqlState = {
+      currentStudioTab: 'companies',
+      activeCompanySubTab: 'sql_arena',
+      activePracticeChallenge: { id: 'java_fallback', title: 'Stale Java' }
+    };
+
+    const e5 = resolveActiveVoiceEntity(appSqlState, sqlCtx05);
+    const e6 = resolveActiveVoiceEntity(appSqlState, sqlCtx06);
+    assert(e5.entityKey === 'sql_arena:sql-alfa-05', 'SQL entity key isolates sql-alfa-05');
+    assert(e6.entityKey === 'sql_arena:sql-alfa-06', 'SQL entity key transitions cleanly to sql-alfa-06');
+    assert(
+      doesBoundSessionMatchEntity(e5.entityKey, e5.challengeId, e6.entityKey, 'sql-alfa-06') === false,
+      'Fail-closed guard blocks Task 6 code sync onto Task 5 socket'
+    );
+    assert(
+      doesBoundSessionMatchEntity(e6.entityKey, e6.challengeId, e6.entityKey, 'sql-alfa-06') === true,
+      'Send guard allows code sync once session rebinds to Task 6'
+    );
+
+    const dashboardEntity = resolveActiveVoiceEntity(
+      { currentStudioTab: 'dashboard', activeCompanySubTab: 'sql_arena' },
+      sqlCtx05
+    );
+    assert(dashboardEntity.entityKey === null, 'Leaving workbench clears entityKey so stale session disconnects');
+
+    const txA = resolveActiveVoiceEntity(
+      { currentStudioTab: 'practice', activeTransactionLabScenarioId: 'tx_1' },
+      null
+    );
+    const txB = resolveActiveVoiceEntity(
+      { currentStudioTab: 'practice', activeTransactionLabScenarioId: 'tx_2' },
+      null
+    );
+    assert(txA.entityKey !== txB.entityKey && txB.entityKey === 'practice_tx:tx_2', 'Transaction Lab scenario switch alters entityKey');
+
+    const metaSql = resolveLiveActiveWorkspaceMeta(appSqlState, sqlCtx06);
+    assert(metaSql.fileName === 'query.sql' && metaSql.code === 'SELECT * FROM t6;' && metaSql.language === 'sql', 'Active workspace meta resolves SQL context');
+
+    const wsWithInit = { sent: [] as string[], isOpen: () => true, send: (d: string) => wsWithInit.sent.push(d) };
+    sendLiveSessionInit(wsWithInit as any, {
+      sessionId: 'sess_init_check',
+      questionId: 'sql-alfa-06',
+      sessionType: 'tutor',
+      tutorMode: 'sql_pair',
+      announceStallRecovery: false
+    });
+    const sentInit = JSON.parse(wsWithInit.sent[0]);
+    assert(sentInit.announceStallRecovery === false, 'session_init propagates silent reconnect default');
   }
 
   // Summary

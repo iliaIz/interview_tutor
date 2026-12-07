@@ -258,6 +258,7 @@ export class LiveWorkspaceStore {
     if (init.liveModel && envConfig.models.supportedLiveModels.includes(String(init.liveModel))) target.liveModel = String(init.liveModel);
     if (init.vadPauseMs !== undefined) target.vadPauseMs = clampVadPauseMs(init.vadPauseMs, target.vadPauseMs ?? DEFAULT_VAD_PAUSE_MS);
     if (typeof init.enableSilenceClarification === 'boolean') target.enableSilenceClarification = init.enableSilenceClarification;
+    if (typeof init.announceStallRecovery === 'boolean') target.announceStallRecovery = init.announceStallRecovery;
     if (VALID_STRICTNESS.has(init.strictness) && cfg) cfg.strictness = cfg.promptConfig.strictness = init.strictness;
     if (typeof init.deepDive === 'boolean' && cfg) cfg.deepDive = cfg.promptConfig.deepDive = init.deepDive;
     if (typeof init.liveCoaching === 'boolean' && cfg) cfg.liveCoaching = cfg.promptConfig.liveCoaching = init.liveCoaching;

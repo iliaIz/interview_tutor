@@ -99,6 +99,7 @@ export interface LiveSessionResolvedConfig extends LiveSessionPromptConfig {
   upstreamWsUrl: string;
   vadPauseMs: number;
   enableSilenceClarification: boolean;
+  announceStallRecovery: boolean;
   debugStep?: number;
   academyCourse?: string;
   academyStep?: string;
@@ -224,6 +225,7 @@ export interface LiveSessionBlueprintParams {
   liveModel?: string;
   vadPauseMs?: number;
   enableSilenceClarification?: boolean;
+  announceStallRecovery?: boolean;
   debugStep?: number;
   hrMode?: any;
   hrPersonaId?: any;

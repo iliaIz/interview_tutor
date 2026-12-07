@@ -76,6 +76,7 @@ export interface InterviewConfig {
   transitionDelay?: number; // ⏱️ Задержка автоперехода в секундах (3, 5, 10, 15, 0 = только вручную)
   vadPauseMs?: number; // ⏱️ Длительность паузы тишины VAD в мс (500..2500, по умолчанию 1800)
   enableSilenceClarification?: boolean; // 🔄 Автоматически переспрашивать голосом при тишине или неразборчивом ответе (по умолчанию false)
+  announceStallRecovery?: boolean; // 🔊 Озвучивать переподключение при подвисании связи (false = тихий бесшовный реконнект)
   alwaysShowPreflight?: boolean; // 🔘 Всегда показывать предстартовое подтверждение (false = быстрый старт в 1 клик)
 }
 

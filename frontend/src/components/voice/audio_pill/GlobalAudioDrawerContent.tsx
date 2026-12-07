@@ -261,8 +261,25 @@ export const GlobalAudioDrawerContent: React.FC<GlobalAudioDrawerContentProps> =
         </div>
       </div>
 
-      {/* Fast-Launch Toggle */}
-      <div className="pt-2 border-t border-pastel-border/60">
+      {/* Fast-Launch & Silent Recovery Toggles */}
+      <div className="pt-2 border-t border-pastel-border/60 space-y-2.5">
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(config.announceStallRecovery)}
+            onChange={(e) => updateConfig({ announceStallRecovery: e.target.checked })}
+            className="mt-0.5 w-4 h-4 rounded text-pastel-accentRose focus:ring-pastel-accentRose border-slate-300 cursor-pointer"
+          />
+          <div className="text-[11px] leading-tight">
+            <span className="font-bold text-slate-800 block">Озвучивать реконнект при подвисании</span>
+            <span className="text-[10px] text-slate-500">
+              {config.announceStallRecovery
+                ? 'ИИ скажет «Прости, связь на секунду подвисла — повтори мысль».'
+                : 'Тихий бесшовный реконнект (по умолчанию): связь восстанавливается без пауз и реплик.'}
+            </span>
+          </div>
+        </label>
+
         <label className="flex items-start gap-2.5 cursor-pointer select-none">
           <input
             type="checkbox"

@@ -21,6 +21,21 @@ export interface BuildSqlTutorContextInput {
   assistanceLevel?: number;
 }
 
+export function normalizeSqlCompanySlug(raw?: string | null): string {
+  const s = (raw || '').toLowerCase();
+  if (s.includes('alfa') || s.includes('альфа')) return 'alfa';
+  if (s.includes('raiff') || s.includes('райфф')) return 'raiffeisen';
+  return s;
+}
+
+export function appendSqlIdentifier(prev: string, identifier: string): string {
+  const trimmedEnd = prev.trimEnd();
+  if (!trimmedEnd) return `${identifier} `;
+  const lastChar = trimmedEnd.slice(-1);
+  const separator = lastChar === '(' || lastChar === '.' || lastChar === ',' ? '' : ' ';
+  return `${trimmedEnd}${separator}${identifier}`;
+}
+
 export function resolveSqlCompanyName(companyId?: string | null, challengeCompany?: string): string {
   const normalized = (companyId || challengeCompany || '').toLowerCase();
   if (normalized.includes('alfa') || normalized.includes('альфа')) return 'Альфа-Банк (Alfa Digital)';

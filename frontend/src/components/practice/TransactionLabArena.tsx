@@ -57,7 +57,8 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
     activeWhiteboardState,
     isWhiteboardOpen,
     setIsWhiteboardOpen,
-    setLatestTxEvaluation
+    setLatestTxEvaluation,
+    openTransactionLab
   } = useAppStore();
 
   const {
@@ -292,6 +293,11 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
     );
   }, [scenario, sendMessage, toggleOpen]);
 
+  const handleSelectScenario = useCallback((id: string) => {
+    setActiveScenarioId(id);
+    openTransactionLab(id);
+  }, [openTransactionLab]);
+
   return (
     <div className="flex flex-col h-[calc(100dvh-4rem)] overflow-hidden bg-pastel-bg text-pastel-text relative">
       {/* Top Workspace Navigation Bar */}
@@ -317,7 +323,7 @@ export const TransactionLabArena: React.FC<TransactionLabArenaProps> = ({
               activeScenarioId={scenario.id}
               selectedLevel={selectedLevel}
               onSelectLevel={setSelectedLevel}
-              onSelectScenario={setActiveScenarioId}
+              onSelectScenario={handleSelectScenario}
             />
 
             <div className="p-4 rounded-2xl bg-white/95 border border-pastel-border/80 shadow-xs space-y-2 text-pastel-text">

@@ -66,6 +66,7 @@ export interface LiveAudioSessionParams {
   initialUserMessage?: string;
   isResumed?: boolean;
   enableSilenceClarification?: boolean;
+  announceStallRecovery?: boolean;
   workspaceManifest?: any;
   academyCourse?: string;
   academyStep?: string;

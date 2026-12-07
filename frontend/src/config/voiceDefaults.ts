@@ -23,6 +23,7 @@ export interface RuntimeVoiceConfig {
     turnMode?: TurnMode;
     vadPauseMs?: number;
     enableSilenceClarification?: boolean;
+    announceStallRecovery?: boolean;
   };
   vad?: {
     minMs: number;
@@ -47,6 +48,7 @@ export const VOICE_DEFAULTS = {
   maxVadPauseMs: 2500,
   vadPresetsMs: [800, 1200, 1500, 1800, 2400] as const,
   enableSilenceClarification: false,
+  announceStallRecovery: false,
   persona: 'mentor' as const,
   targetGrade: 'L5_SENIOR' as const,
   strategy: 'socratic_tutoring' as const,

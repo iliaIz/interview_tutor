@@ -88,6 +88,7 @@ export class SessionTurnState {
       turnTelemetryHistory: [],
       vadPauseMs: config.vadPauseMs,
       enableSilenceClarification: Boolean(config.enableSilenceClarification),
+      announceStallRecovery: Boolean(config.announceStallRecovery),
       debugStep: config.debugStep,
       lastRttMs: null,
       sessionStartedAt: Date.now(),

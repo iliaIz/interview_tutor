@@ -229,3 +229,10 @@ This subsystem introduces company-targeted technical assessment pipelines (start
 - **3. Failure Modes & Invariants:**
   - `normalizeUtcTimestampToIso`/`parseUtcEpochMs` append `Z` to SQLite `CURRENT_TIMESTAMP` strings (`' '`/`'t'`, clamped to JS `±8.64e15` ms) so LWW arbitration never suffers local-timezone skew; `serverKnown: false` (offline `/progress` failure) never wipes valid cached local SQL drafts.
 
+---
+
+### 2.18. Cross-Task Context Isolation (`sql-alfa-05 -> sql-alfa-06` & Transaction Lab Scenario Binding)
+- **Files Touched:** `frontend/src/components/sql/hooks/useSqlArena.ts`, `frontend/src/components/sql/hooks/useSqlCopilotSync.ts`, `frontend/src/components/sql/sqlContextBuilder.ts`, `frontend/src/components/practice/PracticeArena.tsx`, `frontend/src/components/practice/TransactionLabArena.tsx`, `frontend/tests/sqlArenaWorkbench.test.ts`
+- **1. What Was Done:** Tagged `useSqlArena` PGlite table cache with owner `{ challengeId, tables }` (`sqlTablesState`) and guarded `refreshDatabaseExplorer` with monotonic `inspectSeqRef` + `activeChallengeIdRef`; gated `useSqlCopilotSync` editor code sync with `activeEntityKey === 'sql_arena:' + id`; wired `TransactionLabArena` `onSelectScenario` to update `useAppStore.openTransactionLab(id)` and reset `clearCodeRevisions`/`clearFocus` in `PracticeArena`.
+- **2. Root Cause & Invariants:** Eliminates synchronous stale `sqlTables` pairing and async out-of-order PGlite table overwrites during rapid SQL challenge switches, and synchronizes Transaction Lab scenario selection with store-driven tutor/voice entity state (`<= 400L` per modified file).
+

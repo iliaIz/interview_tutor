@@ -417,6 +417,44 @@ async function runSqlArenaWorkbenchTests() {
     );
     assert.strictEqual(withoutRestoreBtn.includes('Вернуть принятый SQL'), false);
     console.log('  ✅ Spec 64 T2 SQL draft restoration, passedSql fallback, and tenant isolation verified');
+
+    // 9. Cross-task switch isolation (sql-alfa-05 -> sql-alfa-06): zero schema, instruction, or table bleed
+    const alfa05 = catalog.find((c) => c.id === 'sql-alfa-05');
+    const alfa06 = catalog.find((c) => c.id === 'sql-alfa-06');
+    if (alfa05 && alfa06) {
+      const tables05 = await inspectSqlDatabase(alfa05.schemaSql, alfa05.seedSql, 10);
+      const tables06 = await inspectSqlDatabase(alfa06.schemaSql, alfa06.seedSql, 10);
+      const cfg: InterviewConfig = {
+        strategy: 'socratic_tutoring',
+        voice: 'Kore',
+        maxProbes: 3,
+        userGender: 'female',
+        turnMode: 'auto',
+        announceStallRecovery: false
+      };
+      const ctx05 = buildSqlTutorContext({
+        activeChallenge: alfa05,
+        editorSql: alfa05.initialEditorSql || 'SELECT 1;',
+        executionResult: null,
+        companyId: 'alfa_digital',
+        sqlTables: tables05
+      });
+      const ctx06 = buildSqlTutorContext({
+        activeChallenge: alfa06,
+        editorSql: alfa06.initialEditorSql || 'SELECT 1;',
+        executionResult: null,
+        companyId: 'alfa_digital',
+        sqlTables: tables06
+      });
+      const p05 = buildSqlSessionParams({ activeContext: ctx05, interviewConfig: cfg });
+      const p06 = buildSqlSessionParams({ activeContext: ctx06, interviewConfig: cfg });
+      assert.strictEqual(p05.questionId, 'sql-alfa-05');
+      assert.strictEqual(p06.questionId, 'sql-alfa-06');
+      assert.notStrictEqual(p05.sessionId, p06.sessionId, 'Task switch must mint distinct sessionId');
+      assert.strictEqual(p06.announceStallRecovery, false);
+      assert.ok(p06.questionText !== p05.questionText && p06.referenceAnswer !== p05.referenceAnswer);
+      console.log('  ✅ Cross-task switch isolation (sql-alfa-05 -> sql-alfa-06) verified');
+    }
   }
 
   console.log('\n🎉 ALL SPEC 63 T4 + SPEC 64 T2 SQL WORKBENCH TESTS PASSED!');

@@ -55,6 +55,7 @@ export interface LiveSessionCommonFields {
   liveModel?: string;
   vadPauseMs?: number;
   enableSilenceClarification?: boolean;
+  announceStallRecovery?: boolean;
   topic?: string;
   questionText?: string;
   referenceAnswer?: string;

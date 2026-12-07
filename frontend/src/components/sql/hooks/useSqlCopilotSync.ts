@@ -39,7 +39,7 @@ export function useSqlCopilotSync({
   const clearCodeRevisions = useAppStore((s) => s.clearCodeRevisions);
   const activeFocus = useSelectionFocusStore((s) => s.activeFocus);
   const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
-  const { isConnected: isVoiceConnected, syncEditorCode } = usePracticeVoice();
+  const { isConnected: isVoiceConnected, activeEntityKey, syncEditorCode } = usePracticeVoice();
 
   const onChallengeChangedRef = useRef(onChallengeChanged);
   onChallengeChangedRef.current = onChallengeChanged;
@@ -107,11 +107,13 @@ export function useSqlCopilotSync({
       lastSyncedSqlRef.current = '';
     }
     if (!isVoiceConnected || !syncEditorCode || !activeChallenge) return;
+    if (activeEntityKey !== `sql_arena:${activeChallenge.id}`) return;
     if (lastSyncedSqlRef.current === editorSql) return;
+    const targetId = activeChallenge.id;
     const timer = setTimeout(() => {
       lastSyncedSqlRef.current = editorSql;
-      syncEditorCode(editorSql, 'query.sql', 'sql', false);
+      syncEditorCode(editorSql, 'query.sql', 'sql', false, targetId);
     }, 600);
     return () => clearTimeout(timer);
-  }, [isVoiceConnected, syncEditorCode, editorSql, activeChallenge]);
+  }, [isVoiceConnected, activeEntityKey, syncEditorCode, editorSql, activeChallenge]);
 }

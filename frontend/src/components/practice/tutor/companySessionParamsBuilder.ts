@@ -46,6 +46,7 @@ export function buildCompanySessionParams(input: CompanySessionParamsInput): Liv
     liveModel: interviewConfig.liveModel,
     vadPauseMs: interviewConfig.vadPauseMs,
     enableSilenceClarification: interviewConfig.enableSilenceClarification,
+    announceStallRecovery: interviewConfig.announceStallRecovery,
     targetGrade: interviewConfig.targetGrade,
     strictness: interviewConfig.strictness,
     deepDive: interviewConfig.deepDive,

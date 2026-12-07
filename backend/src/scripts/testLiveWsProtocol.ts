@@ -272,6 +272,9 @@ async function runTests() {
     'Client receives both dead_air_recovery and upstream_reconnecting on stall=1'
   );
 
+  assert(stallProxy.announceStallRecovery === false, 'Default announceStallRecovery is false (silent seamless reconnect)');
+
+  // 4a. Silent reconnect mode (default): zero spoken apology prompt, setupComplete announces silent: true
   stallProxy.frameQueue.push(Buffer.from('stale_frame'));
   handleSetupCompleteGreeting({
     session: stallProxy,
@@ -287,14 +290,44 @@ async function runTests() {
     questionIndex: 0,
     totalQuestions: 1
   });
-  assert(stallProxy.pendingStallRecoveryReason === undefined, 'pendingStallRecoveryReason cleared after reconnect greeting');
-  assert(stallProxy.frameQueue.length === 0, 'Stale pre-reconnect frames purged before recovery prompt');
+  assert(stallProxy.pendingStallRecoveryReason === undefined, 'pendingStallRecoveryReason cleared after silent reconnect');
+  assert(stallProxy.frameQueue.length === 0, 'Stale pre-reconnect frames purged on silent reconnect');
+  assert(
+    !upstreamSentOnRecovery.some((m) => m.clientContent?.turnComplete === true),
+    'Silent stall recovery dispatches zero spoken turnComplete prompt upstream'
+  );
+  assert(
+    stallClientEvents.some((e) => e.type === 'setupComplete' && e.reconnected === true && e.silent === true),
+    'Silent stall recovery sends setupComplete { reconnected: true, silent: true } to unlock mic cleanly'
+  );
+
+  // 4b. Explicit spoken recovery mode (announceStallRecovery = true): dispatches apology prompt + silent: false
+  stallProxy.announceStallRecovery = true;
+  stallProxy.pendingStallRecoveryReason = 'auto_vad_stream_stall';
+  handleSetupCompleteGreeting({
+    session: stallProxy,
+    upstream: stallUpstreamRef,
+    clientSocket: stallClient,
+    sessionType: 'tutor',
+    tutorMode: 'sql_pair',
+    bugTitle: '',
+    questionText: 'SQL task',
+    topic: 'SQL',
+    isResumed: false,
+    wasReconnecting: true,
+    questionIndex: 0,
+    totalQuestions: 1
+  });
   assert(
     upstreamSentOnRecovery.some((m) =>
       m.clientContent?.turnComplete === true &&
       m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Связь с кандидатом кратковременно подвисла')
     ),
-    'Post-reconnect setupComplete dispatches spoken recovery prompt after stall'
+    'Spoken stall recovery dispatches apology prompt when announceStallRecovery=true'
+  );
+  assert(
+    stallClientEvents.some((e) => e.type === 'setupComplete' && e.reconnected === true && e.silent === false),
+    'Spoken stall recovery notifies client setupComplete { reconnected: true, silent: false }'
   );
   stallSession!.terminate('StallRecoveryTestComplete', 1000, 'UnitTest');
 

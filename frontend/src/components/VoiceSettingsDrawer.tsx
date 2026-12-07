@@ -96,6 +96,7 @@ export const VoiceSettingsDrawer: React.FC<VoiceSettingsDrawerProps> = ({
 [ГЛУБОКОЕ ЗОНДИРОВАНИЕ]: ${config.deepDive ? 'ВКЛЮЧЕНО (Подкапотка, Edge Cases, Radius-1)' : 'ВЫКЛЮЧЕНО (Строго по эталону)'}
 [РАЗБОР И ОБУЧЕНИЕ НА ЛЕТУ]: ${config.liveCoaching ? 'ВКЛЮЧЕНО (Micro-Lecture до 40 сек + Active Recall)' : 'ВЫКЛЮЧЕНО (Экзаменация без подсказок)'}
 [ПЕРЕСПРАШИВАНИЕ ПРИ ТИШИНЕ]: ${config.enableSilenceClarification ? 'ВКЛЮЧЕНО («Я тебя не расслышала...»)' : 'ВЫКЛЮЧЕНО (Спокойное ожидание)'}
+[ВОССТАНОВЛЕНИЕ ПРИ ПОДВИСАНИИ]: ${config.announceStallRecovery ? 'ОЗВУЧИВАНИЕ («Прости, связь подвисла...»)' : 'ТИХИЙ БЕСШОВНЫЙ РЕКОННЕКТ (Без лишних реплик)'}
 [ДИНАМИЧЕСКИЕ ЯКОРЯ]: До 10 ключевых критериев извлекаются автоматически из эталонного ответа`;
 
   if (typeof document === 'undefined') return null;

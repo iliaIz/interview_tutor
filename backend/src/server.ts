@@ -113,7 +113,8 @@ app.get('/api/config', (req, res) => {
       voice: DEFAULT_VOICE_NAME,
       turnMode: DEFAULT_TURN_MODE,
       vadPauseMs: DEFAULT_VAD_PAUSE_MS,
-      enableSilenceClarification: false
+      enableSilenceClarification: false,
+      announceStallRecovery: false
     },
     vad: {
       minMs: MIN_VAD_SILENCE_MS,

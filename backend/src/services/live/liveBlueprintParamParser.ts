@@ -81,6 +81,7 @@ export function parseQueryToBlueprintParams(
     initialProbesCount: Math.max(0, parseInt(String(query.probesCount || '0'), 10) || 0),
     vadPauseMs: clampVadPauseMs(query.vadPauseMs, DEFAULT_VAD_PAUSE_MS),
     enableSilenceClarification: query.enableSilenceClarification === 'true',
+    announceStallRecovery: query.announceStallRecovery === 'true',
     debugStep: Number.isFinite(rawDebugStep) ? rawDebugStep : undefined,
     academyCourse: (query.academyCourse as string) || undefined,
     academyStep: (query.academyStep as string) || undefined,

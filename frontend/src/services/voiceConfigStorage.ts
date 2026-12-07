@@ -35,6 +35,7 @@ export function buildDefaultInterviewConfig(overrides?: Partial<InterviewConfig>
     liveModel: VOICE_DEFAULTS.liveModel,
     vadPauseMs: VOICE_DEFAULTS.vadPauseMs,
     enableSilenceClarification: VOICE_DEFAULTS.enableSilenceClarification,
+    announceStallRecovery: VOICE_DEFAULTS.announceStallRecovery,
     alwaysShowPreflight: false,
     studyModality: 'voice',
     strictness: VOICE_DEFAULTS.strictness,
@@ -94,6 +95,8 @@ function foldLegacyKeys(s: StoragePort, defaults: InterviewConfig): PersistedVoi
       vadPauseMs: typeof parsedVad === 'number' && Number.isFinite(parsedVad) && parsedVad > 0 ? parsedVad : vadFallback,
       enableSilenceClarification: typeof parsed?.enableSilenceClarification === 'boolean'
         ? parsed.enableSilenceClarification : pickBool(safeGet(s, 'interview_silence_clarification'), defaults.enableSilenceClarification!),
+      announceStallRecovery: typeof parsed?.announceStallRecovery === 'boolean'
+        ? parsed.announceStallRecovery : defaults.announceStallRecovery!,
       alwaysShowPreflight: typeof parsed?.alwaysShowPreflight === 'boolean'
         ? parsed.alwaysShowPreflight : pickBool(safeGet(s, 'interview_always_show_preflight'), defaults.alwaysShowPreflight!),
       studyModality: parsed?.studyModality || pickEnum<StudyModality>(safeGet(s, 'interview_study_modality'), ['voice', 'text'], defaults.studyModality!),

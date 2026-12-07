@@ -201,15 +201,28 @@ async function runVoiceConfigStoreTests() {
     const state = useVoiceConfigStore.getState();
     assert.ok(state.config.voice, 'Module singleton useVoiceConfigStore hydrates safely in Node');
 
+    assert.strictEqual(state.config.announceStallRecovery, false, 'announceStallRecovery defaults to false (silent seamless reconnect)');
+
     const resolved = resolveLiveSessionConfig({
       sessionId: 'node_safe_sess_1',
       questionId: 'q_node_1',
       sessionType: 'interview'
     });
     assert.ok(resolved.liveModel, 'resolveLiveSessionConfig reads singleton safely in Node');
+    assert.strictEqual(resolved.announceStallRecovery, false, 'resolveLiveSessionConfig defaults announceStallRecovery to false');
+
+    const spokenResolved = resolveLiveSessionConfig({
+      sessionId: 'node_safe_sess_2',
+      questionId: 'q_node_2',
+      sessionType: 'interview',
+      announceStallRecovery: true
+    });
+    const spokenWsUrl = buildLiveVoiceWebSocketUrl(spokenResolved);
+    assert.ok(spokenWsUrl.includes('announceStallRecovery=true'), 'WS URL propagates announceStallRecovery=true');
 
     const wsUrl = buildLiveVoiceWebSocketUrl(resolved);
     assert.ok(wsUrl.startsWith('ws://localhost:5000/ws/live?'), 'buildLiveVoiceWebSocketUrl succeeds in Node');
+    assert.ok(wsUrl.includes('announceStallRecovery=false'), 'WS URL carries explicit silent mode flag');
     console.log('  ✅ Passed: Node non-DOM execution safe');
   }
 
@@ -231,6 +244,7 @@ async function runVoiceConfigStoreTests() {
         voice: 'Aoede',
         turnMode: 'auto',
         vadPauseMs: 800,
+        announceStallRecovery: true,
         liveModel: 'gemini-live-thinking-v3'
       }
     });
@@ -238,6 +252,7 @@ async function runVoiceConfigStoreTests() {
     assert.strictEqual(store.getState().config.voice, 'Aoede', 'Cross-tab sync updates voice');
     assert.strictEqual(store.getState().config.turnMode, 'auto', 'Cross-tab sync updates turnMode');
     assert.strictEqual(store.getState().config.vadPauseMs, 800, 'Cross-tab sync updates vadPauseMs');
+    assert.strictEqual(store.getState().config.announceStallRecovery, true, 'Cross-tab sync updates announceStallRecovery');
     assert.strictEqual(store.getState().explicitLiveModel, true, 'Cross-tab sync updates explicitLiveModel');
     assert.strictEqual(mem.setCalls, writesBeforeSync, 'Cross-tab sync does not trigger redundant storage write');
 

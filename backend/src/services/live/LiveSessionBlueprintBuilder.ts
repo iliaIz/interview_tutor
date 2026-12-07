@@ -170,6 +170,7 @@ export class LiveSessionBlueprintBuilder {
       upstreamWsUrl: '',
       vadPauseMs: clampVadPauseMs(params.vadPauseMs, DEFAULT_VAD_PAUSE_MS),
       enableSilenceClarification: Boolean(params.enableSilenceClarification),
+      announceStallRecovery: Boolean(params.announceStallRecovery),
       debugStep: params.debugStep,
       academyCourse: params.academyCourse,
       academyStep: params.academyStep,

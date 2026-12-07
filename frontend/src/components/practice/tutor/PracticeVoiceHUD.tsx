@@ -23,6 +23,9 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
     isError,
     lastError,
     statusMessage,
+    activeEntityKey,
+    activeEntityTitle,
+    isContextSwitchDisconnect,
     disconnect,
     subscribeAudioLevel,
     startPracticeSession,
@@ -40,13 +43,13 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
     });
   }, [subscribeAudioLevel]);
 
-  // Auto-start live session ONCE on mount (never loop infinitely on fatal error or manual close)
+  // Auto-start live session ONCE when mounted with a hydrated target entity
   useEffect(() => {
-    if (!isConnected && !isError && !hasAutoStartedRef.current) {
+    if (!isConnected && !isError && !hasAutoStartedRef.current && Boolean(activeEntityKey)) {
       hasAutoStartedRef.current = true;
       void startPracticeSession();
     }
-  }, [isConnected, isError, startPracticeSession]);
+  }, [isConnected, isError, activeEntityKey, startPracticeSession]);
 
   const isManualMode = interviewConfig.turnMode === 'manual';
   const hasActiveRuntimeStatus = isActiveVoiceRuntimeStatus(statusMessage);
@@ -186,6 +189,8 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
               : `Говорите свободно, пауза ${((interviewConfig.vadPauseMs ?? VOICE_DEFAULTS.vadPauseMs) / 1000).toFixed(1)}с запустит ответ`
             : isConnected
             ? statusMessage
+            : isContextSwitchDisconnect
+            ? `Контекст переключён${activeEntityTitle ? `: «${activeEntityTitle}»` : ''}`
             : (statusMessage || 'Подключение к аудио-шлюзу...')}
         </span>
 
@@ -195,7 +200,7 @@ export const PracticeVoiceHUD: React.FC<PracticeVoiceHUDProps> = ({ onAiTranscri
             className="mt-2.5 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pastel-accentRose text-white text-[11px] font-bold shadow-xs hover:opacity-90 transition cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Переподключить</span>
+            <span>{isContextSwitchDisconnect ? 'Начать разбор новой задачи' : 'Переподключить'}</span>
           </button>
         )}
       </div>

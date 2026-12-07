@@ -111,31 +111,46 @@ export const VoiceDialogueModeSection: React.FC<VoiceDialogueModeSectionProps> =
         </div>
       </div>
 
-      {/* Тумблер переспрашивания при тишине / неразборчивом ответе */}
-      <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
-        <div>
-          <label className="text-xs font-bold text-slate-800 block">
-            🔄 Переспрашивать при тишине / неразборчивом ответе
-          </label>
-          <p className="text-[11px] text-slate-500 mt-0.5 max-w-sm">
-            {config.enableSilenceClarification
-              ? 'ИИ переспросит («Я тебя не расслышала...»), если звук был тихим или прервался.'
-              : 'Режим молчания (по умолчанию): ИИ не надоедает переспрашиваниями и спокойно ждет продолжения ответа.'}
-          </p>
-        </div>
-        <div
-          onClick={() => onChangeConfig({ ...config, enableSilenceClarification: !config.enableSilenceClarification })}
-          className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
-            config.enableSilenceClarification ? 'bg-gradient-to-r from-pastel-accentRose to-pastel-accentViolet' : 'bg-slate-300'
-          }`}
-        >
+      {/* Тумблеры тишины и бесшовного восстановления связи */}
+      {[
+        {
+          id: 'enableSilenceClarification' as const,
+          label: '🔄 Переспрашивать при тишине / неразборчивом ответе',
+          checked: Boolean(config.enableSilenceClarification),
+          onText: 'ИИ переспросит («Я тебя не расслышала...»), если звук был тихим или прервался.',
+          offText: 'Режим молчания (по умолчанию): ИИ не надоедает переспрашиваниями и спокойно ждет продолжения ответа.'
+        },
+        {
+          id: 'announceStallRecovery' as const,
+          label: '🔊 Озвучивать реконнект при подвисании потока',
+          checked: Boolean(config.announceStallRecovery),
+          onText: 'При подвисании аудио-потока ИИ переподключится и скажет: «Прости, связь на секунду подвисла — повтори мысль».',
+          offText: 'Тихий бесшовный реконнект (по умолчанию): связь восстанавливается незаметно без лишних реплик ИИ, микрофон сразу остаётся активным.'
+        }
+      ].map((toggle) => (
+        <div key={toggle.id} className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+          <div>
+            <label className="text-xs font-bold text-slate-800 block">
+              {toggle.label}
+            </label>
+            <p className="text-[11px] text-slate-500 mt-0.5 max-w-sm">
+              {toggle.checked ? toggle.onText : toggle.offText}
+            </p>
+          </div>
           <div
-            className={`w-5 h-5 rounded-full bg-white shadow-xs transform transition-transform ${
-              config.enableSilenceClarification ? 'translate-x-5' : 'translate-x-0'
+            onClick={() => onChangeConfig({ ...config, [toggle.id]: !toggle.checked })}
+            className={`w-11 h-6 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+              toggle.checked ? 'bg-gradient-to-r from-pastel-accentRose to-pastel-accentViolet' : 'bg-slate-300'
             }`}
-          />
+          >
+            <div
+              className={`w-5 h-5 rounded-full bg-white shadow-xs transform transition-transform ${
+                toggle.checked ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </div>
         </div>
-      </div>
+      ))}
     </div>
   );
 };

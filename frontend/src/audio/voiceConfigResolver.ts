@@ -107,6 +107,12 @@ export function resolveLiveSessionConfig(
     runtime?.defaults?.enableSilenceClarification ??
     VOICE_DEFAULTS.enableSilenceClarification;
 
+  const effectiveAnnounceStallRecovery =
+    params.announceStallRecovery ??
+    globalConfig.announceStallRecovery ??
+    runtime?.defaults?.announceStallRecovery ??
+    VOICE_DEFAULTS.announceStallRecovery;
+
   return {
     sessionId: params.sessionId || `session_${Date.now()}`,
     questionId: params.questionId || 'default_question',
@@ -141,6 +147,7 @@ export function resolveLiveSessionConfig(
     initialUserMessage: params.initialUserMessage,
     isResumed: params.isResumed,
     enableSilenceClarification: effectiveSilenceClarification,
+    announceStallRecovery: effectiveAnnounceStallRecovery,
     debugStep: params.debugStep,
     temperature: params.temperature,
     workspaceManifest: params.workspaceManifest,

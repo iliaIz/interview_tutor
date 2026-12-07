@@ -141,6 +141,7 @@ export function useVoiceModalCoordinator(props: VoiceModalProps): UseVoiceModalC
         temperature: 1.0,
         vadPauseMs: vadPauseMs ?? interviewConfig.vadPauseMs,
         enableSilenceClarification: interviewConfig.enableSilenceClarification,
+        announceStallRecovery: interviewConfig.announceStallRecovery,
         persona: interviewConfig.persona,
         targetGrade: interviewConfig.targetGrade,
         strategy: initialSessionType === 'tutor' ? 'socratic_tutoring' : interviewConfig.strategy,

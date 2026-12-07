@@ -223,7 +223,12 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
       this.isSessionReady = true;
       if (parsed.control.reconnected || parsed.control.silent) this.isTurn0Lockdown = false;
       this.fsm.transition({ type: 'SETUP_COMPLETE', isTurn0: this.isTurn0Lockdown });
-      if (!this.isTurn0Lockdown) this.unlockCandidateTurn();
+      if (!this.isTurn0Lockdown) {
+        const resumeMsg = parsed.control.reconnected && parsed.control.silent
+          ? '🎙️ Связь бесшовно восстановлена — можете продолжать...'
+          : undefined;
+        this.unlockCandidateTurn(resumeMsg);
+      }
       return;
     }
 
@@ -307,8 +312,8 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     }
   }
 
-  private unlockCandidateTurn(): void {
-    this.resetTurnCustody({ type: 'PLAYOUT_FINISHED' }, '🎙️ Ваша очередь: говорите в микрофон...');
+  private unlockCandidateTurn(msg = '🎙️ Ваша очередь: говорите в микрофон...'): void {
+    this.resetTurnCustody({ type: 'PLAYOUT_FINISHED' }, msg);
   }
 
   private handleDeadAirRecovery(): void {

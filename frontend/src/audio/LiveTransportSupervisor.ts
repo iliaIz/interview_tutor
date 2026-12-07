@@ -40,6 +40,9 @@ export function buildLiveVoiceWebSocketUrl(
   if (typeof cfg.enableSilenceClarification === 'boolean') {
     params.set('enableSilenceClarification', String(cfg.enableSilenceClarification));
   }
+  if (typeof cfg.announceStallRecovery === 'boolean') {
+    params.set('announceStallRecovery', String(cfg.announceStallRecovery));
+  }
   if (cfg.isResumed) params.set('isResumed', 'true');
 
   return `${protocol}//${host}/ws/live?${params.toString()}`;
@@ -60,6 +63,7 @@ export function sendLiveSessionInit(ws: LiveTransportConnection | WebSocket, cfg
     liveModel: cfg.liveModel,
     vadPauseMs: cfg.vadPauseMs,
     enableSilenceClarification: cfg.enableSilenceClarification,
+    announceStallRecovery: cfg.announceStallRecovery,
     topic: cfg.topic,
     questionText: cfg.questionText,
     referenceAnswer: cfg.referenceAnswer,

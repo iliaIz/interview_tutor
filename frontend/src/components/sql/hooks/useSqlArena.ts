@@ -24,20 +24,16 @@ import {
   submitSqlChallengeOutcome,
   upsertDraftInProgressMap
 } from '../sqlDraftPersistence';
+import { appendSqlIdentifier, normalizeSqlCompanySlug } from '../sqlContextBuilder';
 import { useSqlCopilotSync } from './useSqlCopilotSync';
+
+export { normalizeSqlCompanySlug as normalizeCompanySlug };
 
 export interface UseSqlArenaProps {
   initialChallengeId?: string | null;
   companyId?: string | null;
   companyContextName?: string;
   onProgressUpdated?: () => void;
-}
-
-export function normalizeCompanySlug(raw?: string | null): string {
-  const s = (raw || '').toLowerCase();
-  if (s.includes('alfa') || s.includes('альфа')) return 'alfa';
-  if (s.includes('raiff') || s.includes('райфф')) return 'raiffeisen';
-  return s;
 }
 
 export function useSqlArena({
@@ -47,7 +43,7 @@ export function useSqlArena({
   onProgressUpdated
 }: UseSqlArenaProps) {
   const [allChallenges, setAllChallenges] = useState<SqlChallenge[]>([]);
-  const activeBankSlug = useMemo(() => normalizeCompanySlug(companyId), [companyId]);
+  const activeBankSlug = useMemo(() => normalizeSqlCompanySlug(companyId), [companyId]);
   const [companyScope, setCompanyScope] = useState<SqlCompanyScope>(activeBankSlug ? 'active' : 'all');
   const [activeChallengeId, setActiveChallengeId] = useState<string>('');
   const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
@@ -55,7 +51,7 @@ export function useSqlArena({
   const [editorSql, setEditorSql] = useState<string>('');
   const [result, setResult] = useState<SqlExecutionResult | null>(null);
   const [scratchResult, setScratchResult] = useState<SqlScratchResult | null>(null);
-  const [sqlTables, setSqlTables] = useState<TutorSqlTableSummary[]>([]);
+  const [sqlTablesState, setSqlTablesState] = useState<{ challengeId: string; tables: TutorSqlTableSummary[] }>({ challengeId: '', tables: [] });
   const [isInspectingDb, setIsInspectingDb] = useState<boolean>(false);
   const [dbInspectError, setDbInspectError] = useState<string | null>(null);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
@@ -75,7 +71,7 @@ export function useSqlArena({
   const visibleChallenges = useMemo(() => {
     if (companyScope === 'all' || !activeBankSlug) return allChallenges;
     const filtered = allChallenges.filter(
-      (c) => normalizeCompanySlug(c.companyContext?.company) === activeBankSlug
+      (c) => normalizeSqlCompanySlug(c.companyContext?.company) === activeBankSlug
     );
     return filtered.length > 0 ? filtered : allChallenges;
   }, [allChallenges, companyScope, activeBankSlug]);
@@ -89,14 +85,20 @@ export function useSqlArena({
     [visibleChallenges, allChallenges, activeChallengeId]
   );
 
+  const sqlTables = useMemo(
+    () => (activeChallenge && sqlTablesState.challengeId === activeChallenge.id ? sqlTablesState.tables : []),
+    [activeChallenge, sqlTablesState]
+  );
+
   const hydratedKeyRef = useRef<string>('');
   const consumedInitialIdRef = useRef<string | null | undefined>(undefined);
   const runSeqRef = useRef<number>(0);
+  const inspectSeqRef = useRef<number>(0);
   const activeChallengeIdRef = useRef<string>(activeChallengeId);
   const currentUserIdRef = useRef<string>(currentUserId);
   const latestEditorSqlRef = useRef<string>(editorSql);
   const allChallengesRef = useRef(allChallenges);
-  activeChallengeIdRef.current = activeChallengeId;
+  activeChallengeIdRef.current = activeChallenge?.id ?? activeChallengeId;
   currentUserIdRef.current = currentUserId;
   latestEditorSqlRef.current = editorSql;
   allChallengesRef.current = allChallenges;
@@ -175,7 +177,7 @@ export function useSqlArena({
     });
     if (consumedInitialId) {
       consumedInitialIdRef.current = consumedInitialId;
-      if (target && activeBankSlug && normalizeCompanySlug(target.companyContext?.company) !== activeBankSlug) {
+      if (target && activeBankSlug && normalizeSqlCompanySlug(target.companyContext?.company) !== activeBankSlug) {
         setCompanyScope('all');
       }
     }
@@ -199,15 +201,23 @@ export function useSqlArena({
   }, [isLoadingChallenges, allChallenges, visibleChallenges, initialChallengeId, activeBankSlug, activeChallengeId, currentUserId, progressMap, progressKnown]);
 
   const refreshDatabaseExplorer = useCallback(async (challenge: SqlChallenge) => {
+    const seq = ++inspectSeqRef.current;
+    const targetId = challenge.id;
     setIsInspectingDb(true);
     setDbInspectError(null);
+    setSqlTablesState({ challengeId: targetId, tables: [] });
     try {
-      setSqlTables(await inspectSqlDatabase(challenge.schemaSql, challenge.seedSql, 50));
+      const tables = await inspectSqlDatabase(challenge.schemaSql, challenge.seedSql, 50);
+      if (inspectSeqRef.current === seq && activeChallengeIdRef.current === targetId) {
+        setSqlTablesState({ challengeId: targetId, tables });
+      }
     } catch (err: any) {
-      setSqlTables([]);
-      setDbInspectError(err?.message || 'Ошибка интроспекции таблиц PGlite');
+      if (inspectSeqRef.current === seq && activeChallengeIdRef.current === targetId) {
+        setSqlTablesState({ challengeId: targetId, tables: [] });
+        setDbInspectError(err?.message || 'Ошибка интроспекции таблиц PGlite');
+      }
     } finally {
-      setIsInspectingDb(false);
+      if (inspectSeqRef.current === seq) setIsInspectingDb(false);
     }
   }, []);
 
@@ -357,13 +367,7 @@ export function useSqlArena({
   }, [activeChallenge, autosave, showToast]);
 
   const handleInsertIdentifier = useCallback((identifier: string) => {
-    setEditorSql((prev) => {
-      const trimmedEnd = prev.trimEnd();
-      if (!trimmedEnd) return `${identifier} `;
-      const lastChar = trimmedEnd.slice(-1);
-      const separator = lastChar === '(' || lastChar === '.' || lastChar === ',' ? '' : ' ';
-      return `${trimmedEnd}${separator}${identifier}`;
-    });
+    setEditorSql((prev) => appendSqlIdentifier(prev, identifier));
   }, []);
 
   const draftIds = useMemo(() => {

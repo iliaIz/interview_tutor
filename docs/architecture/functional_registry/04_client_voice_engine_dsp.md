@@ -234,5 +234,15 @@ Client-side Web Audio DSP, AudioWorklet ring buffers, speech capture, audio play
 - **Rationale & "Why":** Previously, while `state === 'LISTENING'` (`isRecording === true`), `PracticeVoiceHUD` and `AmbientVoicePill` masked recovery and thinking messages behind static `"Говорите свободно..."` / `"Ожидание голоса"` text, leaving users unaware when the gateway was waiting on upstream or reconnecting.
 - **Invariants:** Recovery/thinking telemetry from `LiveTransportSupervisor` remains visible to the candidate during `LISTENING` state without blocking microphone capture.
 
+---
+
+### 2.26 `PracticeVoiceContext, voiceEntityIdentity, NativeLiveVoiceEngine & Voice Settings: Entity-Bound Session Custody & Silent Reconnect`
+- **Location:** [`voiceEntityIdentity.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/voiceEntityIdentity.ts), [`PracticeVoiceContext.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/PracticeVoiceContext.tsx), [`PracticeVoiceHUD.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/PracticeVoiceHUD.tsx), [`NativeLiveVoiceEngine.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/audio/NativeLiveVoiceEngine.ts), [`voiceConfigResolver.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/audio/voiceConfigResolver.ts), [`LiveTransportSupervisor.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/audio/LiveTransportSupervisor.ts), [`VoiceDialogueModeSection.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/voice/settings/VoiceDialogueModeSection.tsx), [`GlobalAudioDrawerContent.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/voice/audio_pill/GlobalAudioDrawerContent.tsx)
+- **What Was Done:**
+  1. **Root-Cause Entity Custody:** Extracted `resolveActiveVoiceEntity` and `doesBoundSessionMatchEntity` so singleton `PracticeVoiceProvider` binds every WebSocket session to `arena:entityId`, terminates old sessions (and cancels pending debounced `syncEditorCode` timers) whenever active task/scenario/tab changes, blocks `launchPracticeSession` fallthrough to Java Practice while in SQL/Incidents/Companies, and guards `syncEditorCode` against cross-task writes.
+  2. **Silent Reconnect Toggle (`announceStallRecovery`):** Exposed default-`false` toggle in `VoiceDialogueModeSection` & `GlobalAudioDrawerContent` through `voiceConfigResolver` + `LiveTransportSupervisor`, updating `NativeLiveVoiceEngine` to resume calmly (`unlockCandidateTurn`) on `reconnected && silent`.
+- **Empirical Finding:** Production logs (`session_sql_sql-alfa-05_1796638585250`, `2026-12-07 10:16–10:48 UTC`) proved switching `sql-alfa-05 -> sql-alfa-06` left root `PracticeVoiceProvider` connected to `sql-alfa-05`'s immutable Gemini Live session while forwarding Task 6's `query.sql` over Task 5's socket.
+- **Invariants:** Switching active entity never reuses an immutable upstream Live socket or leaks `workspace_file_update` frames across tasks.
+
 
 

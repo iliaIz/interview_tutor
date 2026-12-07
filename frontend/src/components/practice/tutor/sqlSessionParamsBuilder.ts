@@ -95,6 +95,7 @@ export function buildSqlSessionParams(input: SqlSessionParamsInput): LiveAudioSe
     liveModel: interviewConfig.liveModel,
     vadPauseMs: interviewConfig.vadPauseMs,
     enableSilenceClarification: interviewConfig.enableSilenceClarification,
+    announceStallRecovery: interviewConfig.announceStallRecovery,
     targetGrade: interviewConfig.targetGrade,
     strictness: interviewConfig.strictness,
     deepDive: interviewConfig.deepDive,

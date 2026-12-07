@@ -104,17 +104,23 @@ export function handleSetupCompleteGreeting(options: GreetingReplayOptions): voi
 
     if (stallRecoveryReason && upstream.isUpstreamOpen()) {
       session.frameQueue = [];
-      const recoveryPrompt = stallRecoveryReason === 'mid_generation_stall'
-        ? '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь кратковременно прервалась во время твоего ответа. Кратко (1–2 фразы на русском языке) продолжи свою мысль, не здоровайся заново.'
-        : '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь с кандидатом кратковременно подвисла и была переподключена. Скажи 1 короткую живую фразу на русском языке (например: «Прости, связь на секунду подвисла — повтори, пожалуйста, последнюю мысль»), не здоровайся заново.';
-      upstream.sendUpstream(JSON.stringify({
-        clientContent: {
-          turns: [{ role: 'user', parts: [{ text: recoveryPrompt }] }],
-          turnComplete: true
-        }
-      }));
-      session.isAiGenerating = true;
-      SessionTurnState.armTurnWatchdogs(session, clientSocket);
+      if (session.announceStallRecovery) {
+        const recoveryPrompt = stallRecoveryReason === 'mid_generation_stall'
+          ? '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь кратковременно прервалась во время твоего ответа. Кратко (1–2 фразы на русском языке) продолжи свою мысль, не здоровайся заново.'
+          : '[СИСТЕМНОЕ УВЕДОМЛЕНИЕ]: Связь с кандидатом кратковременно подвисла и была переподключена. Скажи 1 короткую живую фразу на русском языке (например: «Прости, связь на секунду подвисла — повтори, пожалуйста, последнюю мысль»), не здоровайся заново.';
+        upstream.sendUpstream(JSON.stringify({
+          clientContent: {
+            turns: [{ role: 'user', parts: [{ text: recoveryPrompt }] }],
+            turnComplete: true
+          }
+        }));
+        session.isAiGenerating = true;
+        SessionTurnState.armTurnWatchdogs(session, clientSocket);
+      } else {
+        session.isAiGenerating = false;
+        session.fsm?.transition('CANDIDATE_LISTENING');
+        console.log(`🤫 [HOT_RECONNECT] Silent stall recovery complete for ${session.sessionId || 'anon'} (reason=${stallRecoveryReason}).`);
+      }
     }
 
     if (clientSocket.readyState === WebSocket.OPEN) {
@@ -134,11 +140,12 @@ export function handleSetupCompleteGreeting(options: GreetingReplayOptions): voi
           );
         }
       }
+      const spokeRecovery = Boolean(stallRecoveryReason && session.announceStallRecovery);
       clientSocket.send(JSON.stringify({
         type: 'setupComplete',
         hasInitialUserMessage: !!initialUserMessage,
         reconnected: true,
-        silent: !stallRecoveryReason
+        silent: !spokeRecovery
       }));
     }
     return;
