@@ -57,8 +57,11 @@ export function useSqlCopilotSync({
     return () => {
       clearCodeRevisions();
       clearFocus();
+      if (usePracticeTutorStore.getState().activeContext?.arena === 'sql_arena') {
+        setActiveContext(null);
+      }
     };
-  }, [clearCodeRevisions, clearFocus]);
+  }, [clearCodeRevisions, clearFocus, setActiveContext]);
 
   useEffect(() => {
     if (!activeChallenge) return;

@@ -97,15 +97,6 @@ export function resolveActiveVoiceEntity(
     return { ...EMPTY_ENTITY, arena: 'practice' };
   }
 
-  if (activeContext?.entityId && activeContext.arena !== 'system_design') {
-    return {
-      entityKey: `${activeContext.arena}:${activeContext.entityId}`,
-      arena: activeContext.arena,
-      challengeId: activeContext.entityId,
-      displayTitle: activeContext.entityTitle || null
-    };
-  }
-
   return EMPTY_ENTITY;
 }
 
