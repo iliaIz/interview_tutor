@@ -38,12 +38,12 @@ assert(
   'Deep-dive tutor prompt includes Trivia Immunity invariant'
 );
 assert(
-  deepDivePrompt.includes('BANNED SYCOPHANTIC OPENERS') || deepDivePrompt.includes('ЗАПРЕТ УГОДНИЧЕСТВА'),
+  deepDivePrompt.includes('BANNED SYCOPHANTIC OPENERS') || deepDivePrompt.includes('ЗАПРЕТ ЛОЖНЫХ КИВКОВ'),
   'Deep-dive tutor prompt bans false sycophantic openers'
 );
 assert(
-  deepDivePrompt.includes('THOUGHT CHAIN-OF-VERIFICATION') || deepDivePrompt.includes('CoVe'),
-  'Deep-dive tutor prompt enforces Thought Chain-of-Verification'
+  !deepDivePrompt.includes('THOUGHT CHAIN-OF-VERIFICATION') && !deepDivePrompt.includes('[CLAIMS EXTRACTION]'),
+  'Standard non-thinking deep-dive prompt omits CoVe hidden-thought protocol to prevent out-loud CoT leaks'
 );
 assert(
   deepDivePrompt.includes('SimpleKeyGenerator'),
@@ -70,6 +70,7 @@ const interviewPrompt = buildSystemPrompt({
   referenceAnswer: 'Использовать @CacheEvict с указанием ключа или передачи id.',
   strategy: 'adaptive_probing',
   voiceName: 'Aoede',
+  liveModel: 'gemini-live-v3',
   maxProbes: 2,
   anchors: ['@CacheEvict', 'Ключ', 'SpEL'],
   sessionType: 'interview',
@@ -85,8 +86,30 @@ assert(
   'Interview prompt includes Exam Anti-Sycophancy directive'
 );
 assert(
-  interviewPrompt.includes('THOUGHT CHAIN-OF-VERIFICATION'),
-  'Interview prompt enforces CoVe in reasoning thoughts'
+  !interviewPrompt.includes('THOUGHT CHAIN-OF-VERIFICATION') &&
+    !interviewPrompt.includes('[CLAIMS EXTRACTION]') &&
+    !interviewPrompt.includes('[EPISTEMIC TRIAGE]'),
+  'Standard gemini-live-v3 interview prompt omits hidden-thought CoVe tags'
+);
+
+const thinkingInterviewPrompt = buildSystemPrompt({
+  topic: 'Spring Cache Eviction',
+  questionText: 'Как правильно инвалидировать кэш в Spring?',
+  referenceAnswer: 'Использовать @CacheEvict с указанием ключа или передачи id.',
+  strategy: 'adaptive_probing',
+  voiceName: 'Aoede',
+  liveModel: 'gemini-live-thinking-v3',
+  maxProbes: 2,
+  anchors: ['@CacheEvict', 'Ключ', 'SpEL'],
+  sessionType: 'interview',
+  strictness: 'standard'
+});
+assert(
+  thinkingInterviewPrompt.includes('THOUGHT CHAIN-OF-VERIFICATION') &&
+    thinkingInterviewPrompt.includes('КАТЕГОРИЧЕСКИЙ ЗАПРЕТ ОЗВУЧИВАНИЯ') &&
+    !thinkingInterviewPrompt.includes('[CLAIMS EXTRACTION]') &&
+    !thinkingInterviewPrompt.includes('[VALID]'),
+  'Thinking interview prompt enables silent Russian CoVe without English bracket tags'
 );
 
 console.log('\n🎉 All @CacheEvict & Epistemic Vigilance calibration checks passed!');

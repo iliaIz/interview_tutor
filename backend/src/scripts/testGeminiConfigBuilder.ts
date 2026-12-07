@@ -10,7 +10,7 @@
  */
 
 import http from 'http';
-import { buildGeminiLiveSetupMessage } from '../services/live/liveGeminiConfigBuilder';
+import { buildGeminiLiveSetupMessage, isLiveThinkingModel } from '../services/live/liveGeminiConfigBuilder';
 import { LiveSessionBlueprintBuilder } from '../services/live/LiveSessionBlueprintBuilder';
 import { LiveVoiceSession } from '../services/live/LiveVoiceSession';
 import type { BlueprintDependencies, ChallengeResolutionInput } from '../services/live/liveSessionConfigTypes';
@@ -67,6 +67,8 @@ const thinkingSetup = buildGeminiLiveSetupMessage({
 assert(thinkingSetup.setup.model === 'models/gemini-live-thinking-v3', 'Thinking model name correctly prefixed');
 assert(thinkingSetup.setup.generationConfig.thinkingConfig?.thinkingLevel === 'low', 'Thinking model has thinkingLevel: low');
 assert(thinkingSetup.setup.generationConfig.thinkingConfig?.includeThoughts === true, 'Thinking model has includeThoughts: true');
+assert(isLiveThinkingModel('gemini-live-v3') === false, 'isLiveThinkingModel returns false for standard gemini-live-v3');
+assert(isLiveThinkingModel('gemini-live-thinking-v3') === true, 'isLiveThinkingModel returns true for gemini-live-thinking-v3');
 
 // Test 4: Tool Declarations preservation
 const dummyTools = [

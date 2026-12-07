@@ -8,7 +8,6 @@ import {
   EPISTEMIC_BENEVOLENCE_AXIOM,
   EPISTEMIC_TRIAGE_DIRECTIVE,
   TRIVIA_IMMUNITY_INVARIANT,
-  CONVERSATIONAL_ANTI_SYCOPHANCY_DIRECTIVES,
   VOICE_ANTI_SYCOPHANCY_DIRECTIVES,
   EXAM_ANTI_SYCOPHANCY_DIRECTIVES,
   CHAIN_OF_VERIFICATION_THOUGHT_DIRECTIVE
@@ -41,16 +40,25 @@ export const TUTOR_ZERO_GRADING_INSTRUCTION = `=== АБСОЛЮТНЫЙ ЗАПР
 4. ЭПИСТЕМИЧЕСКАЯ ЧЕСТНОСТЬ (EPISTEMIC BENEVOLENCE): Истинная помощь кандидату — это точное знание. Если кандидат высказывает неточность, сырую идею или заблуждение: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО соглашаться ради вежливости («вы правы», «отличная мысль»). В первой же фразе прямо и спокойно разграничь: что в его словах верно, а где именно ошибка, и сразу объясни реальную механику под капотом без выставления оценок.
 5. Диалог продолжается столько, сколько нужно кандидату. Никаких финальных вердиктов и оценочных отчетов!`;
 
-export function buildCognitiveEpistemicDirectives(strictnessDirective: string): string {
-  return [
+export interface EpistemicDirectiveOptions {
+  enableThoughtProtocol?: boolean;
+}
+
+export function buildCognitiveEpistemicDirectives(
+  strictnessDirective: string,
+  options: EpistemicDirectiveOptions = {}
+): string {
+  const blocks = [
     EPISTEMIC_BENEVOLENCE_AXIOM,
     EPISTEMIC_TRIAGE_DIRECTIVE,
     TRIVIA_IMMUNITY_INVARIANT,
     VOICE_ANTI_SYCOPHANCY_DIRECTIVES,
-    CONVERSATIONAL_ANTI_SYCOPHANCY_DIRECTIVES,
-    strictnessDirective,
-    CHAIN_OF_VERIFICATION_THOUGHT_DIRECTIVE
-  ].join('\n\n').trim();
+    strictnessDirective
+  ];
+  if (options.enableThoughtProtocol) {
+    blocks.push(CHAIN_OF_VERIFICATION_THOUGHT_DIRECTIVE);
+  }
+  return blocks.join('\n\n').trim();
 }
 
 export interface StandardTutorTemplate {

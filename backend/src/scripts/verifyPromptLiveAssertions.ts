@@ -106,6 +106,29 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
     sessionType: 'interview'
   });
   assert(examLivePrompt.includes('EXAM ANTI-SYCOPHANCY'), 'composeLiveSystemPrompt(interview) includes EXAM ANTI-SYCOPHANCY');
+  assert(!examLivePrompt.includes('THOUGHT CHAIN-OF-VERIFICATION') && !examLivePrompt.includes('[CLAIMS EXTRACTION]'), 'composeLiveSystemPrompt(interview without thinking model) omits hidden thought CoVe tags');
+
+  const standardV3Interview = composeLiveSystemPrompt({
+    topic: 'Spring Boot',
+    questionText: 'What is Spring Framework?',
+    referenceAnswer: 'IoC, DI, AOP proxies',
+    strategy: 'adaptive_probing',
+    liveModel: 'gemini-live-v3',
+    voiceName: 'Kore',
+    maxProbes: 3,
+    anchors: ['IoC', 'DI', 'AOP'],
+    sessionType: 'interview'
+  });
+  assert(
+    !standardV3Interview.includes('в блоке размышлений') &&
+      !standardV3Interview.includes('[CLAIMS EXTRACTION]') &&
+      !standardV3Interview.includes('[EPISTEMIC TRIAGE]'),
+    'gemini-live-v3 interview prompt omits hidden-thought CoVe directives (root-cause anti-leak)'
+  );
+  assert(
+    standardV3Interview.includes('ТОЛЬКО ЖИВАЯ РЕЧЬ БЕЗ СИСТЕМНОГО ВЫВОДА'),
+    'gemini-live-v3 interview prompt enforces spoken output without internal bracket labels'
+  );
 
   // 3. Gemini 3.8 Live Extended Thinking Configuration & Tool Invariants
   assert(envConfig.models.liveThinking === 'gemini-live-thinking-v3', `envConfig.models.liveThinking is properly configured (got ${envConfig.models.liveThinking})`);

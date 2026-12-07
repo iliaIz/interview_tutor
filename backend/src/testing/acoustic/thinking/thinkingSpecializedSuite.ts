@@ -48,12 +48,20 @@ export async function runThinkingCotShieldTest(engine: string = 'gemini-live-thi
     const spokenReply = telemetry.replyText.toLowerCase();
     const hasResponse = telemetry.replyText.length > 0 || telemetry.audioBytesReceived > 0;
 
-    // Check for obvious CoT markers leaking into voice
+    // Check for obvious CoT markers leaking into voice (covers both legacy English tags and translated headers)
     const leakedCotMarkers = [
       'thought:',
+      '[такты верификации]',
       '[claims audit]',
+      '[claims extraction]',
+      '1. claims:',
+      '2. causal check:',
+      'epistemic triage:',
+      '[valid]',
+      '[partial / flawed]',
       '[causal check]',
       '[sycophancy filter]',
+      '5. boundary:',
       'let me think',
       'thinking process'
     ].filter((marker) => spokenReply.includes(marker));

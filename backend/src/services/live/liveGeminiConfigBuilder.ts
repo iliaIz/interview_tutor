@@ -25,6 +25,11 @@ export interface BuildGeminiSetupOptions {
   resumptionHandle?: string;
 }
 
+export function isLiveThinkingModel(liveModel?: string): boolean {
+  const resolved = liveModel || envConfig.models.live;
+  return resolved.includes('thinking') || resolved === envConfig.models.liveThinking;
+}
+
 export function buildGeminiLiveSetupMessage(opts: BuildGeminiSetupOptions): any {
   const {
     liveModel: rawLiveModel,
@@ -40,7 +45,7 @@ export function buildGeminiLiveSetupMessage(opts: BuildGeminiSetupOptions): any 
   const liveModel = rawLiveModel || envConfig.models.live;
   const resolvedVoice = sanitizeVoiceName(voiceName);
 
-  const isThinkingModel = liveModel.includes('thinking') || liveModel === envConfig.models.liveThinking;
+  const isThinkingModel = isLiveThinkingModel(liveModel);
 
   // Canonical Gemini Live Standard (SOTA Late 2026):
   // Audio vocoder autoregressive synthesis requires temperature 1.0 (Google default).

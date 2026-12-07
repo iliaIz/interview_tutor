@@ -27,6 +27,7 @@ import {
 } from '../../prompts/core/antiSycophancy';
 import { wrapUntrustedContext } from '../../prompts/core/sandboxDirectives';
 import { DEFAULT_TURN_MODE, DEFAULT_VOICE_NAME } from '../../config/liveDefaults';
+import { isLiveThinkingModel } from './liveGeminiConfigBuilder';
 import { buildWeightedRubric } from './liveRubricBuilder';
 import { buildHrSimulatorSystemPrompt } from './hrPromptBuilder';
 import { resolveGuidedSessionBeats } from './hrGuidedStepper';
@@ -68,6 +69,7 @@ export interface LivePromptInput {
   questionText?: string;
   referenceAnswer?: string;
   strategy?: 'adaptive_probing' | 'socratic_tutoring';
+  liveModel?: string;
   voiceName?: string;
   userGender?: 'female' | 'male' | 'neutral';
   turnMode?: 'manual' | 'auto';
@@ -273,7 +275,10 @@ export function composeLiveSystemPrompt(
     : '';
 
   const effectiveStrictness: StrictnessLevel = input.strictness || (sessionType === 'tutor' ? 'learning' : (targetGrade === 'L6_STAFF' || persona === 'amazon_bar_raiser' ? 'hardcore' : 'standard'));
-  const epistemic = buildCognitiveEpistemicDirectives(getStrictnessDirectives(effectiveStrictness));
+  const enableThoughtProtocol = isLiveThinkingModel(input.liveModel);
+  const epistemic = buildCognitiveEpistemicDirectives(getStrictnessDirectives(effectiveStrictness), {
+    enableThoughtProtocol
+  });
   const genderRule = `${getAiGenderDirective(isFemale)}\n\n${getCandidateGenderDirective(userGender)}\n\n${turnModeInstruction}\n\n${whiteboardInstruction}${activeArtifactSection}${sessionType === 'tutor' ? `\n\n${TUTOR_ZERO_GRADING_INSTRUCTION}` : ''}`;
 
   if (sessionType === 'tutor' || input.tutorMode === 'practice_pair' || input.tutorMode === 'sql_pair' || input.tutorMode === 'bug_hunt' || input.tutorMode === 'free_chat') {
