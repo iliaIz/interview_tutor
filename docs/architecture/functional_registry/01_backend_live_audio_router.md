@@ -286,5 +286,25 @@ Handles bidirectional WebSocket bridge between the candidate browser (`/ws/live`
 - **What Was Done:** Added `announceStallRecovery` (default `false` in `/api/config`, query params, and `session_init`). In `LiveGreetingReplay.handleSetupCompleteGreeting`, silent mode skips the spoken `clientContent` recovery prompt on `pendingStallRecoveryReason`, purges `frameQueue`, transitions `CANDIDATE_LISTENING`, and emits `setupComplete { reconnected: true, silent: true }`; opt-in `announceStallRecovery=true` keeps the spoken prompt (`silent: false`). Left `LiveStreamSentinel` `consecutiveSpeechFrames >= 2` unchanged.
 - **Rationale & Invariants:** Eliminates unexpected spoken interruptions during hot-reconnect when candidate prefers seamless silent recovery while preserving explicit opt-in verbal feedback.
 
+---
+
+### 2.31 `UpstreamLiveChannel, UpstreamMessagePipeline & proxyRouteHandler: Proxy-Routed Model Telemetry, Cross-Model Resumption Clearing & GoAway Standby Sync (Spec 65 / #242, #243)`
+- **Location:** [`proxyRouteHandler.ts`](file:///home/djelu/projects/interview_tutor/backend/src/services/live/proxyRouteHandler.ts), [`liveSessionTypes.ts`](file:///home/djelu/projects/interview_tutor/backend/src/services/live/liveSessionTypes.ts), [`UpstreamLiveChannel.ts`](file:///home/djelu/projects/interview_tutor/backend/src/services/live/UpstreamLiveChannel.ts), [`UpstreamMessagePipeline.ts`](file:///home/djelu/projects/interview_tutor/backend/src/services/live/UpstreamMessagePipeline.ts), [`testStreamRouterMock.ts`](file:///home/djelu/projects/interview_tutor/backend/src/scripts/testStreamRouterMock.ts)
+- **What Was Done:**
+  1. Added `resolvedLiveModel?: string` onto `ProxySession` while preserving `liveModel` as the requested cascade alias.
+  2. Extracted pure `inspectUpstreamProxyControlFrame` and `ProxyRouteSelectedEvent` into `proxyRouteHandler.ts` (74L) to unify `key_rotated` and `proxy_route_selected` custody across both primary (`bindSocketHandlers`) and `GoAway` standby (`startStandbyAttempt`) sockets without duplicating branch logic or inflating `UpstreamLiveChannel.ts` (350L) past the 400L Rule 8 ceiling.
+  3. On `proxy_route_selected`, primary sockets update `session.resolvedLiveModel`, clear local `resumptionHandle`/`resumptionManager` whenever `resumptionStripped || keyRotated || modelRotated`, log `[UPSTREAM_ROUTE_SELECTED]`, and return strictly before `pipeline.handleMessage` (never forwarding to `clientSocket`).
+  4. On `GoAway` standby sockets, `proxy_route_selected` sets local `standbyResolvedModel` and `rotatedDuringSetup = true` (forcing `dispatchReconnectContextReplay` before `scheduleAdoption` instead of stale native resumption) and atomically promotes `session.resolvedLiveModel = standbyResolvedModel || session.resolvedLiveModel` inside `completeAdoption` before `flushPendingFrames()`.
+  5. Updated `UpstreamMessagePipeline` (`resolveTelemetryModel()`) so both `processTurnCompletion` and dead-air clamping pass `session.resolvedLiveModel || this.liveModel` to `LiveTelemetryAccumulator.sealTurnComplete`.
+- **Hypotheses & Intermediate Conclusions:**
+  - *Root Cause:* `UpstreamMessagePipeline` cached the virtual cascade alias `this.liveModel` at construction time, masking mid-session model failovers in `TurnTelemetryEvent.modelName`, while `UpstreamLiveChannel.startStandbyAttempt` only checked `key_rotated` and left `usedNativeResumption = true` when `LiteLLM_Proxy` rotated the model on a `GoAway` standby socket and stripped the handle (`resumptionStripped: true`).
+  - *Verification:* Headless loopback WebSocket tests (`Tests 8–10` in `testStreamRouterMock.ts`) confirm `proxy_route_selected` never reaches `clientSocket`, `TurnTelemetryEvent.modelName` tracks dynamic primary and standby rotations, `GoAway` cross-model rotation triggers `dispatchReconnectContextReplay` strictly before `flushPendingFrames()`, and legacy proxies fall back to `liveModel`.
+- **Rationale & "Why":** Keeps `interview_tutor` completely model-agnostic while giving observability accurate per-turn upstream model attribution and preventing contextless standby handoffs.
+- **Failure Modes & Invariants:**
+  - `proxy_route_selected` and `key_rotated` MUST never escape `UpstreamLiveChannel` to `clientSocket`.
+  - On `GoAway` standby adoption, `dispatchReconnectContextReplay` MUST precede `flushPendingFrames()`.
+  - `lastSetupHadResumption` remains tied to the outgoing `setup` frame so pre-`setupComplete` candidate failures preserve clean-replay fallback.
+
+
 
 

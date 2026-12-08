@@ -89,6 +89,7 @@ export interface ProxySession {
   hrGuidedState?: HrGuidedSessionState | null;
   tutorMode?: string;
   liveModel?: string;
+  resolvedLiveModel?: string;
   currentArchitectureMermaid?: string;
   currentGraphIr?: string;
   isUpstreamReconnecting?: boolean;

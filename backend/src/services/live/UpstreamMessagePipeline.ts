@@ -57,6 +57,10 @@ export class UpstreamMessagePipeline {
     this.liveModel = options.liveModel || options.session.liveModel || envConfig.models.live;
   }
 
+  private resolveTelemetryModel(): string {
+    return this.options.session.resolvedLiveModel || this.liveModel;
+  }
+
   public handleReconnecting(attempt: number, maxAttempts: number): void {
     const { session, clientSocket } = this.options;
     session.isUpstreamReconnecting = true;
@@ -173,7 +177,7 @@ export class UpstreamMessagePipeline {
         if (clientSocket.readyState === WebSocket.OPEN) {
           clientSocket.send(JSON.stringify({ serverContent: { turnComplete: true, deadAirClamped: true } }));
         }
-        LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.liveModel);
+        LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.resolveTelemetryModel());
         return;
       }
       if (inspection.suppressFrame) isDeadAirSuppressed = true;
@@ -299,7 +303,7 @@ export class UpstreamMessagePipeline {
       return true;
     }
 
-    LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.liveModel);
+    LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.resolveTelemetryModel());
     return false;
   }
 }

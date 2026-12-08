@@ -876,6 +876,400 @@ async function testCombinedToolCallAndServerContentStripping(): Promise<void> {
 }
 
 // =========================================================================
+// TEST 8: Spec 65 Primary proxy_route_selected Custody & Telemetry Attribution
+// =========================================================================
+async function testPrimaryProxyRouteSelectedAndTelemetryAttribution(): Promise<void> {
+  console.log('\n[Test 8] Spec 65 Primary proxy_route_selected Custody & Telemetry Attribution');
+  const clientPair = await createMockSocketPair();
+  const { upstreamServer, upstreamWss, nextConnection } = createQueuedUpstreamHarness();
+  await new Promise<void>((resolve) => upstreamServer.listen(0, '127.0.0.1', () => resolve()));
+  const upstreamPort = (upstreamServer.address() as any).port;
+
+  const session: ProxySession = {
+    clientSocket: clientPair.serverSide,
+    isSetupComplete: false,
+    sessionId: 'test_router_route_primary',
+    questionId: 'Q_ROUTE_1',
+    liveModel: 'gemini-live-v3',
+    isAiGenerating: false,
+    isToolCallPending: false,
+    frameQueue: [],
+    turnTelemetryHistory: [],
+    sessionStartedAt: Date.now(),
+    lastActivityAt: Date.now(),
+    currentTurnIndex: 1,
+    hasCandidateResponded: true,
+    resumptionHandle: 'old_primary_handle',
+    resumptionManager: new SessionResumptionManager('old_primary_handle')
+  };
+
+  const clientFrames: any[] = [];
+  clientPair.clientSide.on('message', (data) => {
+    try { clientFrames.push(JSON.parse(data.toString())); } catch {}
+  });
+
+  const router = createUpstreamLiveChannel({
+    session,
+    setupMessage: { setup: { model: 'models/gemini-live-v3', sessionResumption: {} } },
+    upstreamWsUrl: `ws://127.0.0.1:${upstreamPort}`,
+    clientSocket: clientPair.serverSide,
+    terminate: () => {},
+    sessionId: 'test_router_route_primary',
+    questionId: 'Q_ROUTE_1',
+    sessionType: 'interview',
+    tutorMode: 'practice_pair',
+    bugTitle: '',
+    questionText: 'Explain Raft consensus.',
+    topic: 'Distributed Systems',
+    voiceName: 'Kore',
+    isRetry: false,
+    isResumed: false,
+    initialUserMessage: '',
+    totalQuestions: 5,
+    questionIndex: 0,
+    parsedHints: [],
+    liveCoaching: false,
+    liveModel: 'gemini-live-v3'
+  });
+
+  router.connect();
+  const conn = await nextConnection();
+  await conn.setupPromise;
+
+  conn.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.8-live',
+    previousModel: 'gemini-4-live',
+    keyMask: 'AQ...1111',
+    apiVersion: 'v1alpha',
+    attemptIndex: 1,
+    isFallback: true,
+    keyRotated: false,
+    modelRotated: true,
+    resumptionStripped: true
+  }));
+  await sleep(30);
+
+  assert(session.resolvedLiveModel === 'gemini-3.8-live', 'session.resolvedLiveModel updated to targetModel');
+  assert(session.liveModel === 'gemini-live-v3', 'session.liveModel remains requested cascade alias');
+  assert(!session.resumptionHandle && !session.resumptionManager?.getLatestHandle(), 'Stale resumptionHandle cleared on cross-model route selection');
+  assert(!clientFrames.some((f) => f.type === 'proxy_route_selected'), 'proxy_route_selected is never forwarded to clientSocket');
+
+  conn.ws.send(JSON.stringify({ setupComplete: {} }));
+  await sleep(40);
+  conn.ws.send(JSON.stringify({
+    serverContent: { modelTurn: { parts: [{ text: 'Привет! Объясни Raft.' }] }, turnComplete: true }
+  }));
+  await sleep(60);
+
+  const turn1Telemetry = clientFrames.find((f) => f.type === 'turn_telemetry')?.data as TurnTelemetryEvent | undefined;
+  assert(turn1Telemetry?.modelName === 'gemini-3.8-live', 'Turn 1 turn_telemetry attributes concrete targetModel gemini-3.8-live');
+  assert(session.turnTelemetryHistory?.[0]?.modelName === 'gemini-3.8-live', 'Turn 1 history stores concrete targetModel');
+
+  conn.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.1-flash-live-preview',
+    keyMask: 'AQ...2222',
+    modelRotated: true
+  }));
+  await sleep(20);
+  conn.ws.send(JSON.stringify({
+    serverContent: { modelTurn: { parts: [{ text: 'Следующий вопрос.' }] }, turnComplete: true }
+  }));
+  await sleep(60);
+
+  const turn2Telemetry = clientFrames.filter((f) => f.type === 'turn_telemetry')[1]?.data as TurnTelemetryEvent | undefined;
+  assert(turn2Telemetry?.modelName === 'gemini-3.1-flash-live-preview', 'Subsequent proxy_route_selected dynamically updates Turn 2 modelName');
+  assert(!clientFrames.some((f) => f.type === 'proxy_route_selected'), 'No proxy_route_selected leaked across multiple route events');
+
+  router.close();
+  await closeMockSocketPair(clientPair);
+  await teardownUpstreamServer(upstreamServer, upstreamWss, session);
+}
+
+// =========================================================================
+// TEST 9: Spec 65 GoAway Standby proxy_route_selected Sync & Replay Order
+// =========================================================================
+async function testGoAwayStandbyProxyRouteRotationAndReplaySync(): Promise<void> {
+  console.log('\n[Test 9] Spec 65 GoAway Standby proxy_route_selected Sync & Context Replay Order');
+  const clientPair = await createMockSocketPair();
+  const { upstreamServer, upstreamWss, nextConnection } = createQueuedUpstreamHarness();
+  await new Promise<void>((resolve) => upstreamServer.listen(0, '127.0.0.1', () => resolve()));
+  const upstreamPort = (upstreamServer.address() as any).port;
+
+  const session: ProxySession = {
+    clientSocket: clientPair.serverSide,
+    isSetupComplete: false,
+    sessionId: 'test_router_goaway_route',
+    questionId: 'Q_GOAWAY_ROUTE',
+    liveModel: 'gemini-live-v3',
+    isAiGenerating: false,
+    isToolCallPending: false,
+    frameQueue: [],
+    turnTelemetryHistory: [],
+    sessionStartedAt: Date.now(),
+    lastActivityAt: Date.now(),
+    currentTurnIndex: 1,
+    hasCandidateResponded: true,
+    resumptionManager: new SessionResumptionManager()
+  };
+
+  const clientFrames: any[] = [];
+  clientPair.clientSide.on('message', (data) => {
+    try { clientFrames.push(JSON.parse(data.toString())); } catch {}
+  });
+
+  const router = createUpstreamLiveChannel({
+    session,
+    setupMessage: { setup: { model: 'models/gemini-live-v3', sessionResumption: {} } },
+    upstreamWsUrl: `ws://127.0.0.1:${upstreamPort}`,
+    clientSocket: clientPair.serverSide,
+    terminate: () => {},
+    sessionId: 'test_router_goaway_route',
+    questionId: 'Q_GOAWAY_ROUTE',
+    sessionType: 'interview',
+    tutorMode: 'practice_pair',
+    bugTitle: '',
+    questionText: 'Explain Saga pattern.',
+    topic: 'Microservices',
+    voiceName: 'Kore',
+    isRetry: false,
+    isResumed: false,
+    initialUserMessage: '',
+    totalQuestions: 5,
+    questionIndex: 0,
+    parsedHints: [],
+    liveCoaching: false,
+    liveModel: 'gemini-live-v3'
+  });
+
+  router.connect();
+  const connA = await nextConnection();
+  await connA.setupPromise;
+  connA.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.8-live',
+    keyMask: 'AQ...1111'
+  }));
+  connA.ws.send(JSON.stringify({ setupComplete: {} }));
+  await sleep(30);
+  connA.ws.send(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'handle_before_goaway', resumable: true } }));
+  await sleep(30);
+
+  const socketAClosePromise = new Promise<void>((resolve) => {
+    connA.ws.once('close', () => resolve());
+  });
+
+  connA.ws.send(JSON.stringify({ goAway: { timeLeft: '45s' } }));
+  const connB = await nextConnection();
+  await connB.setupPromise;
+
+  const standbyReceived: any[] = [];
+  connB.ws.on('message', (raw) => {
+    try { standbyReceived.push(JSON.parse(raw.toString('utf8'))); } catch {}
+  });
+
+  connB.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.1-flash-live-preview',
+    previousModel: 'gemini-3.8-live',
+    keyMask: 'AQ...2222',
+    modelRotated: true,
+    resumptionStripped: true
+  }));
+  await sleep(30);
+
+  assert(!session.resumptionHandle, 'Standby proxy_route_selected clears stale resumptionHandle');
+
+  // Queue PCM frame before standby setupComplete to verify replay precedes flushPendingFrames()
+  session.frameQueue.push(Buffer.from(JSON.stringify({
+    realtimeInput: { audio: { data: 'AAAA', mimeType: 'audio/pcm;rate=16000' } }
+  })));
+
+  connB.ws.send(JSON.stringify({ setupComplete: {} }));
+  await Promise.all([socketAClosePromise, sleep(80)]);
+
+  assert(
+    standbyReceived.length >= 2 &&
+    standbyReceived[0]?.clientContent?.turnComplete === false &&
+    standbyReceived[1]?.realtimeInput?.audio?.data === 'AAAA',
+    'Standby sends dispatchReconnectContextReplay strictly before flushPendingFrames()'
+  );
+  assert(
+    clientFrames.some((f) => f.type === 'hot_handoff_complete' && f.mode === 'replay'),
+    'Standby handoff switches to replay mode when modelRotated/resumptionStripped'
+  );
+  assert(!clientFrames.some((f) => f.type === 'proxy_route_selected'), 'Standby proxy_route_selected never leaked to client');
+  assert(session.resolvedLiveModel === 'gemini-3.1-flash-live-preview', 'completeAdoption promotes standby targetModel atomically');
+
+  connB.ws.send(JSON.stringify({
+    serverContent: { modelTurn: { parts: [{ text: 'Продолжаем про Saga.' }] }, turnComplete: true }
+  }));
+  await sleep(60);
+
+  const standbyTelemetry = clientFrames.find((f) => f.type === 'turn_telemetry')?.data as TurnTelemetryEvent | undefined;
+  assert(standbyTelemetry?.modelName === 'gemini-3.1-flash-live-preview', 'Post-handoff turn attributes new standby targetModel');
+
+  router.close();
+  await closeMockSocketPair(clientPair);
+  await teardownUpstreamServer(upstreamServer, upstreamWss, session);
+}
+
+// =========================================================================
+// TEST 10: Spec 65 Legacy Proxy Fallback & Pre-Setup Multi-Candidate Guard
+// =========================================================================
+async function testLegacyProxyAndPreSetupMultiCandidateGuard(): Promise<void> {
+  console.log('\n[Test 10] Spec 65 Legacy Proxy Telemetry Fallback & Pre-Setup Multi-Candidate Guard');
+  const clientPair1 = await createMockSocketPair();
+  const harness1 = createQueuedUpstreamHarness();
+  await new Promise<void>((resolve) => harness1.upstreamServer.listen(0, '127.0.0.1', () => resolve()));
+  const port1 = (harness1.upstreamServer.address() as any).port;
+
+  const legacySession: ProxySession = {
+    clientSocket: clientPair1.serverSide,
+    isSetupComplete: false,
+    sessionId: 'test_router_legacy',
+    questionId: 'Q_LEGACY',
+    liveModel: 'gemini-live-v3',
+    isAiGenerating: false,
+    isToolCallPending: false,
+    frameQueue: [],
+    turnTelemetryHistory: [],
+    sessionStartedAt: Date.now(),
+    lastActivityAt: Date.now(),
+    currentTurnIndex: 1,
+    hasCandidateResponded: true
+  };
+
+  const clientFrames1: any[] = [];
+  clientPair1.clientSide.on('message', (data) => {
+    try { clientFrames1.push(JSON.parse(data.toString())); } catch {}
+  });
+
+  const legacyRouter = createUpstreamLiveChannel({
+    session: legacySession,
+    setupMessage: { setup: { model: 'models/gemini-live-v3' } },
+    upstreamWsUrl: `ws://127.0.0.1:${port1}`,
+    clientSocket: clientPair1.serverSide,
+    terminate: () => {},
+    sessionId: 'test_router_legacy',
+    questionId: 'Q_LEGACY',
+    sessionType: 'interview',
+    tutorMode: 'practice_pair',
+    bugTitle: '',
+    questionText: 'Explain ACID.',
+    topic: 'Databases',
+    voiceName: 'Kore',
+    isRetry: false,
+    isResumed: false,
+    initialUserMessage: '',
+    totalQuestions: 5,
+    questionIndex: 0,
+    parsedHints: [],
+    liveCoaching: false,
+    liveModel: 'gemini-live-v3'
+  });
+
+  legacyRouter.connect();
+  const legacyConn = await harness1.nextConnection();
+  await legacyConn.setupPromise;
+  legacyConn.ws.send(JSON.stringify({ setupComplete: {} }));
+  await sleep(40);
+  legacyConn.ws.send(JSON.stringify({
+    serverContent: { modelTurn: { parts: [{ text: 'Legacy ответ.' }] }, turnComplete: true }
+  }));
+  await sleep(60);
+
+  const legacyTelemetry = clientFrames1.find((f) => f.type === 'turn_telemetry')?.data as TurnTelemetryEvent | undefined;
+  assert(legacySession.resolvedLiveModel === undefined, 'Legacy proxy leaves session.resolvedLiveModel undefined');
+  assert(legacyTelemetry?.modelName === 'gemini-live-v3', 'Legacy proxy falls back to requested virtual alias liveModel');
+
+  legacyRouter.close();
+  await closeMockSocketPair(clientPair1);
+  await teardownUpstreamServer(harness1.upstreamServer, harness1.upstreamWss, legacySession);
+
+  // Part B: Multiple proxy_route_selected pre-setup followed by pre-setup close
+  const clientPair2 = await createMockSocketPair();
+  const harness2 = createQueuedUpstreamHarness();
+  await new Promise<void>((resolve) => harness2.upstreamServer.listen(0, '127.0.0.1', () => resolve()));
+  const port2 = (harness2.upstreamServer.address() as any).port;
+
+  const multiSession: ProxySession = {
+    clientSocket: clientPair2.serverSide,
+    isSetupComplete: false,
+    sessionId: 'test_router_multi_cand',
+    questionId: 'Q_MULTI',
+    liveModel: 'gemini-live-v3',
+    isAiGenerating: false,
+    isToolCallPending: false,
+    frameQueue: [],
+    turnTelemetryHistory: [],
+    sessionStartedAt: Date.now(),
+    lastActivityAt: Date.now(),
+    currentTurnIndex: 0,
+    resumptionHandle: 'handle_pre_setup_1',
+    resumptionManager: new SessionResumptionManager('handle_pre_setup_1')
+  };
+
+  const multiRouter = createUpstreamLiveChannel({
+    session: multiSession,
+    setupMessage: { setup: { model: 'models/gemini-live-v3', sessionResumption: {} } },
+    upstreamWsUrl: `ws://127.0.0.1:${port2}`,
+    clientSocket: clientPair2.serverSide,
+    terminate: () => {},
+    sessionId: 'test_router_multi_cand',
+    questionId: 'Q_MULTI',
+    sessionType: 'interview',
+    tutorMode: 'practice_pair',
+    bugTitle: '',
+    questionText: 'Explain CAP.',
+    topic: 'Distributed Systems',
+    voiceName: 'Kore',
+    isRetry: false,
+    isResumed: false,
+    initialUserMessage: '',
+    totalQuestions: 5,
+    questionIndex: 0,
+    parsedHints: [],
+    liveCoaching: false,
+    liveModel: 'gemini-live-v3'
+  });
+
+  multiRouter.connect();
+  const conn1 = await harness2.nextConnection();
+  const setup1 = await conn1.setupPromise;
+  assert(setup1?.setup?.sessionResumption?.handle === 'handle_pre_setup_1', 'Initial attempt carries resumption handle');
+
+  conn1.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.8-live',
+    keyMask: 'AQ...1111'
+  }));
+  conn1.ws.send(JSON.stringify({
+    type: 'proxy_route_selected',
+    requestedModel: 'gemini-live-v3',
+    targetModel: 'gemini-3.1-flash-live-preview',
+    keyMask: 'AQ...2222'
+  }));
+  await sleep(30);
+  assert(multiSession.resolvedLiveModel === 'gemini-3.1-flash-live-preview', 'Last-write-wins updates resolvedLiveModel across pre-setup candidates');
+
+  conn1.ws.close(1008, 'All candidates rejected handle pre-setup');
+  const conn2 = await harness2.nextConnection(4500);
+  const setup2 = await conn2.setupPromise;
+  assert(!setup2?.setup?.sessionResumption?.handle, 'Pre-setup close with lastSetupHadResumption still triggers clean replay reconnect');
+
+  multiRouter.close();
+  await closeMockSocketPair(clientPair2);
+  await teardownUpstreamServer(harness2.upstreamServer, harness2.upstreamWss, multiSession);
+}
+
+// =========================================================================
 // MAIN RUNNER
 // =========================================================================
 export async function runStreamRouterMockTests(): Promise<boolean> {
@@ -890,6 +1284,9 @@ export async function runStreamRouterMockTests(): Promise<boolean> {
   await testProactiveGoAwayHotHandoff();
   await testUnexpectedCode1000ReconnectAndKeyRotation();
   await testCombinedToolCallAndServerContentStripping();
+  await testPrimaryProxyRouteSelectedAndTelemetryAttribution();
+  await testGoAwayStandbyProxyRouteRotationAndReplaySync();
+  await testLegacyProxyAndPreSetupMultiCandidateGuard();
 
   console.log('\n═══════════════════════════════════════════════════════════════');
   console.log(`  SUMMARY: ${ctx.passed} Passed | ${ctx.failed} Failed`);

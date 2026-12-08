@@ -9,6 +9,7 @@ import { isNonRetryableUpstreamError } from './liveStreamErrorDetector';
 import { LiveSessionBlueprintBuilder } from './LiveSessionBlueprintBuilder';
 import { dispatchReconnectContextReplay } from './LiveGreetingReplay';
 import { UpstreamChannelOptions, UpstreamMessagePipeline } from './UpstreamMessagePipeline';
+import { inspectUpstreamProxyControlFrame } from './proxyRouteHandler';
 import { envConfig } from '../../config/env';
 
 export type { UpstreamChannelOptions };
@@ -155,9 +156,10 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
         this.lastUpstreamCloseMeta = { code: parsed.upstreamCode, reason: parsed.upstreamReason };
         return;
       }
-      if (parsed?.type === 'key_rotated') {
-        console.warn(`🔁 Upstream rotated key [${parsed.previousKeyMask} -> ${parsed.activeKeyMask}]: clearing local stale resumption handle.`);
-        this.clearResumptionState();
+      const control = inspectUpstreamProxyControlFrame(parsed);
+      if (control.handled) {
+        if (control.targetModel) this.options.session.resolvedLiveModel = control.targetModel;
+        if (control.shouldClearResumption) this.clearResumptionState();
         return;
       }
       await this.pipeline.handleMessage(parsed, str);
@@ -218,6 +220,7 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     this.standbySocket = ws;
     let setupCompleteReceived = false;
     let rotatedDuringSetup = false;
+    let standbyResolvedModel: string | undefined;
 
     ws.on('open', () => {
       try { ws.send(JSON.stringify(setupPayload)); } catch (err: any) {
@@ -235,7 +238,13 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
       if (this.isClosed || this.standbySocket !== ws) return;
       let parsed: any = null;
       try { parsed = JSON.parse(toRawBuffer(raw).toString('utf8')); } catch { return; }
-      if (parsed?.type === 'key_rotated') { rotatedDuringSetup = true; this.clearResumptionState(); return; }
+      const control = inspectUpstreamProxyControlFrame(parsed);
+      if (control.handled) {
+        if (control.targetModel) standbyResolvedModel = control.targetModel;
+        if (control.rotated) rotatedDuringSetup = true;
+        if (control.shouldClearResumption) this.clearResumptionState();
+        return;
+      }
       if (parsed?.setupComplete && !setupCompleteReceived) {
         setupCompleteReceived = true;
         if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
@@ -247,7 +256,7 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
             topic: this.options.topic
           });
         }
-        this.scheduleAdoption(ws, timeLeftSeconds, usedNativeResumption ? 'resumption' : 'replay');
+        this.scheduleAdoption(ws, timeLeftSeconds, usedNativeResumption ? 'resumption' : 'replay', standbyResolvedModel);
       }
     });
 
@@ -268,22 +277,22 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     this.handoffInProgress = false;
   }
 
-  private scheduleAdoption(ws: WebSocket, timeLeftSeconds: number, mode: 'resumption' | 'replay'): void {
+  private scheduleAdoption(ws: WebSocket, timeLeftSeconds: number, mode: 'resumption' | 'replay', standbyResolvedModel?: string): void {
     const { session } = this.options;
     const isBusy = () => Boolean(session.isAiGenerating || session.awaitingToolSpeech);
-    if (!isBusy()) { this.completeAdoption(ws, mode); return; }
+    if (!isBusy()) { this.completeAdoption(ws, mode, standbyResolvedModel); return; }
 
     const maxWaitMs = Math.max(1500, Math.min(15000, (timeLeftSeconds - 8) * 1000));
     const startedAt = Date.now();
     const checkReady = () => {
       if (this.isClosed || session.isTerminated || this.standbySocket !== ws) return;
-      if (!isBusy() || Date.now() - startedAt >= maxWaitMs) { this.completeAdoption(ws, mode); return; }
+      if (!isBusy() || Date.now() - startedAt >= maxWaitMs) { this.completeAdoption(ws, mode, standbyResolvedModel); return; }
       this.drainWaitTimer = setTimeout(checkReady, 120);
     };
     this.drainWaitTimer = setTimeout(checkReady, 120);
   }
 
-  private completeAdoption(ws: WebSocket, mode: 'resumption' | 'replay'): void {
+  private completeAdoption(ws: WebSocket, mode: 'resumption' | 'replay', standbyResolvedModel?: string): void {
     const { session, clientSocket } = this.options;
     if (this.drainWaitTimer) { clearTimeout(this.drainWaitTimer); this.drainWaitTimer = null; }
     if (this.isClosed || session.isTerminated || ws.readyState !== WebSocket.OPEN) {
@@ -296,6 +305,7 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     this.standbySocket = null;
     this.handoffInProgress = false;
     this.socket = ws;
+    session.resolvedLiveModel = standbyResolvedModel || session.resolvedLiveModel;
     this.setupCompletedOnCurrentSocket = true;
     this.reconnectAttempts = 0;
     this.lastUpstreamCloseMeta = null;
