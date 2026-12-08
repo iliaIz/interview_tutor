@@ -219,8 +219,10 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     const ws = new WebSocket(this.options.upstreamWsUrl || '');
     this.standbySocket = ws;
     let setupCompleteReceived = false;
-    let rotatedDuringSetup = false;
-    let standbyResolvedModel: string | undefined;
+    const standbyState = {
+      rotatedDuringSetup: false,
+      resolvedModel: undefined as string | undefined
+    };
 
     ws.on('open', () => {
       try { ws.send(JSON.stringify(setupPayload)); } catch (err: any) {
@@ -240,15 +242,15 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
       try { parsed = JSON.parse(toRawBuffer(raw).toString('utf8')); } catch { return; }
       const control = inspectUpstreamProxyControlFrame(parsed);
       if (control.handled) {
-        if (control.targetModel) standbyResolvedModel = control.targetModel;
-        if (control.rotated) rotatedDuringSetup = true;
+        if (control.targetModel) standbyState.resolvedModel = control.targetModel;
+        if (control.rotated) standbyState.rotatedDuringSetup = true;
         if (control.shouldClearResumption) this.clearResumptionState();
         return;
       }
       if (parsed?.setupComplete && !setupCompleteReceived) {
         setupCompleteReceived = true;
         if (this.connectTimer) { clearTimeout(this.connectTimer); this.connectTimer = null; }
-        const usedNativeResumption = Boolean(resumptionHandle && !rotatedDuringSetup && !isFallbackReplay);
+        const usedNativeResumption = Boolean(resumptionHandle && !standbyState.rotatedDuringSetup && !isFallbackReplay);
         if (!usedNativeResumption) {
           dispatchReconnectContextReplay(this.options.session, wrapOneShotSocketPort(ws), {
             bugTitle: this.options.bugTitle,
@@ -256,7 +258,7 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
             topic: this.options.topic
           });
         }
-        this.scheduleAdoption(ws, timeLeftSeconds, usedNativeResumption ? 'resumption' : 'replay', standbyResolvedModel);
+        this.scheduleAdoption(ws, timeLeftSeconds, usedNativeResumption ? 'resumption' : 'replay', standbyState);
       }
     });
 
@@ -277,22 +279,31 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     this.handoffInProgress = false;
   }
 
-  private scheduleAdoption(ws: WebSocket, timeLeftSeconds: number, mode: 'resumption' | 'replay', standbyResolvedModel?: string): void {
+  private scheduleAdoption(
+    ws: WebSocket,
+    timeLeftSeconds: number,
+    mode: 'resumption' | 'replay',
+    standbyState?: { resolvedModel?: string }
+  ): void {
     const { session } = this.options;
     const isBusy = () => Boolean(session.isAiGenerating || session.awaitingToolSpeech);
-    if (!isBusy()) { this.completeAdoption(ws, mode, standbyResolvedModel); return; }
+    if (!isBusy()) { this.completeAdoption(ws, mode, standbyState); return; }
 
     const maxWaitMs = Math.max(1500, Math.min(15000, (timeLeftSeconds - 8) * 1000));
     const startedAt = Date.now();
     const checkReady = () => {
       if (this.isClosed || session.isTerminated || this.standbySocket !== ws) return;
-      if (!isBusy() || Date.now() - startedAt >= maxWaitMs) { this.completeAdoption(ws, mode, standbyResolvedModel); return; }
+      if (!isBusy() || Date.now() - startedAt >= maxWaitMs) { this.completeAdoption(ws, mode, standbyState); return; }
       this.drainWaitTimer = setTimeout(checkReady, 120);
     };
     this.drainWaitTimer = setTimeout(checkReady, 120);
   }
 
-  private completeAdoption(ws: WebSocket, mode: 'resumption' | 'replay', standbyResolvedModel?: string): void {
+  private completeAdoption(
+    ws: WebSocket,
+    mode: 'resumption' | 'replay',
+    standbyState?: { resolvedModel?: string }
+  ): void {
     const { session, clientSocket } = this.options;
     if (this.drainWaitTimer) { clearTimeout(this.drainWaitTimer); this.drainWaitTimer = null; }
     if (this.isClosed || session.isTerminated || ws.readyState !== WebSocket.OPEN) {
@@ -305,7 +316,8 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     this.standbySocket = null;
     this.handoffInProgress = false;
     this.socket = ws;
-    session.resolvedLiveModel = standbyResolvedModel || session.resolvedLiveModel;
+    session.resolvedLiveModel = standbyState?.resolvedModel || session.resolvedLiveModel;
+    if (mode === 'replay') this.clearResumptionState();
     this.setupCompletedOnCurrentSocket = true;
     this.reconnectAttempts = 0;
     this.lastUpstreamCloseMeta = null;

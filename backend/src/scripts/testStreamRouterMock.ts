@@ -10,6 +10,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import http from 'http';
 import { TurnTelemetryEvent } from '@interview-prep/shared';
 import { createUpstreamLiveChannel } from '../services/live/UpstreamLiveChannel';
+import { LiveDeadAirGuard } from '../services/live/LiveDeadAirGuard';
 import { ProxySession } from '../services/live/liveSessionTypes';
 import { SessionResumptionManager } from '../services/live/SessionResumptionManager';
 
@@ -984,6 +985,21 @@ async function testPrimaryProxyRouteSelectedAndTelemetryAttribution(): Promise<v
   assert(turn2Telemetry?.modelName === 'gemini-3.1-flash-live-preview', 'Subsequent proxy_route_selected dynamically updates Turn 2 modelName');
   assert(!clientFrames.some((f) => f.type === 'proxy_route_selected'), 'No proxy_route_selected leaked across multiple route events');
 
+  // Verify dead-air clamp telemetry path (UpstreamMessagePipeline.ts:180) uses resolvedLiveModel
+  session.deadAirGuard = new LiveDeadAirGuard({ suppressThresholdMs: 10, clampThresholdMs: 25 });
+  const activePcmBase64 = Buffer.from(new Int16Array([8000, -8000, 8000, -8000]).buffer).toString('base64');
+  const silencePcmBase64 = Buffer.alloc(16).toString('base64');
+  conn.ws.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: activePcmBase64 } }] } } }));
+  await sleep(15);
+  conn.ws.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: silencePcmBase64 } }] } } }));
+  await sleep(35);
+  conn.ws.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: silencePcmBase64 } }] } } }));
+  await sleep(60);
+
+  const clampedTelemetry = clientFrames.filter((f) => f.type === 'turn_telemetry')[2]?.data as TurnTelemetryEvent | undefined;
+  assert(clientFrames.some((f) => f.serverContent?.deadAirClamped === true), 'DeadAirGuard synthesizes turnComplete on trailing digital silence');
+  assert(clampedTelemetry?.modelName === 'gemini-3.1-flash-live-preview', 'Dead-air clamp turn_telemetry attributes resolvedLiveModel');
+
   router.close();
   await closeMockSocketPair(clientPair);
   await teardownUpstreamServer(upstreamServer, upstreamWss, session);
@@ -1085,13 +1101,18 @@ async function testGoAwayStandbyProxyRouteRotationAndReplaySync(): Promise<void>
 
   assert(!session.resumptionHandle, 'Standby proxy_route_selected clears stale resumptionHandle');
 
-  // Queue PCM frame before standby setupComplete to verify replay precedes flushPendingFrames()
+  // Simulate primary socket remaining busy briefly during standby adoption & emitting stale resumption update
+  session.isAiGenerating = true;
   session.frameQueue.push(Buffer.from(JSON.stringify({
     realtimeInput: { audio: { data: 'AAAA', mimeType: 'audio/pcm;rate=16000' } }
   })));
 
   connB.ws.send(JSON.stringify({ setupComplete: {} }));
-  await Promise.all([socketAClosePromise, sleep(80)]);
+  await sleep(30);
+  connA.ws.send(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'leaked_old_handle', resumable: true } }));
+  await sleep(30);
+  session.isAiGenerating = false;
+  await Promise.all([socketAClosePromise, sleep(200)]);
 
   assert(
     standbyReceived.length >= 2 &&
@@ -1104,6 +1125,7 @@ async function testGoAwayStandbyProxyRouteRotationAndReplaySync(): Promise<void>
     'Standby handoff switches to replay mode when modelRotated/resumptionStripped'
   );
   assert(!clientFrames.some((f) => f.type === 'proxy_route_selected'), 'Standby proxy_route_selected never leaked to client');
+  assert(!session.resumptionHandle && !session.resumptionManager?.getLatestHandle(), 'completeAdoption re-clears any stale handle emitted by oldSocket during drain');
   assert(session.resolvedLiveModel === 'gemini-3.1-flash-live-preview', 'completeAdoption promotes standby targetModel atomically');
 
   connB.ws.send(JSON.stringify({
