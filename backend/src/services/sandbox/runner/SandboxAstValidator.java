@@ -36,9 +36,7 @@ final class SandboxAstValidator {
             && exemptFileKey != null;
 
         for (CompilationUnitTree cut : asts) {
-            if (allowExemptMutant
-                && cut.getSourceFile() instanceof SandboxClassLoader.SourceJavaFileObject src
-                && exemptFileKey.equals(src.getClassName())) {
+            if (allowExemptMutant && isExemptUnit(cut, exemptFileKey)) {
                 continue;
             }
 
@@ -92,6 +90,17 @@ final class SandboxAstValidator {
         }
 
         return securityViolations;
+    }
+
+    private static boolean isExemptUnit(CompilationUnitTree cut, String exemptFileKey) {
+        if (cut == null || cut.getSourceFile() == null || exemptFileKey == null) return false;
+        if (cut.getSourceFile() instanceof SandboxClassLoader.SourceJavaFileObject src) {
+            return exemptFileKey.equals(src.getClassName());
+        }
+        java.net.URI uri = cut.getSourceFile().toUri();
+        if (uri == null) return false;
+        String relPath = exemptFileKey.replace('.', '/') + ".java";
+        return ("string:///" + relPath).equals(uri.toString()) || ("/" + relPath).equals(uri.getPath());
     }
 
     private static void reportViolation(
