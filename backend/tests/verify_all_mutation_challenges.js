@@ -24,7 +24,7 @@ function loadMutationChallenges() {
   }
   const shardDir = path.resolve(__dirname, '../../json/mutation_challenges');
   assert.ok(fs.existsSync(shardDir) && fs.statSync(shardDir).isDirectory(), 'json/mutation_challenges directory must exist');
-  const shardFiles = fs.readdirSync(shardDir).filter(f => f.endsWith('.json')).sort((a, b) => a.localeCompare(b));
+  const shardFiles = fs.readdirSync(shardDir).filter(f => f.endsWith('.json')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   assert.ok(shardFiles.length === 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
   return shardFiles.flatMap(f => {
     const items = JSON.parse(fs.readFileSync(path.join(shardDir, f), 'utf-8'));

@@ -252,6 +252,92 @@ assert.ok(res11.violations.some((v) => v.rule === 'NO_ASSERTIONS' && v.severity 
 assert.strictEqual(res11.summary.tautologyAssertionCount, 0, 'Commented tautology must not be counted');
 console.log('✅ Test 11 Passed: Comments ignored for both NO_ASSERTIONS and TAUTOLOGY_ASSERTION');
 
+// 12. Java 21 text blocks (""") before andExpect must not scramble string/brace state
+const textBlockCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class TextBlockWebMvcTest {
+    @Test
+    void shouldParseTextBlockThenAssert() throws Exception {
+        String json = """
+                {
+                    "name": "John Doe",
+                    "note": "// not a comment"
+                }
+                """;
+        mockMvc.perform(post("/api/v1/customers").content(json))
+            .andExpect(status().isCreated());
+    }
+
+    @Test
+    void secondMethodMustNotBeScrambled() {
+        assertThat(service.count()).isEqualTo(1);
+    }
+}
+`;
+const res12 = TestQualityScanner.scan([{ path: 'src/test/java/TextBlockWebMvcTest.java', content: textBlockCode }]);
+assert.strictEqual(res12.isValid, true, 'Java 21 text block + andExpect must be valid');
+assert.strictEqual(res12.violations.length, 0, 'Text block must not scramble subsequent assertions or methods');
+console.log('✅ Test 12 Passed: Java 21 text blocks handled without string-state corruption');
+
+// 13. Java char literals ('"', '}') must not corrupt string or brace matching
+const charLiteralCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class CharLiteralTest {
+    @Test
+    void shouldHandleCharLiterals() {
+        char quote = '"';
+        char brace = '}';
+        assertThat(quote).isNotEqualTo(brace);
+    }
+}
+`;
+const res13 = TestQualityScanner.scan([{ path: 'src/test/java/CharLiteralTest.java', content: charLiteralCode }]);
+assert.strictEqual(res13.isValid, true);
+assert.strictEqual(res13.violations.length, 0);
+console.log('✅ Test 13 Passed: Java char literals (quote/brace) do not corrupt scanner');
+
+// 14. Domain helper methods starting with should* must NOT spoof ASSERTION_REGEX
+const shouldHelperSpoofCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class ShouldHelperSpoofTest {
+    @Test
+    void testWithoutAssertions() {
+        boolean allowed = creditService.shouldAllowWithdrawal(100);
+    }
+}
+`;
+const res14 = TestQualityScanner.scan([{ path: 'src/test/java/ShouldHelperSpoofTest.java', content: shouldHelperSpoofCode }]);
+assert.strictEqual(res14.isValid, false, 'shouldAllowWithdrawal() without assertion must fail NO_ASSERTIONS');
+assert.ok(res14.violations.some((v) => v.rule === 'NO_ASSERTIONS'));
+console.log('✅ Test 14 Passed: should* domain helpers do not bypass NO_ASSERTIONS');
+
+// 15. Tautology edge cases: .as(...)/.describedAs(...), lambda message suppliers, string-with-comma args
+const edgeTautologyCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class EdgeTautologyTest {
+    @Test
+    void shouldCatchDescribedAndSupplierTautologies() {
+        assertThat(true).as("always true").isTrue();
+        assertEquals(1, 1, () -> "msg " + 42);
+        assertEquals("a, b", "a, b");
+    }
+
+    @Test
+    void shouldCatchDescribedStandaloneNotNull() {
+        var x = service.find();
+        assertThat(x).describedAs("exists").isNotNull();
+    }
+}
+`;
+const res15 = TestQualityScanner.scan([{ path: 'src/test/java/EdgeTautologyTest.java', content: edgeTautologyCode }]);
+assert.strictEqual(res15.isValid, true);
+assert.strictEqual(res15.summary.tautologyAssertionCount, 4, `Expected 4 edge tautology warnings, got ${res15.summary.tautologyAssertionCount}`);
+console.log('✅ Test 15 Passed: .as()/.describedAs(), lambda suppliers & comma-strings handled cleanly');
+
 console.log('\n========================================================================');
-console.log('🎉 ALL TEST QUALITY SCANNER CONTRACT TESTS PASSED (11/11)!');
+console.log('🎉 ALL TEST QUALITY SCANNER CONTRACT TESTS PASSED (15/15)!');
 console.log('========================================================================');

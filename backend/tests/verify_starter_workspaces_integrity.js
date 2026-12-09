@@ -151,7 +151,7 @@ function loadMutationChallenges() {
     return ChallengeCatalogLoader.loadMutationChallenges();
   }
   assert.ok(fs.existsSync(MUT_DIR_PATH) && fs.statSync(MUT_DIR_PATH).isDirectory(), `Missing JSON catalog directory: ${MUT_DIR_PATH}`);
-  const shardFiles = fs.readdirSync(MUT_DIR_PATH).filter(f => f.endsWith('.json')).sort((a, b) => a.localeCompare(b));
+  const shardFiles = fs.readdirSync(MUT_DIR_PATH).filter(f => f.endsWith('.json')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   assert.strictEqual(shardFiles.length, 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
   return shardFiles.flatMap(shard =>
     loadAndValidateJsonCatalog(path.join(MUT_DIR_PATH, shard), `mutation_challenges/${shard}`)

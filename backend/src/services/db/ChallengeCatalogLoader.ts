@@ -100,7 +100,7 @@ export class ChallengeCatalogLoader {
     const shardFiles = fs
       .readdirSync(dirPath)
       .filter((name) => name.endsWith('.json'))
-      .sort((a, b) => a.localeCompare(b));
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
     if (shardFiles.length === 0) {
       throw new Error(`[CATALOG_SCHEMA_ERROR] No JSON shard files found in ${dirPath}`);

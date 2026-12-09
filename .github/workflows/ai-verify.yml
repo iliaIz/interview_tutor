@@ -113,6 +113,10 @@ jobs:
         working-directory: backend
         run: npm run test:practice:ast-verifier
 
+      - name: Run Test Quality Scanner Contract Tests
+        working-directory: backend
+        run: npm run test:practice:scanner
+
       - name: Install Frontend Dependencies
         working-directory: frontend
         run: npm ci
