@@ -1,6 +1,7 @@
 import React from 'react';
 import { CodingChallenge } from '../../types/practice';
 import { getDifficultyColor } from './PracticeCatalogConstants';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from './mutationConstants';
 import {
   Clock,
   CheckCircle2,
@@ -32,6 +33,8 @@ export const PracticeChallengeInspector: React.FC<Props> = ({
 }) => {
   const isRefactoring = activeChallenge.category === 'refactoring_kata' || Boolean(activeChallenge.smellsChecklist?.length);
   const isTesting = activeChallenge.track === 'testing_mutation' || activeChallenge.category === 'testing_mutation';
+  const mutantCount = activeChallenge.mutants?.length ?? activeChallenge.mutantCount ?? 0;
+  const requiredMutationScore = activeChallenge.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
 
   return (
     <div className="lg:col-span-7 bg-white/95 border border-pastel-border/80 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5 sticky top-20 self-start">
@@ -141,8 +144,8 @@ export const PracticeChallengeInspector: React.FC<Props> = ({
             <span>Инварианты мутационного тестирования (PITest SOTA)</span>
           </h4>
           <ul className="space-y-1 text-slate-700 font-sans list-disc pl-4 leading-relaxed text-[11px]">
-            <li><strong>PITest Gregor Mutators:</strong> В исходный код инжектируются 5 мутантов (границы условий, пропуск вызовов, инверсия логики).</li>
-            <li><strong>Killer Assertions:</strong> Ваш тест-сьют должен обнаружить и уничтожить 100% мутантов без ложных срабатываний.</li>
+            <li><strong>PITest Gregor Mutators:</strong> Количество инжектируемых мутантов: {mutantCount} (границы условий, пропуск вызовов, инверсия логики).</li>
+            <li><strong>Killer Assertions:</strong> Ваш тест-сьют должен обнаружить и уничтожить не менее {requiredMutationScore}% мутантов без ложных срабатываний.</li>
             <li><strong>Суб-150мс JVM Sandbox:</strong> Чистые Java 21 тесты без медленных внешних контейнеров с мгновенной обратной связью.</li>
           </ul>
         </div>

@@ -136,6 +136,7 @@ export interface CodingChallenge {
   idiomRequirements?: JavaIdiomRequirements;
   challengeMode?: 'machine_coding' | 'write_the_tests';
   requiredMutationScore?: number;
+  mutantCount?: number;
   mutants?: MutantDefinition[];
   astRules?: string[];
   hints?: string[];

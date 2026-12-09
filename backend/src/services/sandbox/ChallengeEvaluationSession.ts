@@ -20,7 +20,7 @@ import {
 import { ChallengeSubmissionRepository } from './ChallengeSubmissionRepository';
 import { JvmExecutionService, MutationExecutionRequest, SandboxExecutionRequest, SandboxExecutionResponse } from './JvmExecutionService';
 import { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
-import { JvmMutationEngine } from './JvmMutationEngine';
+import { DEFAULT_REQUIRED_MUTATION_SCORE, JvmMutationEngine, MutationExecutionResponse } from './JvmMutationEngine';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
 export interface TerminalEvaluationVerdict {
@@ -179,53 +179,69 @@ export class ChallengeEvaluationSession {
     yield { gate: 'AST_INVARIANTS', status: 'PASSED', progressPercent: 40, payload: { astViolations: [] }, timestamp: Date.now() };
     if (input.abortSignal?.aborted) return;
 
-    // Gate 3: MUTATION_TESTS
+    // Gate 3: MUTATION_TESTS (fail-closed: runner exceptions / zero-mutant reports abort Gates 4-5)
     yield { gate: 'MUTATION_TESTS', status: 'RUNNING', progressPercent: 50, timestamp: Date.now() };
     const mutants = manifest?.mutants;
+    const hasMutationSuite = Boolean(mutants && mutants.length > 0);
+    const requiredMutationScore = manifest?.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
     let mutationScorePayload: EvaluationMutationScorePayload | undefined;
     let mutationPassed = true;
 
-    if (mutants && mutants.length > 0) {
+    if (hasMutationSuite && mutants) {
+      let mutResult: MutationExecutionResponse | undefined;
+      let mutationFailureReason: string | undefined;
+
       try {
-        const requiredScore = manifest?.requiredMutationScore ?? 75;
-        const mutResult = await mutationRunner({ challengeId, files, mutants, requiredScore, skipPreScan: true });
-        mutationPassed = mutResult.passedThreshold;
+        mutResult = await mutationRunner({ challengeId, files, mutants, requiredScore: requiredMutationScore, skipPreScan: true });
         mutationScorePayload = {
           killedMutants: mutResult.killedCount,
           totalMutants: mutResult.totalMutants,
           percentage: mutResult.mutationScore
         };
 
-        if (!mutResult.passedThreshold) {
-          if (input.abortSignal?.aborted) return;
-          const mutError = `Мутационное тестирование не пройдено (${mutResult.mutationScore}% < ${requiredScore}%)`;
-          const mutEval = {
-            compilationStatus: { isCompilable: true, syntaxErrors: sandboxResult.syntaxErrors || [] },
-            virtualExecutionResult: { passCount: passedCount, failCount: failedCount, testCases: sandboxResult.testResults || [] },
-            mutationScore: mutationScorePayload,
-            scoreBreakdown: { overallScore: mutResult.mutationScore, summaryReview: mutError }
-          };
-          repo.persistSubmission({
-            challengeId, userId, files, activePhase, status: 'FAILED', score: mutResult.mutationScore,
-            evaluation: { sandboxResult, astViolations, ...mutEval },
-            timeSpentSeconds
-          });
-          this.terminalVerdict = { status: 'FAILED', score: mutResult.mutationScore, evaluation: mutEval, timeSpentSeconds };
-          yield {
-            gate: 'MUTATION_TESTS', status: 'FAILED', progressPercent: 60,
-            payload: { mutationScore: mutationScorePayload, evaluation: mutEval, error: mutError },
-            timestamp: Date.now()
-          };
-          return;
+        const validMutants = mutResult.validMutants ?? mutResult.totalMutants;
+        if (!(validMutants > 0)) {
+          mutationFailureReason = `Мутационный раннер не сгенерировал ни одного валидного мутанта (fail-closed)${mutResult.error ? `: ${mutResult.error}` : '.'}`;
+        } else if (mutResult.error) {
+          mutationFailureReason = `Ошибка мутационного раннера: ${mutResult.error}`;
+        } else {
+          mutationPassed = mutResult.passedThreshold;
         }
       } catch (mutErr: any) {
-        console.warn('⚠️ Gate 3 mutation error:', mutErr?.message);
+        mutationFailureReason = `Исключение мутационного раннера: ${mutErr?.message || 'неизвестная ошибка'}`;
+      }
+
+      if (mutationFailureReason) mutationPassed = false;
+
+      if (!mutationPassed) {
+        if (input.abortSignal?.aborted) return;
+        const mutationScore = mutResult?.mutationScore ?? 0;
+        const mutError = mutationFailureReason
+          || `Мутационное тестирование не пройдено (${mutationScore}% < ${requiredMutationScore}%)`;
+        const mutEval = {
+          compilationStatus: { isCompilable: true, syntaxErrors: sandboxResult.syntaxErrors || [] },
+          virtualExecutionResult: { passCount: passedCount, failCount: failedCount, testCases: sandboxResult.testResults || [] },
+          mutationScore: mutationScorePayload,
+          scoreBreakdown: { overallScore: mutationScore, summaryReview: mutError }
+        };
+        repo.persistSubmission({
+          challengeId, userId, files, activePhase, status: 'FAILED', score: mutationScore,
+          evaluation: { sandboxResult, astViolations, ...mutEval },
+          timeSpentSeconds
+        });
+        this.terminalVerdict = { status: 'FAILED', score: mutationScore, evaluation: mutEval, timeSpentSeconds };
+        yield {
+          gate: 'MUTATION_TESTS', status: 'FAILED', progressPercent: 60,
+          payload: { mutationScore: mutationScorePayload, evaluation: mutEval, error: mutError },
+          timestamp: Date.now()
+        };
+        return;
       }
     }
 
     yield {
       gate: 'MUTATION_TESTS',
-      status: mutationPassed ? 'PASSED' : 'SKIPPED',
+      status: hasMutationSuite ? 'PASSED' : 'SKIPPED',
       progressPercent: 60,
       payload: { mutationScore: mutationScorePayload },
       timestamp: Date.now()

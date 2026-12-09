@@ -21,6 +21,7 @@ import { normalizePracticeContext } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
 import { useAppStore } from '../../store/useAppStore';
 import { MutantDiffInspector } from './MutantDiffInspector';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from './mutationConstants';
 
 interface MutationRadarWidgetProps {
   report: MutationExecutionResponse;
@@ -29,22 +30,25 @@ interface MutationRadarWidgetProps {
 
 export const MutationRadarWidget: React.FC<MutationRadarWidgetProps> = ({
   report,
-  requiredScore = 85
+  requiredScore: requiredScoreProp
 }) => {
   const [expandedMutantId, setExpandedMutantId] = useState<string | null>(null);
-
-  const isPassed = report.baselinePassed && report.mutationScore >= requiredScore;
-  const scoreColor = isPassed
-    ? 'from-emerald-500 to-teal-500 text-emerald-400'
-    : report.mutationScore >= 50
-    ? 'from-amber-500 to-yellow-500 text-amber-400'
-    : 'from-rose-500 to-pink-500 text-rose-400';
 
   const sendMessage = usePracticeTutorStore((s) => s.sendMessage);
   const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
   const practiceWorkspaceFiles = useAppStore((s) => s.practiceWorkspaceFiles);
   const activeWorkspaceFileIndex = useAppStore((s) => s.activeWorkspaceFileIndex);
   const currentFile = practiceWorkspaceFiles[activeWorkspaceFileIndex] || practiceWorkspaceFiles[0];
+
+  const requiredScore = requiredScoreProp
+    ?? activePracticeChallenge?.requiredMutationScore
+    ?? DEFAULT_REQUIRED_MUTATION_SCORE;
+  const isPassed = report.baselinePassed && report.mutationScore >= requiredScore;
+  const scoreColor = isPassed
+    ? 'from-emerald-500 to-teal-500 text-emerald-400'
+    : report.mutationScore >= 50
+    ? 'from-amber-500 to-yellow-500 text-amber-400'
+    : 'from-rose-500 to-pink-500 text-rose-400';
 
   const handleAskTutorAboutMutant = (mutant: MutantResult) => {
     const { persona, assistanceLevel } = usePracticeTutorStore.getState();

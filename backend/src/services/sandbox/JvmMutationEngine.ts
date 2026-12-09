@@ -2,6 +2,9 @@ import { AstSecurityScanner } from './AstSecurityScanner';
 import { TestQualityScanner, TestQualityViolation } from './TestQualityScanner';
 import { JvmDaemonClient } from './JvmDaemonClient';
 
+/** Single source of truth for the mutation pass threshold when a manifest omits requiredMutationScore. */
+export const DEFAULT_REQUIRED_MUTATION_SCORE = 85;
+
 export interface MutantDefinition {
   id: string;
   name: string;
@@ -64,7 +67,7 @@ export class JvmMutationEngine {
   public static async execute(request: MutationExecutionRequest): Promise<MutationExecutionResponse> {
     JvmDaemonClient.ensureCompiled();
     const startTime = Date.now();
-    const requiredScore = request.requiredScore || 85;
+    const requiredScore = request.requiredScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
 
     let qualityViolations: TestQualityViolation[] = [];
 

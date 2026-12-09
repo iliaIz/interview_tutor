@@ -11,6 +11,7 @@ import { AstAuditService } from '../services/astAuditService';
 import { DynamicTaskGenerator } from '../services/dynamicTaskGenerator';
 import { handleEvaluationStream } from './practiceSseAdapter';
 import { PracticeChallengeCatalog } from '../services/practice/PracticeChallengeCatalog';
+import { redactPublicChallengeSecrets } from '../services/practice/publicChallengeView';
 import { UnknownChallengeError, WorkspaceValidationError } from '../services/sandbox/ChallengeSubmissionRepository';
 
 const router = Router();
@@ -35,7 +36,7 @@ router.get('/challenges', requireAuthenticatedUser, (req, res) => {
       { category: category as string | undefined, track: track as string | undefined },
       userId
     );
-    res.json(result);
+    res.json(redactPublicChallengeSecrets(result));
   } catch (err: any) {
     console.error('Error fetching practice challenges:', err);
     res.status(500).json({ error: err.message });
@@ -50,7 +51,7 @@ router.get('/challenges/:id', requireAuthenticatedUser, (req, res) => {
     if (!details) {
       return res.status(404).json({ error: 'Coding challenge not found' });
     }
-    res.json(details);
+    res.json(redactPublicChallengeSecrets(details));
   } catch (err: any) {
     console.error('Error fetching challenge by ID:', err);
     res.status(500).json({ error: err.message });

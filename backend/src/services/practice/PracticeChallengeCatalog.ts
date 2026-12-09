@@ -2,7 +2,7 @@
  * PracticeChallengeCatalog.ts
  * Deep domain repository for Coding Challenges, Submissions, Drafts, and Maven Scaffolding.
  * Encapsulates SQLite db.prepare queries and status resolution.
- * Cognitive Bounding SLA: <= 320 lines (Rule 8 compliant).
+ * Cognitive Bounding SLA: <= 350 lines (Rule 8 compliant).
  */
 
 import { db } from '../db';
@@ -39,6 +39,8 @@ export interface PracticeChallengeItem {
   timeLimitMinutes: number;
   shortDescription: string;
   taskCode: string;
+  requiredMutationScore?: number;
+  mutantCount?: number;
   status: 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_STARTED';
   lastScore?: number;
   lastStatus?: string;
@@ -80,7 +82,11 @@ export class PracticeChallengeCatalog {
    */
   public static listChallenges(filter: ChallengeFilter, userId: string): PracticeChallengeItem[] {
     const { category, track } = filter;
-    let query = 'SELECT id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes, short_description, task_code, updated_at FROM coding_challenges';
+    let query = `SELECT id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes,
+      short_description, task_code, updated_at,
+      CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.requiredMutationScore') END AS required_mutation_score,
+      CASE WHEN json_valid(manifest_json) THEN json_array_length(json_extract(manifest_json, '$.mutants')) END AS mutant_count
+      FROM coding_challenges`;
     const params: any[] = [];
     const whereClauses: string[] = [];
 
@@ -135,6 +141,8 @@ export class PracticeChallengeCatalog {
         timeLimitMinutes: r.time_limit_minutes,
         targetStack: r.target_stack,
         shortDescription: r.short_description,
+        requiredMutationScore: typeof r.required_mutation_score === 'number' ? r.required_mutation_score : undefined,
+        mutantCount: typeof r.mutant_count === 'number' ? r.mutant_count : undefined,
         isCompleted,
         status,
         lastScore: hasScore ? sub.score : undefined,

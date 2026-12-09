@@ -19,8 +19,24 @@ import { LANGUAGE_LOCK_INVARIANT } from '../prompts/core/languageDirectives';
 
 export { EVALUATION_JSON_SCHEMA, ConcurrencyFinding, EvaluationRequest, TestCaseResult, EvaluationResult };
 
-export function buildCodeEvaluatorSystemInstruction(dpContext?: any): string {
-  const patternDirective = dpContext ? `
+export const TESTING_COMPASS_RUBRIC = `РЕЖИМ ОЦЕНКИ: TESTING & MUTATION ARENA (кандидат пишет ТЕСТЫ, а не реализацию).
+Оценивай ИСКЛЮЧИТЕЛЬНО качество тестового сьюта кандидата; реализацию сервиса считай эталонной.
+3. ТОЧНОСТЬ АССЕРТОВ (Assertion Precision): каждый тест обязан содержать семантический ассерт (AssertJ assertThat/assertThatThrownBy, JUnit assertThrows). Тест без ассерта или с тавтологией assertTrue(true) — критический дефект.
+4. ГРАНИЦЫ И ИСКЛЮЧЕНИЯ (Boundaries): покрыты строгие границы (< / <= / = / >= / >), пустые коллекции, null, min/max, негативные сценарии и точные типы исключений.
+5. ГИГИЕНА MOCKITO (Mockito Hygiene): mock() только для внешних портов; verify() только для командных void-методов; ArgumentCaptor для сложных аргументов; никаких моков DTO/Records/value objects.
+6. НУЛЕВОЕ ИЗБЫТОЧНОЕ МОКАНИЕ (Zero Over-Mocking): предпочитай state-based проверки interaction-based; не подменяй реальную бизнес-логику моками.
+7. ДЕТЕРМИНИЗМ (Determinism): время через инжектированный Clock, Thread.sleep() запрещён, асинхронность через Awaitility.
+НЕ ОЦЕНИВАЙ в этом режиме: Loom carrier pinning, Sealed Interfaces и архитектурные паттерны прод-кода, если они не выражены в тестах.
+8. Веса Testing Compass: overallScore = (0.40 * assertion precision) + (0.30 * boundary resilience) + (0.20 * mockito hygiene) + (0.10 * determinism).`;
+
+export function buildCodeEvaluatorSystemInstruction(challenge?: {
+  track?: string;
+  challengeMode?: string;
+  designPatternContext?: any;
+}): string {
+  const dpContext = challenge?.designPatternContext;
+  const isTestingRubric = challenge?.track === 'testing_mutation' || challenge?.challengeMode === 'write_the_tests';
+  const patternDirective = dpContext && !isTestingRubric ? `
 7. ДИРЕКТИВА OVERENGINEERING SENTINEL (ДЛЯ ПАТТЕРНОВ ПРОЕКТИРОВАНИЯ):
    - Целевой паттерн задачи: ${dpContext.targetPattern}
    - Устраняемый антипаттерн / code smell: ${dpContext.antiPatternSmell?.name || 'Anti-Pattern'} (${dpContext.antiPatternSmell?.description || ''})
@@ -48,10 +64,10 @@ ${EPISTEMIC_BENEVOLENCE_AXIOM}
 ПРАВИЛА ОЦЕНКИ И ЯЗЫКОВОЙ ИНВАРИАНТ:
 1. ЯЗЫК РЕЦЕНЗИИ — СТРОГО РУССКИЙ (100% RUSSIAN REVIEW). Имена классов/методов/аннотаций сохраняй в оригинале.
 2. Виртуальное исполнение и тесты: уважай реальные результаты песочницы JVM. При упавших тестах correctnessScore <= 60, overallScore <= 68.
-3. Многопоточность и JMM: проверяй неатомарные операции, видимость, Carrier Thread Pinning в Project Loom (synchronized над I/O).
+${isTestingRubric ? TESTING_COMPASS_RUBRIC : `3. Многопоточность и JMM: проверяй неатомарные операции, видимость, Carrier Thread Pinning в Project Loom (synchronized над I/O).
 4. Архитектура и SOLID: проверяй SRP, OCP, ISP.
 5. Идиомы Java 21: Records, Pattern Matching, Sealed Interfaces, Sequenced Collections.
-6. Веса: overallScore = (0.35 * correctness) + (0.25 * concurrency) + (0.25 * architecture) + (0.15 * idioms).
+6. Веса: overallScore = (0.35 * correctness) + (0.25 * concurrency) + (0.25 * architecture) + (0.15 * idioms).`}
 ${patternDirective}
 
 OUTPUT FORMAT:
@@ -154,7 +170,7 @@ ${sandboxResult.testResults.map(t => `    <test name="${t.testName}" status="${t
   </test_runs>
 </real_sandbox_execution_proof>` : '';
 
-  const systemInstruction = buildCodeEvaluatorSystemInstruction((challenge as any).designPatternContext);
+  const systemInstruction = buildCodeEvaluatorSystemInstruction(challenge);
   const phaseInfo = challenge.phasedRequirements?.find(p => p.phase === activePhase);
   const phaseText = phaseInfo ? `Phase ${activePhase} Objective: ${phaseInfo.title}\n${phaseInfo.descriptionMarkdown}` : '';
 

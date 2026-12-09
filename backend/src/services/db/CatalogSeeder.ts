@@ -7,7 +7,7 @@ import { ChallengeCatalogLoader } from './ChallengeCatalogLoader';
  * CatalogSeeder.ts
  * Atomic, idempotent SQLite catalog seeder backed by TypeBox-validated JSON catalogs.
  * Enforces disjoint TST / DP / LLD task_code partitioning to prevent DP-01..DP-07 clobbering.
- * Cognitive bounding limit: <= 280 lines.
+ * Cognitive bounding limit: <= 350 lines.
  */
 
 const TITLE_FIXES: Record<string, string> = {
@@ -145,10 +145,18 @@ export class CatalogSeeder {
       rows.sort((a, b) => (DIFFICULTY_ORDER[a.difficulty] ?? 99) - (DIFFICULTY_ORDER[b.difficulty] ?? 99) || a.id.localeCompare(b.id));
 
     const assign = db.transaction(() => {
-      const tstRows = db.prepare(
-        "SELECT id, difficulty FROM coding_challenges WHERE COALESCE(track, '') = 'testing_mutation'"
-      ).all() as Array<{ id: string; difficulty: string }>;
-      sortStandard(tstRows).forEach((row, idx) => {
+      const tstRows = db.prepare(`
+        SELECT id, difficulty
+        FROM coding_challenges
+        WHERE COALESCE(track, '') = 'testing_mutation'
+        ORDER BY
+          COALESCE(json_extract(manifest_json, '$.curriculumOrder'), 9999) ASC,
+          CASE LOWER(COALESCE(difficulty, ''))
+            WHEN 'junior' THEN 0 WHEN 'middle' THEN 1 WHEN 'senior' THEN 2 WHEN 'lead' THEN 3 ELSE 99
+          END ASC,
+          id ASC
+      `).all() as Array<{ id: string; difficulty: string }>;
+      tstRows.forEach((row, idx) => {
         updateCodeStmt.run(`TST-${String(idx + 1).padStart(2, '0')}`, row.id);
       });
 
