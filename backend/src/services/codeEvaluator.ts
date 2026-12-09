@@ -16,17 +16,32 @@ import { EvaluationRequest, TestCaseResult, EvaluationResult } from './codeEvalu
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from '../prompts/core/sandboxDirectives';
 import { ANTI_SYCOPHANCY_DIRECTIVES, EPISTEMIC_BENEVOLENCE_AXIOM } from '../prompts/core/antiSycophancy';
 import { LANGUAGE_LOCK_INVARIANT } from '../prompts/core/languageDirectives';
+import { TESTING_COMPASS_RUBRIC } from '../prompts/core/testingEvaluatorRubric';
 
-export { EVALUATION_JSON_SCHEMA, ConcurrencyFinding, EvaluationRequest, TestCaseResult, EvaluationResult };
+export { EVALUATION_JSON_SCHEMA, ConcurrencyFinding, EvaluationRequest, TestCaseResult, EvaluationResult, TESTING_COMPASS_RUBRIC };
 
-export function buildCodeEvaluatorSystemInstruction(dpContext?: any): string {
-  const patternDirective = dpContext ? `
+export function buildCodeEvaluatorSystemInstruction(
+  dpContext?: any,
+  challenge?: Pick<CodingChallenge, 'track' | 'challengeMode'>
+): string {
+  const resolvedChallenge =
+    challenge ??
+    (dpContext && typeof dpContext === 'object' && ('track' in dpContext || 'challengeMode' in dpContext)
+      ? (dpContext as Pick<CodingChallenge, 'track' | 'challengeMode'>)
+      : undefined);
+
+  if (resolvedChallenge?.track === 'testing_mutation' || resolvedChallenge?.challengeMode === 'write_the_tests') {
+    return TESTING_COMPASS_RUBRIC;
+  }
+
+  const resolvedDpContext = resolvedChallenge === dpContext ? undefined : dpContext;
+  const patternDirective = resolvedDpContext ? `
 7. ДИРЕКТИВА OVERENGINEERING SENTINEL (ДЛЯ ПАТТЕРНОВ ПРОЕКТИРОВАНИЯ):
-   - Целевой паттерн задачи: ${dpContext.targetPattern}
-   - Устраняемый антипаттерн / code smell: ${dpContext.antiPatternSmell?.name || 'Anti-Pattern'} (${dpContext.antiPatternSmell?.description || ''})
+   - Целевой паттерн задачи: ${resolvedDpContext.targetPattern}
+   - Устраняемый антипаттерн / code smell: ${resolvedDpContext.antiPatternSmell?.name || 'Anti-Pattern'} (${resolvedDpContext.antiPatternSmell?.description || ''})
    - Оцени, избавился ли кандидат от исходного запаха кода (мутабельный Singleton, процедурный switch, жесткое связывание).
    - ШТРАФ ЗА ИЗБЫТОЧНОСТЬ (OVERENGINEERING): Если кандидат написал избыточный бойлерплейт из десятка классов там, где в Java 21 достаточно sealed interface + pattern matching switch, или где Strategy элегантно заменяется на Function<T, R> / лямбду, снижай architectureScore и объясняй это в summaryReview.
-   - СОКРАТИЧЕСКИЕ ВОПРОСЫ ПО ТРЕЙД-ОФФАМ: ${dpContext.socraticProbes?.map((p: any) => p.question).join('; ') || ''}
+   - СОКРАТИЧЕСКИЕ ВОПРОСЫ ПО ТРЕЙД-ОФФАМ: ${resolvedDpContext.socraticProbes?.map((p: any) => p.question).join('; ') || ''}
 ` : '';
 
   return `${LANGUAGE_LOCK_INVARIANT}
@@ -154,7 +169,7 @@ ${sandboxResult.testResults.map(t => `    <test name="${t.testName}" status="${t
   </test_runs>
 </real_sandbox_execution_proof>` : '';
 
-  const systemInstruction = buildCodeEvaluatorSystemInstruction((challenge as any).designPatternContext);
+  const systemInstruction = buildCodeEvaluatorSystemInstruction((challenge as any).designPatternContext, challenge);
   const phaseInfo = challenge.phasedRequirements?.find(p => p.phase === activePhase);
   const phaseText = phaseInfo ? `Phase ${activePhase} Objective: ${phaseInfo.title}\n${phaseInfo.descriptionMarkdown}` : '';
 

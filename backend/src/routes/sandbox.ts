@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import { JvmExecutionService } from '../services/sandbox/JvmExecutionService';
 
 export const sandboxRouter = Router();
@@ -41,7 +42,7 @@ sandboxRouter.post('/execute', async (req: Request, res: Response) => {
 // POST /api/sandbox/execute-mutation - Execute mutation test suite (Write-the-Tests Mode)
 sandboxRouter.post('/execute-mutation', async (req: Request, res: Response) => {
   try {
-    const { challengeId, files, mutants, requiredScore = 85 } = req.body;
+    const { challengeId, files, mutants, requiredScore = DEFAULT_REQUIRED_MUTATION_SCORE } = req.body;
 
     if (!Array.isArray(files) || files.length === 0) {
       return res.status(400).json({

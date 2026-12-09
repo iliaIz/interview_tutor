@@ -14,6 +14,7 @@ import { WorkspaceFooterBar } from './WorkspaceFooterBar';
 import { GoldenMasterDiffViewer } from './GoldenMasterDiffViewer';
 import { SandboxTestConsole } from './SandboxTestConsole';
 import { ReviewProgressConsole } from './ReviewProgressConsole';
+import { resolveRequiredMutationScore } from './mutationPolicy';
 
 /**
  * WorkspaceEditor.tsx (SOTA Late 2026 Decomposed).
@@ -172,7 +173,7 @@ export const WorkspaceEditor: React.FC = () => {
           runner.setSandboxResult(null);
           runner.setMutationResult(null);
         }}
-        requiredMutationScore={activePracticeChallenge.requiredMutationScore || 85}
+        requiredMutationScore={resolveRequiredMutationScore(activePracticeChallenge)}
       />
 
       {/* 4. Slide-Up Senior AI Review Progress Console & Stepper */}

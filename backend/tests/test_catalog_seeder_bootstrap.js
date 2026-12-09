@@ -69,7 +69,31 @@ function runTests() {
   assert.strictEqual(lldNumbers[92], 93, 'Contiguous LLD codes end at LLD-93 with zero gaps');
 
   memDb.close();
-  console.log('  ✅ Disjoint TST-01..42, DP-01..07, LLD-01..93 verified across repeated seeding boots!\n');
+  console.log('  ✅ Disjoint TST-01..42, DP-01..07, LLD-01..93 verified across repeated seeding boots!');
+
+  // 4. Spec 66 T2: CatalogSeeder.assignDisjointTaskCodes orders testing_mutation by manifest curriculumOrder
+  const orderDb = DatabaseBootstrap.createDatabase(':memory:');
+  const insertCh = orderDb.prepare(`
+    INSERT INTO coding_challenges (id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes, short_description, instructions_markdown, manifest_json)
+    VALUES (?, ?, ?, 'testing_mutation', 'testing_mutation', 'Testing', ?, 'Java 21', 20, 'Short', 'Inst', ?)
+  `);
+  insertCh.run('kata_z_unordered', 'kata_z_unordered', 'Unordered Junior', 'Junior', JSON.stringify({ id: 'kata_z_unordered' }));
+  insertCh.run('kata_senior_first', 'kata_senior_first', 'First Curriculum', 'Senior', JSON.stringify({ id: 'kata_senior_first', curriculumOrder: 1 }));
+  insertCh.run('kata_middle_second', 'kata_middle_second', 'Second Curriculum', 'Middle', JSON.stringify({ id: 'kata_middle_second', curriculumOrder: 2 }));
+
+  CatalogSeeder.assignDisjointTaskCodes(orderDb);
+  const ordered = orderDb.prepare("SELECT id, task_code FROM coding_challenges WHERE track = 'testing_mutation' ORDER BY task_code ASC").all();
+  assert.deepStrictEqual(
+    ordered.map((r) => [r.task_code, r.id]),
+    [
+      ['TST-01', 'kata_senior_first'],
+      ['TST-02', 'kata_middle_second'],
+      ['TST-03', 'kata_z_unordered']
+    ],
+    'assignDisjointTaskCodes must prioritize curriculumOrder ASC before difficulty and id'
+  );
+  orderDb.close();
+  console.log('  ✅ CatalogSeeder curriculumOrder deterministic sorting verified!\n');
 }
 
 runTests();

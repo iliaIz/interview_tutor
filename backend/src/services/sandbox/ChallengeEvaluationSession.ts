@@ -5,7 +5,7 @@
  * Cognitive Bounding Limit: <= 350 lines (Rule 8 compliant).
  */
 
-import type { CodingChallenge } from '@interview-prep/shared';
+import { DEFAULT_REQUIRED_MUTATION_SCORE, type CodingChallenge } from '@interview-prep/shared';
 import {
   EvaluationCodeFile,
   ChallengeEvaluationInput,
@@ -59,6 +59,49 @@ export class ChallengeEvaluationSession {
 
   public static persistRecord(params: PersistSubmissionParams): void {
     ChallengeSubmissionRepository.persistSubmission(params);
+  }
+
+  private recordGate3Failure(params: {
+    repo: typeof ChallengeSubmissionRepository;
+    challengeId: string;
+    userId: string;
+    files: EvaluationCodeFile[];
+    activePhase: number;
+    timeSpentSeconds: number;
+    sandboxResult: SandboxExecutionResponse;
+    astViolations: EvaluationAstViolation[];
+    mutationScorePayload: EvaluationMutationScorePayload;
+    score: number;
+    errorMessage: string;
+  }): EvaluationPipelineEvent {
+    const mutEval = {
+      compilationStatus: { isCompilable: true, syntaxErrors: params.sandboxResult.syntaxErrors || [] },
+      virtualExecutionResult: {
+        passCount: params.sandboxResult.passedCount || 0,
+        failCount: params.sandboxResult.failedCount || 0,
+        testCases: params.sandboxResult.testResults || []
+      },
+      mutationScore: params.mutationScorePayload,
+      scoreBreakdown: { overallScore: params.score, summaryReview: params.errorMessage }
+    };
+    params.repo.persistSubmission({
+      challengeId: params.challengeId,
+      userId: params.userId,
+      files: params.files,
+      activePhase: params.activePhase,
+      status: 'FAILED',
+      score: params.score,
+      evaluation: { sandboxResult: params.sandboxResult, astViolations: params.astViolations, ...mutEval },
+      timeSpentSeconds: params.timeSpentSeconds
+    });
+    this.terminalVerdict = { status: 'FAILED', score: params.score, evaluation: mutEval, timeSpentSeconds: params.timeSpentSeconds };
+    return {
+      gate: 'MUTATION_TESTS',
+      status: 'FAILED',
+      progressPercent: 60,
+      payload: { mutationScore: params.mutationScorePayload, evaluation: mutEval, error: params.errorMessage },
+      timestamp: Date.now()
+    };
   }
 
   public async *runGates(input: ChallengeEvaluationInput): AsyncIterable<EvaluationPipelineEvent> {
@@ -183,49 +226,59 @@ export class ChallengeEvaluationSession {
     yield { gate: 'MUTATION_TESTS', status: 'RUNNING', progressPercent: 50, timestamp: Date.now() };
     const mutants = manifest?.mutants;
     let mutationScorePayload: EvaluationMutationScorePayload | undefined;
-    let mutationPassed = true;
+    let mutationPassed = !(mutants && mutants.length > 0);
 
     if (mutants && mutants.length > 0) {
+      const requiredScore = manifest?.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
       try {
-        const requiredScore = manifest?.requiredMutationScore ?? 75;
         const mutResult = await mutationRunner({ challengeId, files, mutants, requiredScore, skipPreScan: true });
-        mutationPassed = mutResult.passedThreshold;
+        const totalMutants = mutResult?.totalMutants ?? 0;
+        const hasZeroMutants = totalMutants <= 0;
+        const mutScore = hasZeroMutants ? 0 : (mutResult?.mutationScore ?? 0);
         mutationScorePayload = {
-          killedMutants: mutResult.killedCount,
-          totalMutants: mutResult.totalMutants,
-          percentage: mutResult.mutationScore
+          killedMutants: mutResult?.killedCount ?? 0,
+          totalMutants,
+          percentage: mutScore
         };
 
-        if (!mutResult.passedThreshold) {
+        const failedExecution = hasZeroMutants || Boolean(mutResult?.error) || !mutResult?.passedThreshold;
+        if (failedExecution) {
+          mutationPassed = false;
           if (input.abortSignal?.aborted) return;
-          const mutError = `Мутационное тестирование не пройдено (${mutResult.mutationScore}% < ${requiredScore}%)`;
-          const mutEval = {
-            compilationStatus: { isCompilable: true, syntaxErrors: sandboxResult.syntaxErrors || [] },
-            virtualExecutionResult: { passCount: passedCount, failCount: failedCount, testCases: sandboxResult.testResults || [] },
-            mutationScore: mutationScorePayload,
-            scoreBreakdown: { overallScore: mutResult.mutationScore, summaryReview: mutError }
-          };
-          repo.persistSubmission({
-            challengeId, userId, files, activePhase, status: 'FAILED', score: mutResult.mutationScore,
-            evaluation: { sandboxResult, astViolations, ...mutEval },
-            timeSpentSeconds
+          const mutError = mutResult?.error
+            || (hasZeroMutants
+              ? 'Мутационный раннер не выполнил ни одного мутанта (0 мутантов)'
+              : `Мутационное тестирование не пройдено (${mutScore}% < ${requiredScore}%)`);
+          yield this.recordGate3Failure({
+            repo, challengeId, userId, files, activePhase, timeSpentSeconds,
+            sandboxResult, astViolations, mutationScorePayload, score: mutScore, errorMessage: mutError
           });
-          this.terminalVerdict = { status: 'FAILED', score: mutResult.mutationScore, evaluation: mutEval, timeSpentSeconds };
-          yield {
-            gate: 'MUTATION_TESTS', status: 'FAILED', progressPercent: 60,
-            payload: { mutationScore: mutationScorePayload, evaluation: mutEval, error: mutError },
-            timestamp: Date.now()
-          };
           return;
         }
+        mutationPassed = true;
       } catch (mutErr: any) {
+        mutationPassed = false;
         console.warn('⚠️ Gate 3 mutation error:', mutErr?.message);
+        if (input.abortSignal?.aborted) return;
+        const fallbackPayload: EvaluationMutationScorePayload = mutationScorePayload ?? {
+          killedMutants: 0,
+          totalMutants: mutants.length,
+          percentage: 0
+        };
+        const mutError = mutErr?.message
+          ? `Ошибка мутационного раннера: ${mutErr.message}`
+          : 'Ошибка выполнения мутационного тестирования';
+        yield this.recordGate3Failure({
+          repo, challengeId, userId, files, activePhase, timeSpentSeconds,
+          sandboxResult, astViolations, mutationScorePayload: fallbackPayload, score: 0, errorMessage: mutError
+        });
+        return;
       }
     }
 
     yield {
       gate: 'MUTATION_TESTS',
-      status: mutationPassed ? 'PASSED' : 'SKIPPED',
+      status: mutationPassed ? 'PASSED' : 'FAILED',
       progressPercent: 60,
       payload: { mutationScore: mutationScorePayload },
       timestamp: Date.now()

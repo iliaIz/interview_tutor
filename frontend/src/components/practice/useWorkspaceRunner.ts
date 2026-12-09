@@ -6,6 +6,7 @@ import { useWorkspaceAutosave } from './useWorkspaceAutosave';
 import { getCanonicalStarterFiles } from '../../services/practiceDraftResolver';
 import { useEvaluationPipeline } from './useEvaluationPipeline';
 import { ReviewProgressEvent } from '../../types/practice';
+import { resolveRequiredMutationScore } from './mutationPolicy';
 
 export type EvaluationStageState = ReviewProgressEvent;
 
@@ -75,7 +76,7 @@ export function useWorkspaceRunner() {
             challengeId: runChallengeId,
             files: practiceWorkspaceFiles,
             mutants: activePracticeChallenge.mutants || [],
-            requiredScore: activePracticeChallenge.requiredMutationScore || 85
+            requiredScore: resolveRequiredMutationScore(activePracticeChallenge)
           })
         });
 

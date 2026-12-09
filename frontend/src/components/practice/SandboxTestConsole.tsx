@@ -44,6 +44,7 @@ export interface SandboxExecutionResponse {
 
 import { MutationExecutionResponse } from '../../types/practice';
 import { MutationRadarWidget } from './MutationRadarWidget';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 
 interface SandboxTestConsoleProps {
   result: SandboxExecutionResponse | null;
@@ -58,7 +59,7 @@ export const SandboxTestConsole: React.FC<SandboxTestConsoleProps> = ({
   mutationResult,
   isRunning,
   onClose,
-  requiredMutationScore = 85
+  requiredMutationScore = DEFAULT_REQUIRED_MUTATION_SCORE
 }) => {
   const [expandedTest, setExpandedTest] = useState<string | null>(null);
 

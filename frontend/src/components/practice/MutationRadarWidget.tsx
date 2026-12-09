@@ -21,6 +21,7 @@ import { normalizePracticeContext } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
 import { useAppStore } from '../../store/useAppStore';
 import { MutantDiffInspector } from './MutantDiffInspector';
+import { resolveRequiredMutationScore } from './mutationPolicy';
 
 interface MutationRadarWidgetProps {
   report: MutationExecutionResponse;
@@ -29,19 +30,23 @@ interface MutationRadarWidgetProps {
 
 export const MutationRadarWidget: React.FC<MutationRadarWidgetProps> = ({
   report,
-  requiredScore = 85
+  requiredScore
 }) => {
   const [expandedMutantId, setExpandedMutantId] = useState<string | null>(null);
 
-  const isPassed = report.baselinePassed && report.mutationScore >= requiredScore;
+  const sendMessage = usePracticeTutorStore((s) => s.sendMessage);
+  const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
+  const effectiveRequiredScore = resolveRequiredMutationScore(
+    activePracticeChallenge,
+    requiredScore ?? report.requiredScore
+  );
+
+  const isPassed = report.baselinePassed && report.mutationScore >= effectiveRequiredScore;
   const scoreColor = isPassed
     ? 'from-emerald-500 to-teal-500 text-emerald-400'
     : report.mutationScore >= 50
     ? 'from-amber-500 to-yellow-500 text-amber-400'
     : 'from-rose-500 to-pink-500 text-rose-400';
-
-  const sendMessage = usePracticeTutorStore((s) => s.sendMessage);
-  const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
   const practiceWorkspaceFiles = useAppStore((s) => s.practiceWorkspaceFiles);
   const activeWorkspaceFileIndex = useAppStore((s) => s.activeWorkspaceFileIndex);
   const currentFile = practiceWorkspaceFiles[activeWorkspaceFileIndex] || practiceWorkspaceFiles[0];
@@ -124,7 +129,7 @@ export const MutationRadarWidget: React.FC<MutationRadarWidgetProps> = ({
           <div className="text-left">
             <div className="text-xs text-slate-400 uppercase font-semibold">Порог сдачи</div>
             <div className="text-sm font-bold text-slate-300">
-              &ge; {requiredScore}%
+              &ge; {effectiveRequiredScore}%
             </div>
           </div>
         </div>

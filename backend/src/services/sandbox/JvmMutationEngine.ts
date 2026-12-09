@@ -1,3 +1,4 @@
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import { AstSecurityScanner } from './AstSecurityScanner';
 import { TestQualityScanner, TestQualityViolation } from './TestQualityScanner';
 import { JvmDaemonClient } from './JvmDaemonClient';
@@ -64,7 +65,7 @@ export class JvmMutationEngine {
   public static async execute(request: MutationExecutionRequest): Promise<MutationExecutionResponse> {
     JvmDaemonClient.ensureCompiled();
     const startTime = Date.now();
-    const requiredScore = request.requiredScore || 85;
+    const requiredScore = request.requiredScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
 
     let qualityViolations: TestQualityViolation[] = [];
 

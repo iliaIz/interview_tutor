@@ -56,7 +56,10 @@ async function run() {
       timeLimitMinutes: 30,
       shortDescription: 'Short',
       instructionsMarkdown: 'Instructions',
-      workspaceFiles: [{ path: 'src/Test.java', content: 'class Test {}' }]
+      requiredMutationScore: 90,
+      mutants: [{ id: 'm1', name: 'M1', file: 'src/Main.java', line: 1, mutatedContent: 'class Main {}' }],
+      workspaceFiles: [{ path: 'src/Test.java', content: 'class Test {}' }],
+      referenceSolutionFiles: [{ path: 'src/SecretGoldenTest.java', content: 'class SecretGoldenTest {}' }]
     }),
     '2099-01-01 00:00:00' // Simulated future catalog re-seed timestamp
   );
@@ -120,8 +123,14 @@ async function run() {
     const kataItem = listAlice.find((c) => c.id === 'kata-t3-test');
     assert.strictEqual(kataItem.status, 'IN_PROGRESS', 'DRAFT row with null score MUST NOT misclassify as FAILED');
     assert.strictEqual(kataItem.timeSpentSeconds, 45, 'time_spent_seconds must be monotonic MAX');
+    assert.strictEqual(kataItem.mutantsCount, 1, 'List item exposes lightweight mutantsCount');
+    assert.strictEqual(kataItem.requiredMutationScore, 90, 'List item exposes requiredMutationScore');
+    assert.strictEqual('referenceSolutionFiles' in kataItem, false, 'Public list DTO MUST omit referenceSolutionFiles');
 
     const pGet = await (await fetch(`${baseUrl}/challenges/kata-t3-test`, { headers: aliceHeaders })).json();
+    assert.strictEqual('referenceSolutionFiles' in pGet.challenge, false, 'Public challenge DTO MUST redact referenceSolutionFiles');
+    const rawManifest = JSON.parse(db.prepare('SELECT manifest_json FROM coding_challenges WHERE id = ?').get('kata-t3-test').manifest_json);
+    assert.strictEqual(rawManifest.referenceSolutionFiles.length, 1, 'Server-side SQLite manifest retains referenceSolutionFiles for tutor & CI');
     assert.ok(pGet.savedDraft && pGet.savedDraft[0].content.includes('int a = 2;'));
     assert.strictEqual(pGet.activePhase, 2);
     assert.ok(typeof pGet.draftUpdatedAt === 'string' && pGet.draftUpdatedAt.endsWith('Z'), 'Must expose submission draftUpdatedAt in UTC ISO');

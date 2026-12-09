@@ -145,10 +145,26 @@ export class CatalogSeeder {
       rows.sort((a, b) => (DIFFICULTY_ORDER[a.difficulty] ?? 99) - (DIFFICULTY_ORDER[b.difficulty] ?? 99) || a.id.localeCompare(b.id));
 
     const assign = db.transaction(() => {
-      const tstRows = db.prepare(
-        "SELECT id, difficulty FROM coding_challenges WHERE COALESCE(track, '') = 'testing_mutation'"
-      ).all() as Array<{ id: string; difficulty: string }>;
-      sortStandard(tstRows).forEach((row, idx) => {
+      const tstRows = db.prepare(`
+        SELECT id
+        FROM coding_challenges
+        WHERE COALESCE(track, '') = 'testing_mutation'
+        ORDER BY
+          CASE
+            WHEN json_valid(manifest_json)
+            THEN COALESCE(CAST(json_extract(manifest_json, '$.curriculumOrder') AS INTEGER), 9999)
+            ELSE 9999
+          END ASC,
+          CASE difficulty
+            WHEN 'Junior' THEN 0
+            WHEN 'Middle' THEN 1
+            WHEN 'Senior' THEN 2
+            WHEN 'Lead' THEN 3
+            ELSE 99
+          END ASC,
+          id ASC
+      `).all() as Array<{ id: string }>;
+      tstRows.forEach((row, idx) => {
         updateCodeStmt.run(`TST-${String(idx + 1).padStart(2, '0')}`, row.id);
       });
 

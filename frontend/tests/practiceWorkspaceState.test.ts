@@ -29,6 +29,8 @@ import {
 } from '../src/components/practice/compass/compassDomains';
 import type { TutorTransportPort } from '../src/store/tutorTransport';
 import type { EvaluationResult, FileNode } from '../src/types/practice';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
+import { resolveMutantCount, resolveRequiredMutationScore } from '../src/components/practice/mutationPolicy';
 
 const noopTransport: TutorTransportPort = {
   streamChat: async () => ({ fullText: 'ok', leakDetected: false, similarity: 0 }),
@@ -200,6 +202,26 @@ function runTests(): void {
     assert.strictEqual(resolveCompassDomainKey('transactions'), 'transaction');
     assert.strictEqual(resolveCompassDomainKey('java21'), 'lld');
     console.log('  ✅ Passed: Compass 5/5 domain registry & grounding prompt');
+  }
+
+  // 7. Spec 66 T2: Mutation threshold SSOT & dynamic mutant count
+  {
+    assert.strictEqual(DEFAULT_REQUIRED_MUTATION_SCORE, 80);
+    assert.strictEqual(resolveRequiredMutationScore(null), 80);
+    assert.strictEqual(resolveRequiredMutationScore({ requiredMutationScore: 100 }), 100);
+    assert.strictEqual(resolveRequiredMutationScore({ requiredMutationScore: 75 }, 90), 90);
+    assert.strictEqual(resolveMutantCount({ mutantsCount: 4 }), 4);
+    assert.strictEqual(
+      resolveMutantCount({
+        mutants: [
+          { id: 'm1', name: 'M1', file: 'A.java', line: 1 },
+          { id: 'm2', name: 'M2', file: 'A.java', line: 2 }
+        ],
+        mutantsCount: 4
+      }),
+      2
+    );
+    console.log('  ✅ Passed: Mutation threshold SSOT & dynamic mutant count helpers');
   }
 
   console.log('\n🎉 ALL SPEC 60 PRACTICE WORKSPACE STATE TESTS PASSED!');

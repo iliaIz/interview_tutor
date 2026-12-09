@@ -39,6 +39,8 @@ export interface PracticeChallengeItem {
   timeLimitMinutes: number;
   shortDescription: string;
   taskCode: string;
+  mutantsCount?: number;
+  requiredMutationScore?: number;
   status: 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_STARTED';
   lastScore?: number;
   lastStatus?: string;
@@ -80,7 +82,11 @@ export class PracticeChallengeCatalog {
    */
   public static listChallenges(filter: ChallengeFilter, userId: string): PracticeChallengeItem[] {
     const { category, track } = filter;
-    let query = 'SELECT id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes, short_description, task_code, updated_at FROM coding_challenges';
+    let query = `
+      SELECT id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes, short_description, task_code, updated_at,
+        CASE WHEN json_valid(manifest_json) THEN COALESCE(json_array_length(manifest_json, '$.mutants'), 0) ELSE 0 END AS mutants_count,
+        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.requiredMutationScore') ELSE NULL END AS required_mutation_score
+      FROM coding_challenges`;
     const params: any[] = [];
     const whereClauses: string[] = [];
 
@@ -127,14 +133,18 @@ export class PracticeChallengeCatalog {
       const rawDiff = r.difficulty || 'Middle';
       const difficulty = rawDiff.charAt(0).toUpperCase() + rawDiff.slice(1).toLowerCase();
 
+      const { mutants_count, required_mutation_score, ...restRow } = r;
+
       return {
-        ...r,
+        ...restRow,
         difficulty,
         taskCode: r.task_code || r.id,
         track: r.track || 'lld_bigtech',
         timeLimitMinutes: r.time_limit_minutes,
         targetStack: r.target_stack,
         shortDescription: r.short_description,
+        ...(typeof mutants_count === 'number' && mutants_count > 0 ? { mutantsCount: mutants_count } : {}),
+        ...(typeof required_mutation_score === 'number' ? { requiredMutationScore: required_mutation_score } : {}),
         isCompleted,
         status,
         lastScore: hasScore ? sub.score : undefined,
@@ -163,12 +173,18 @@ export class PracticeChallengeCatalog {
 
     if (!row) {
       const txData = fetchSpringTransactionManifest(challengeIdOrSlug, userId);
-      return txData ? (txData as any) : null;
+      if (!txData) return null;
+      if (txData.challenge && typeof txData.challenge === 'object') {
+        const { referenceSolutionFiles: _redactedTxRef, ...publicTxChallenge } = txData.challenge;
+        return { ...txData, challenge: publicTxChallenge } as any;
+      }
+      return txData as any;
     }
 
     const manifest = safeJsonParse<CodingChallenge | null>(row.manifest_json, null);
     if (!manifest) return null;
-    (manifest as any).updated_at = row.updated_at;
+    const { referenceSolutionFiles: _redactedRef, ...publicManifest } = manifest;
+    (publicManifest as any).updated_at = row.updated_at;
 
     const draftRow = db.prepare(`
       SELECT files_json, active_phase, status, score, evaluation_json, time_spent_seconds, updated_at
@@ -194,7 +210,7 @@ export class PracticeChallengeCatalog {
     }
 
     return {
-      challenge: manifest,
+      challenge: publicManifest,
       savedDraft: draftFiles,
       draftUpdatedAt,
       activePhase,

@@ -135,8 +135,10 @@ export interface CodingChallenge {
   concurrencyConfig?: ConcurrencyHarnessConfig;
   idiomRequirements?: JavaIdiomRequirements;
   challengeMode?: 'machine_coding' | 'write_the_tests';
+  curriculumOrder?: number;
   requiredMutationScore?: number;
   mutants?: MutantDefinition[];
+  mutantsCount?: number;
   astRules?: string[];
   hints?: string[];
   companyTags?: string[];

@@ -171,7 +171,106 @@ async function runSpec43Tests() {
   assert.strictEqual(JSON.parse(bobSub.evaluation_json).schemaVersion, 2);
   console.log('  ✅ Gate 3 MUTATION_TESTS terminal persistence & early exit verified');
 
-  console.log('\n🎉 All Spec 43 ChallengeEvaluationSession tests PASSED!\n');
+  // 5. Spec 66 T2: Gate 3 fails closed when mutationRunner throws (never passes or reaches LLM judge)
+  let llmCalledOnThrow = false;
+  const sessionMutThrow = new ChallengeEvaluationSession({
+    submissionRepo: repo,
+    jvmRunner: async () => ({
+      success: true, isCompilable: true, compilationTimeMs: 10, executionTimeMs: 10, totalDurationMs: 20,
+      passedCount: 1, failedCount: 0, testResults: [{ testName: 'T1', status: 'PASSED', durationMs: 2 }]
+    }),
+    staticAnalyzer: () => ({ passed: true, violations: [] }),
+    mutationRunner: async () => {
+      throw new Error('Resident sandbox daemon connection lost');
+    },
+    llmJudge: async () => {
+      llmCalledOnThrow = true;
+      throw new Error('LLM judge MUST NOT run when Gate 3 throws');
+    }
+  });
+
+  const throwEvents = [];
+  for await (const ev of sessionMutThrow.runGates({
+    challengeId: 'kata-spec43-slug',
+    userId: 'tenant_carol',
+    codeFiles: [{ path: 'Main.java', content: 'public class Main {}' }],
+    activePhase: 1,
+    timeSpentSeconds: 12
+  })) {
+    throwEvents.push(ev);
+  }
+  const throwFailEv = throwEvents.find((e) => e.gate === 'MUTATION_TESTS' && e.status === 'FAILED');
+  assert.ok(throwFailEv, 'Gate 3 exception MUST emit MUTATION_TESTS FAILED (fail-closed)');
+  assert.ok(throwFailEv.payload?.error?.includes('Resident sandbox daemon connection lost'));
+  assert.strictEqual(llmCalledOnThrow, false, 'LLM judge MUST NOT be called when Gate 3 throws');
+  assert.strictEqual(sessionMutThrow.getTerminalVerdict()?.status, 'FAILED');
+  assert.strictEqual(sessionMutThrow.getTerminalVerdict()?.score, 0);
+  const carolSub = memDb.prepare('SELECT status, score FROM coding_submissions WHERE challenge_id = ? AND user_id = ?').get('kata_spec43', 'tenant_carol');
+  assert.strictEqual(carolSub?.status, 'FAILED', 'Gate 3 throw must persist FAILED status');
+  assert.strictEqual(carolSub?.score, 0);
+  console.log('  ✅ Gate 3 fail-closed on mutationRunner exception verified');
+
+  // 6. Spec 66 T2: Gate 3 fails closed on zero-mutant execution & uses DEFAULT_REQUIRED_MUTATION_SCORE (80)
+  const { DEFAULT_REQUIRED_MUTATION_SCORE } = require('@interview-prep/shared');
+  assert.strictEqual(DEFAULT_REQUIRED_MUTATION_SCORE, 80);
+  memDb.prepare('INSERT INTO coding_challenges (id, slug, manifest_json) VALUES (?, ?, ?)').run(
+    'kata_spec66_default_score',
+    'kata-spec66-default',
+    JSON.stringify({
+      id: 'kata_spec66_default_score',
+      slug: 'kata-spec66-default',
+      title: 'Default Threshold Kata',
+      category: 'testing_mutation',
+      track: 'testing_mutation',
+      badge: 'Testing',
+      difficulty: 'Middle',
+      targetStack: 'Java 21',
+      timeLimitMinutes: 20,
+      shortDescription: 'Default threshold test',
+      instructionsMarkdown: 'Solve',
+      workspaceFiles: [],
+      mutants: [{ id: 'm1', name: 'M1', file: 'Main.java', line: 2 }]
+    })
+  );
+
+  let observedDefaultRequired = null;
+  let llmCalledOnZeroMutants = false;
+  const sessionZeroMutants = new ChallengeEvaluationSession({
+    submissionRepo: repo,
+    jvmRunner: async () => ({
+      success: true, isCompilable: true, compilationTimeMs: 5, executionTimeMs: 5, totalDurationMs: 10,
+      passedCount: 1, failedCount: 0, testResults: [{ testName: 'T1', status: 'PASSED', durationMs: 2 }]
+    }),
+    staticAnalyzer: () => ({ passed: true, violations: [] }),
+    mutationRunner: async (req) => {
+      observedDefaultRequired = req.requiredScore;
+      return {
+        isMutationRun: true, baselinePassed: true, totalMutants: 0, killedCount: 0, survivedCount: 0,
+        mutationScore: 100, passedThreshold: true, requiredScore: req.requiredScore, executionTimeMs: 10, mutantResults: []
+      };
+    },
+    llmJudge: async () => {
+      llmCalledOnZeroMutants = true;
+      throw new Error('Should not run LLM on 0 mutants');
+    }
+  });
+
+  const zeroEvents = [];
+  for await (const ev of sessionZeroMutants.runGates({
+    challengeId: 'kata-spec66-default',
+    userId: 'tenant_dave',
+    codeFiles: [{ path: 'Main.java', content: 'public class Main {}' }],
+    activePhase: 1,
+    timeSpentSeconds: 10
+  })) {
+    zeroEvents.push(ev);
+  }
+  assert.strictEqual(observedDefaultRequired, 80, 'ChallengeEvaluationSession must default requiredScore to DEFAULT_REQUIRED_MUTATION_SCORE (80)');
+  assert.ok(zeroEvents.some((e) => e.gate === 'MUTATION_TESTS' && e.status === 'FAILED'), 'Zero-mutant execution must fail closed');
+  assert.strictEqual(llmCalledOnZeroMutants, false, 'LLM judge must abort on zero-mutant Gate 3 failure');
+  console.log('  ✅ Gate 3 zero-mutant fail-closed & DEFAULT_REQUIRED_MUTATION_SCORE (80) verified');
+
+  console.log('\n🎉 All Spec 43 + Spec 66 T2 ChallengeEvaluationSession tests PASSED!\n');
 }
 
 runSpec43Tests().catch((err) => {
