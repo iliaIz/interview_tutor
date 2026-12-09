@@ -94,6 +94,17 @@ jobs:
         working-directory: backend
         run: npm run build:sandbox
 
+      - name: Run Java Sandbox & Mutation Runner Integration Tests
+        working-directory: backend
+        run: |
+          node tests/test_sandbox_inner_class.js
+          node tests/test_mutation_runner.js
+          node tests/test_stillborn_mutant_handling.js
+          node tests/test_sandbox_infinite_loop_timeout.js
+          node tests/test_compiler_service_json_unicode.js
+          node tests/test_parameterized_tests.js
+          node tests/test_sandbox_runner.js
+
       - name: Run Practice LLD Resilience & Fault-Injection Tests
         working-directory: backend
         run: |
