@@ -306,7 +306,7 @@ public class EnterpriseApiGovernanceArchTest {
   const govParsed = JSON.parse(govRaw.output);
   assert(govParsed.baselinePassed === true, `Governance baseline failed: ${govParsed.error}`);
   assert(govParsed.stillbornCount === 0 && govParsed.killedCount === 2,
-    `Expected 0 stillborn and 2 killed ArchUnit mutants, got stillborn=${govParsed.stillbornCount}, killed=${govParsed.killedCount}`);
+    `Expected 0 stillborn and 2 killed ArchUnit mutants, got stillborn=${govParsed.stillbornCount}, killed=${govParsed.killedCount}, results=${JSON.stringify(govParsed.mutantResults)}`);
 
   // Candidate test with forbidden new Thread() MUST still be blocked even in write_the_tests mode
   const evilCandidateRaw = await JvmDaemonClient.runCompiler(JSON.stringify({
