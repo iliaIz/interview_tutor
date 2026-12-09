@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cold Read"
+  short_description: "Comprehension probe over specs and tickets from a fresh context"
+policy:
+  allow_implicit_invocation: false

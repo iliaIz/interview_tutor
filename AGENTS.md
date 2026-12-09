@@ -9,6 +9,7 @@
 | Topic | Pointer |
 | :--- | :--- |
 | **Issue Tracker** | See `docs/agents/issue-tracker.md` (GitHub native sub-issues & blockers) |
+| **Triage Labels** | See `docs/agents/triage-labels.md` (`ready-for-agent`, `needs-info`) |
 | **Domain Docs** | See `docs/agents/domain.md` (`GLOSSARY.md`, `docs/adr/`) |
 
 ---
