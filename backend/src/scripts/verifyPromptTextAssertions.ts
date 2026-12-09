@@ -169,7 +169,7 @@ export function runPromptTextAssertions(assert: PromptAssertFn): void {
   assert(testingTrackInstruction.includes('TESTING_COMPASS_RUBRIC'), 'testing_mutation track switches Gate 4 judge to TESTING_COMPASS_RUBRIC');
   assert(testingTrackInstruction.includes('EPISTEMIC_BENEVOLENCE_AXIOM'), 'TESTING_COMPASS_RUBRIC retains EPISTEMIC_BENEVOLENCE_AXIOM');
   assert(testingTrackInstruction.includes('НЕ снижай баллы за отсутствие Sealed Interfaces'), 'TESTING_COMPASS_RUBRIC disables Sealed Interfaces penalty for unit test katas');
-  assert.strictEqual(testingTrackInstruction, writeTestsModeInstruction, 'challengeMode=write_the_tests uses identical TESTING_COMPASS_RUBRIC');
+  assert(testingTrackInstruction === writeTestsModeInstruction, 'challengeMode=write_the_tests uses identical TESTING_COMPASS_RUBRIC');
 
   const bugChallengePrompt = buildBugChallengeSystemPrompt({
     targetTechStackPrompt: 'Java 21 LTS, Spring Boot 3.4.x',
