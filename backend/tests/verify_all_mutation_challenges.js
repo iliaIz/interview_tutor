@@ -22,10 +22,15 @@ function loadMutationChallenges() {
     const { ChallengeCatalogLoader } = require(distLoaderPath);
     return ChallengeCatalogLoader.loadMutationChallenges();
   }
-  const jsonPath = path.resolve(__dirname, '../../json/mutation_challenges.json');
-  const items = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-  assert.ok(Array.isArray(items), 'mutation_challenges.json must be a JSON array');
-  return items;
+  const shardDir = path.resolve(__dirname, '../../json/mutation_challenges');
+  assert.ok(fs.existsSync(shardDir) && fs.statSync(shardDir).isDirectory(), 'json/mutation_challenges directory must exist');
+  const shardFiles = fs.readdirSync(shardDir).filter(f => f.endsWith('.json')).sort((a, b) => a.localeCompare(b));
+  assert.ok(shardFiles.length === 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
+  return shardFiles.flatMap(f => {
+    const items = JSON.parse(fs.readFileSync(path.join(shardDir, f), 'utf-8'));
+    assert.ok(Array.isArray(items), `mutation_challenges/${f} must be a JSON array`);
+    return items;
+  });
 }
 
 const ARCHETYPE_EXPECTED_IDS = {
@@ -98,7 +103,7 @@ const combatIdSet = new Set(COMBAT_MUTATION_CHALLENGES.map(c => c.id));
 for (const [archetype, expectedIds] of Object.entries(ARCHETYPE_EXPECTED_IDS)) {
   assert.strictEqual(expectedIds.length, 5, `Archetype ${archetype} must define 5 katas`);
   for (const id of expectedIds) {
-    assert.ok(combatIdSet.has(id), `Missing ${archetype} combat kata '${id}' in mutation_challenges.json`);
+    assert.ok(combatIdSet.has(id), `Missing ${archetype} combat kata '${id}' in mutation_challenges/*.json`);
   }
 }
 

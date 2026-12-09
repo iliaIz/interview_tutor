@@ -17,7 +17,7 @@ function runTests() {
   const loaded = loadCodingChallengeCatalogs();
   assert.strictEqual(loaded.base.length, 7, 'base_challenges.json contains 7 challenges');
   assert.strictEqual(loaded.additionalLld.length, 13, 'additional_lld_challenges.json contains 13 challenges');
-  assert.strictEqual(loaded.mutation.length, 42, 'mutation_challenges.json contains 42 challenges');
+  assert.strictEqual(loaded.mutation.length, 42, 'mutation_challenges/*.json contains 42 challenges');
   assert.strictEqual(loaded.machineCoding.length, 41, 'machine_coding_challenges.json contains 41 challenges');
   assert.strictEqual(loaded.refactoring.length, 32, 'refactoring_challenges.json contains 32 challenges');
   assert.strictEqual(loaded.designPatterns.length, 7, 'design_patterns_challenges.json contains 7 challenges');

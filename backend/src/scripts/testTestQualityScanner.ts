@@ -88,6 +88,170 @@ assert.strictEqual(res4.isValid, false, 'mock(List.class) must be invalid');
 assert.ok(res4.violations.some((v) => v.rule === 'OVER_MOCKING' && v.severity === 'ERROR'));
 console.log('✅ Test 4 Passed: mock(List.class) over-mocking rejected with ERROR severity');
 
+// 5. MockMvc andExpect / andExpectAll support
+const mockMvcCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class CustomerWebMvcTest {
+    @Test
+    void shouldReturnOk() throws Exception {
+        mockMvc.perform(get("/api/customers/1"))
+            .andExpect(status().isOk())
+            .andExpectAll(jsonPath("$.id").value("1"));
+    }
+}
+`;
+const res5 = TestQualityScanner.scan([{ path: 'src/test/java/CustomerWebMvcTest.java', content: mockMvcCode }]);
+assert.strictEqual(res5.isValid, true, 'MockMvc andExpect must be accepted');
+assert.strictEqual(res5.violations.length, 0, 'MockMvc andExpect must produce 0 violations');
+console.log('✅ Test 5 Passed: MockMvc .andExpect() / .andExpectAll() accepted');
+
+// 6. Pure ArchUnit check() & should() support
+const archUnitCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class ArchLayerTest {
+    @Test
+    void shouldEnforceLayerIsolation() {
+        noClasses().that().resideInAPackage("..domain..")
+            .should().dependOnClassesThat().resideInAPackage("..service..")
+            .check(importedClasses);
+    }
+}
+`;
+const res6 = TestQualityScanner.scan([{ path: 'src/test/java/ArchLayerTest.java', content: archUnitCode }]);
+assert.strictEqual(res6.isValid, true, 'ArchUnit check() + should() must be accepted');
+assert.strictEqual(res6.violations.length, 0, 'ArchUnit rule.check() must produce 0 violations');
+console.log('✅ Test 6 Passed: Pure ArchUnit .should() + .check() accepted');
+
+// 7. assertAll, verifyNoInteractions, verifyNoMoreInteractions, BDD should(), and @TestFactory
+const advancedVerifiersCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import java.util.stream.Stream;
+class AdvancedVerifiersTest {
+    @Test
+    void shouldVerifyAllAndInteractions() {
+        var dto = service.execute();
+        assertAll(() -> assertEquals("OK", dto.status()));
+        verifyNoInteractions(auditClient);
+        verifyNoMoreInteractions(gateway);
+        then(notifier).should().notifyDone();
+    }
+
+    @TestFactory
+    Stream<DynamicContainer> verifyMatrix() {
+        return Stream.of(DynamicContainer.dynamicContainer("c", Stream.of(
+            DynamicTest.dynamicTest("t", () -> assertThat(engine.decide()).isEqualTo("PERMIT"))
+        )));
+    }
+}
+`;
+const res7 = TestQualityScanner.scan([{ path: 'src/test/java/AdvancedVerifiersTest.java', content: advancedVerifiersCode }]);
+assert.strictEqual(res7.isValid, true, 'assertAll / verifyNoInteractions / @TestFactory must be accepted');
+assert.strictEqual(res7.violations.length, 0, 'Advanced verifiers must produce 0 violations');
+console.log('✅ Test 7 Passed: assertAll, verifyNoInteractions, verifyNoMoreInteractions, should(), @TestFactory accepted');
+
+// 8. Literal self-tautologies emit TAUTOLOGY_ASSERTION WARNING (non-blocking until T12)
+const literalTautologyCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class LiteralTautologyTest {
+    @Test
+    void shouldFlagLiteralTautologies() {
+        assertThat(true).isTrue();
+        assertThat(false)
+            .isFalse();
+        assertTrue(true);
+        assertFalse(false);
+        assertEquals(true, true);
+    }
+}
+`;
+const res8 = TestQualityScanner.scan([{ path: 'src/test/java/LiteralTautologyTest.java', content: literalTautologyCode }]);
+assert.strictEqual(res8.isValid, true, 'TAUTOLOGY_ASSERTION is WARNING in T1 so isValid remains true');
+const litWarnings = res8.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'WARNING');
+assert.strictEqual(litWarnings.length, 5, `Expected 5 literal tautology warnings, got ${litWarnings.length}`);
+assert.strictEqual(res8.summary.tautologyAssertionCount, 5);
+console.log('✅ Test 8 Passed: Literal self-tautologies flagged as TAUTOLOGY_ASSERTION WARNING');
+
+// 9. Standalone assertThat(<fixture>).isNotNull() as the ONLY assertion in @Test emits WARNING
+const standaloneNotNullCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class StandaloneNotNullTest {
+    @Test
+    void shouldFlagBareNotNull() {
+        var res = service.getCustomer("1");
+        assertThat(res).isNotNull();
+    }
+
+    @Test
+    void shouldFlagMultilineBareNotNull() {
+        assertThat(service.getCustomer("2"))
+            .isNotNull();
+    }
+}
+`;
+const res9 = TestQualityScanner.scan([{ path: 'src/test/java/StandaloneNotNullTest.java', content: standaloneNotNullCode }]);
+assert.strictEqual(res9.isValid, true, 'Standalone isNotNull WARNING must not set isValid=false in T1');
+const notNullWarnings = res9.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'WARNING');
+assert.strictEqual(notNullWarnings.length, 2, `Expected 2 standalone isNotNull warnings, got ${notNullWarnings.length}`);
+console.log('✅ Test 9 Passed: Standalone assertThat(x).isNotNull() flagged as TAUTOLOGY_ASSERTION WARNING');
+
+// 10. Multi-assertion tests or chained assertions with isNotNull() must NOT be flagged
+const multiAssertionNotNullCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class MultiAssertionTest {
+    @Test
+    void shouldNotFlagWhenDomainAssertionFollows() {
+        var res = service.getCustomer("1");
+        assertThat(res).isNotNull();
+        assertThat(res.getName()).isEqualTo("Alice");
+    }
+
+    @Test
+    void shouldNotFlagWhenVerifyFollows() {
+        var res = service.getCustomer("2");
+        assertThat(res).isNotNull();
+        verify(repo).findById("2");
+    }
+
+    @Test
+    void shouldNotFlagWhenChainedAfterIsNotNull() {
+        var res = service.getCustomer("3");
+        assertThat(res)
+            .isNotNull()
+            .extracting(Customer::getName)
+            .isEqualTo("Bob");
+    }
+}
+`;
+const res10 = TestQualityScanner.scan([{ path: 'src/test/java/MultiAssertionTest.java', content: multiAssertionNotNullCode }]);
+assert.strictEqual(res10.isValid, true);
+assert.strictEqual(res10.violations.length, 0, 'Multi-assertion and chained isNotNull tests must have 0 violations');
+console.log('✅ Test 10 Passed: Multi-assertion and chained isNotNull tests not falsely flagged');
+
+// 11. Comments containing assertThat(...) or tautologies must not spoof scanner
+const commentedTestCode = `
+package com.example;
+import org.junit.jupiter.api.Test;
+class CommentedTest {
+    @Test
+    void shouldIgnoreCommentedAssertions() {
+        // TODO: assertThat(res).isEqualTo("OK");
+        /* assertThat(true).isTrue(); */
+    }
+}
+`;
+const res11 = TestQualityScanner.scan([{ path: 'src/test/java/CommentedTest.java', content: commentedTestCode }]);
+assert.strictEqual(res11.isValid, false, 'Commented-out assertion must fail with NO_ASSERTIONS');
+assert.ok(res11.violations.some((v) => v.rule === 'NO_ASSERTIONS' && v.severity === 'ERROR'));
+assert.strictEqual(res11.summary.tautologyAssertionCount, 0, 'Commented tautology must not be counted');
+console.log('✅ Test 11 Passed: Comments ignored for both NO_ASSERTIONS and TAUTOLOGY_ASSERTION');
+
 console.log('\n========================================================================');
-console.log('🎉 ALL TEST QUALITY SCANNER CONTRACT TESTS PASSED (4/4)!');
+console.log('🎉 ALL TEST QUALITY SCANNER CONTRACT TESTS PASSED (11/11)!');
 console.log('========================================================================');

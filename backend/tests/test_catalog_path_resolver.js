@@ -53,4 +53,10 @@ const simulatedDistRoutes = path.join(repoRoot, 'dist', 'routes');
 const resolvedFromDist = resolveJsonCatalogPath('company_profiles.json', simulatedDistRoutes, repoRoot);
 assert.ok(fs.existsSync(resolvedFromDist), `Must resolve correctly when called from dist/routes: ${resolvedFromDist}`);
 
+// 4. Resolve sharded mutation_challenges directory
+const mutationDirPath = resolveJsonCatalogPath('mutation_challenges', simulatedDistRoutes, repoRoot);
+assert.ok(fs.existsSync(mutationDirPath) && fs.statSync(mutationDirPath).isDirectory(), `mutation_challenges directory must be found at ${mutationDirPath}`);
+const shardFiles = fs.readdirSync(mutationDirPath).filter(f => f.endsWith('.json'));
+assert.strictEqual(shardFiles.length, 8, `Expected 8 mutation shard JSON files in ${mutationDirPath}`);
+
 console.log('✅ Catalog path resolver verified successfully across all environments.');

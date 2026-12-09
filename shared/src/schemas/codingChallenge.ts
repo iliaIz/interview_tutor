@@ -118,6 +118,8 @@ export const CodingChallengeDesignPatternContextSchema = Type.Object({
   structuralConstraints: AstBytecodeConstraintSchema
 });
 
+export const DEFAULT_REQUIRED_MUTATION_SCORE = 80;
+
 export const CodingChallengeSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   slug: Type.String({ minLength: 1 }),
@@ -125,6 +127,7 @@ export const CodingChallengeSchema = Type.Object({
   category: Type.String({ minLength: 1 }),
   track: Type.Optional(Type.String()),
   taskCode: Type.Optional(Type.String()),
+  curriculumOrder: Type.Optional(Type.Number({ minimum: 1 })),
   badge: Type.String({ minLength: 1 }),
   difficulty: ChallengeDifficultyEnum,
   targetStack: Type.Optional(Type.String()),

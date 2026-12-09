@@ -49,6 +49,24 @@ export class ChallengeCatalogLoader {
     return parsed as T[];
   }
 
+  private static parseAndValidateCatalogFile(filePath: string, label: string): CodingChallenge[] {
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`[CATALOG_SCHEMA_ERROR] ${label} root must be a JSON array`);
+    }
+
+    for (const item of parsed) {
+      if (!Value.Check(CodingChallengeSchema, item)) {
+        const firstErr = Value.Errors(CodingChallengeSchema, item).First();
+        throw new Error(
+          `[CATALOG_SCHEMA_ERROR] Invalid challenge '${item?.id ?? 'unknown'}' in ${label} at ${firstErr?.path ?? ''}: ${firstErr?.message ?? 'validation failed'}`
+        );
+      }
+    }
+    return parsed as CodingChallenge[];
+  }
+
   /**
    * Loads and strictly validates a CodingChallenge[] JSON file against CodingChallengeSchema.
    */
@@ -58,21 +76,7 @@ export class ChallengeCatalogLoader {
       console.warn(`⚠️ [ChallengeCatalogLoader] Catalog file not found: ${filePath}`);
       return [];
     }
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      throw new Error(`[CATALOG_SCHEMA_ERROR] ${filename} root must be a JSON array`);
-    }
-
-    for (const item of parsed) {
-      if (!Value.Check(CodingChallengeSchema, item)) {
-        const firstErr = Value.Errors(CodingChallengeSchema, item).First();
-        throw new Error(
-          `[CATALOG_SCHEMA_ERROR] Invalid challenge '${item?.id ?? 'unknown'}' in ${filename} at ${firstErr?.path ?? ''}: ${firstErr?.message ?? 'validation failed'}`
-        );
-      }
-    }
-    return parsed as CodingChallenge[];
+    return ChallengeCatalogLoader.parseAndValidateCatalogFile(filePath, filename);
   }
 
   public static loadBaseChallenges(catalogDir?: string): CodingChallenge[] {
@@ -83,8 +87,31 @@ export class ChallengeCatalogLoader {
     return ChallengeCatalogLoader.loadValidatedCatalog('additional_lld_challenges.json', catalogDir);
   }
 
+  /**
+   * Loads, filename-sorts, and TypeBox-validates all modular mutation shards under json/mutation_challenges/*.json.
+   */
   public static loadMutationChallenges(catalogDir?: string): CodingChallenge[] {
-    return ChallengeCatalogLoader.loadValidatedCatalog('mutation_challenges.json', catalogDir);
+    const dirPath = ChallengeCatalogLoader.resolveCatalogFile('mutation_challenges', catalogDir);
+    if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
+      console.warn(`⚠️ [ChallengeCatalogLoader] Mutation catalog directory not found: ${dirPath}`);
+      return [];
+    }
+
+    const shardFiles = fs
+      .readdirSync(dirPath)
+      .filter((name) => name.endsWith('.json'))
+      .sort((a, b) => a.localeCompare(b));
+
+    if (shardFiles.length === 0) {
+      throw new Error(`[CATALOG_SCHEMA_ERROR] No JSON shard files found in ${dirPath}`);
+    }
+
+    const combined: CodingChallenge[] = [];
+    for (const shardFile of shardFiles) {
+      const shardPath = path.join(dirPath, shardFile);
+      combined.push(...ChallengeCatalogLoader.parseAndValidateCatalogFile(shardPath, `mutation_challenges/${shardFile}`));
+    }
+    return combined;
   }
 
   public static loadMachineCodingChallenges(catalogDir?: string): CodingChallenge[] {

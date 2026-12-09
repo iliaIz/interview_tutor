@@ -26,7 +26,7 @@ const MC_JSON_PATH = path.join(ROOT_DIR, 'json/machine_coding_challenges.json');
 const REF_JSON_PATH = path.join(ROOT_DIR, 'json/refactoring_challenges.json');
 const BASE_JSON_PATH = path.join(ROOT_DIR, 'json/base_challenges.json');
 const ADD_LLD_JSON_PATH = path.join(ROOT_DIR, 'json/additional_lld_challenges.json');
-const MUT_JSON_PATH = path.join(ROOT_DIR, 'json/mutation_challenges.json');
+const MUT_DIR_PATH = path.join(ROOT_DIR, 'json/mutation_challenges');
 
 const filterArg = process.argv.find(a => a.startsWith('--filter='))?.split('=')[1]?.toLowerCase();
 
@@ -144,11 +144,25 @@ if (!filterArg || filterArg === 'mc') {
   }
 }
 
+function loadMutationChallenges() {
+  const distLoaderPath = path.resolve(__dirname, '../dist/services/db/ChallengeCatalogLoader.js');
+  if (fs.existsSync(distLoaderPath)) {
+    const { ChallengeCatalogLoader } = require(distLoaderPath);
+    return ChallengeCatalogLoader.loadMutationChallenges();
+  }
+  assert.ok(fs.existsSync(MUT_DIR_PATH) && fs.statSync(MUT_DIR_PATH).isDirectory(), `Missing JSON catalog directory: ${MUT_DIR_PATH}`);
+  const shardFiles = fs.readdirSync(MUT_DIR_PATH).filter(f => f.endsWith('.json')).sort((a, b) => a.localeCompare(b));
+  assert.strictEqual(shardFiles.length, 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
+  return shardFiles.flatMap(shard =>
+    loadAndValidateJsonCatalog(path.join(MUT_DIR_PATH, shard), `mutation_challenges/${shard}`)
+  );
+}
+
 // 3. Audit Mutation Katas (TST-01..TST-42)
 if (!filterArg || filterArg === 'mutation') {
   console.log('\n--- 3. Mutation Testing Katas (Surviving Mutants Invariant) ---');
-  const mutChallenges = loadAndValidateJsonCatalog(MUT_JSON_PATH, 'mutation_challenges.json');
-  assert.strictEqual(mutChallenges.length, 42, 'mutation_challenges.json must contain 42 challenges');
+  const mutChallenges = loadMutationChallenges();
+  assert.strictEqual(mutChallenges.length, 42, 'mutation_challenges/*.json must contain 42 challenges');
 
   for (const c of mutChallenges) {
     const testFiles = (c.workspaceFiles || []).filter(f => f.path && f.path.endsWith('Test.java'));
