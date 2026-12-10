@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, AssertJ, PITest Gregor",
     "timeLimitMinutes": 20,
     "shortDescription": "Тест дает 100% Line Coverage, но пропускает фатальный дефект. Добавьте убивающее утверждение.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация (Code Defenders)\nПеред вами тест, написанный недобросовестным разработчиком:\n- Он дает **100% Line Coverage** в JaCoCo.\n- Однако он содержит псевдо-оракул: `assertNotNull(user)` вместо проверки полей.\n- В результате **Mutant 1** выживает!\n\n### 🧪 Ваша цель:\nИзучите выжившего мутанта и добавьте точное утверждение на поле `status`, чтобы уничтожить его.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация (Code Defenders)\nПеред вами тест `AccountActivationTest`, написанный недобросовестным разработчиком:\n- Он дает **100% Line Coverage** в JaCoCo.\n- Однако он содержит псевдо-оракул: проверяет только `account.email()` вместо доменного состояния `account.status()`.\n- В результате **Mutant 1** (подмена статуса на `PENDING`) выживает!\n\n### 🧪 Ваша цель:\nИзучите выжившего мутанта и добавьте точное утверждение на поле `status`, чтобы уничтожить его.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/UserAccount.java",
@@ -26,7 +26,7 @@
       },
       {
         "path": "src/test/java/com/curriculum/reverse/AccountActivationTest.java",
-        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        // Слабый оракул (Line Hitter): покрывает строку, но не проверяет статус!\n        assertThat(account).isNotNull();\n        // TODO: Добавьте убивающее утверждение для проверки account.status(), устранив псевдо-оракул\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        // Слабый оракул (Line Hitter): проверяет только email, но не статус аккаунта!\n        assertThat(account.email()).isEqualTo(\"test@domain.com\");\n        // TODO: Добавьте убивающее утверждение для проверки account.status()\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -39,6 +39,16 @@
         "file": "src/main/java/com/curriculum/reverse/AccountActivationService.java",
         "line": 6,
         "mutatedContent": "package com.curriculum.reverse;\n\npublic class AccountActivationService {\n    public UserAccount activate(String id, String email) {\n        return new UserAccount(id, email, \"PENDING\");\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 7,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/AccountActivationTest.java",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        assertThat(account.id()).isEqualTo(\"USR-1\");\n        assertThat(account.email()).isEqualTo(\"test@domain.com\");\n        assertThat(account.status()).isEqualTo(\"ACTIVE\");\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   },
@@ -53,7 +63,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Найдите пропущенную граничную точку в существующем сьюте и уничтожьте мутанта.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nСуществующий тест проверяет балансы $50$ и $500$, но пропускает точную границу кредитного лимита $0.00$.\nМутатор заменил `balance.compareTo(BigDecimal.ZERO) < 0` на `<= 0`.\nСчет с балансом ровно $0.00$ стал считаться заблокированным!\n\n### 🧪 Ваша цель:\nДобавьте тест на нулевой баланс, чтобы убить **ConditionalsBoundaryMutator**.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nСуществующий тест проверяет обычное снятие средств, но пропускает точную границу кредитного лимита $0.00$.\nМутатор заменил `balance.compareTo(BigDecimal.ZERO) < 0` на `<= 0`.\nСчет с остатком ровно $0.00$ стал считаться заблокированным!\n\n### 🧪 Ваша цель:\nДобавьте проверку на нулевой остаток, чтобы убить **ConditionalsBoundaryMutator**.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/CreditService.java",
@@ -63,7 +73,7 @@
       },
       {
         "path": "src/test/java/com/curriculum/reverse/CreditServiceTest.java",
-        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class CreditServiceTest {\n\n    private final CreditService creditService = new CreditService();\n\n    @Test\n    @DisplayName(\"Should allow withdrawal when funds are sufficient\")\n    public void shouldAllowWithdrawal() {\n        boolean allowed = creditService.canWithdraw(new BigDecimal(\"100.00\"), new BigDecimal(\"50.00\"));\n        assertThat(allowed).isTrue();\n    }\n\n    @Test\n    @DisplayName(\"Should allow withdrawal to exact zero balance\")\n    public void shouldAllowExactZeroBalance() {\n        // TODO: Реализуйте проверки для метода shouldAllowExactZeroBalance для уничтожения целевых мутантов\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\n\npublic class CreditServiceTest {\n\n    private final CreditService creditService = new CreditService();\n\n    @Test\n    @DisplayName(\"Should allow withdrawal when funds are sufficient\")\n    public void shouldAllowWithdrawal() {\n        boolean allowed = creditService.canWithdraw(new BigDecimal(\"100.00\"), new BigDecimal(\"50.00\"));\n        assertThat(allowed).isTrue();\n    }\n\n    @Test\n    @DisplayName(\"Should handle exact zero balance withdrawal\")\n    public void shouldAllowExactZeroBalance() {\n        // TODO: Проверьте, что снятие ровно в ноль разрешено (remaining == 0)\n        assertThatCode(() -> creditService.canWithdraw(new BigDecimal(\"50.00\"), new BigDecimal(\"50.00\")))\n            .doesNotThrowAnyException();\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -76,6 +86,16 @@
         "file": "src/main/java/com/curriculum/reverse/CreditService.java",
         "line": 9,
         "mutatedContent": "package com.curriculum.reverse;\n\nimport java.math.BigDecimal;\n\npublic class CreditService {\n    public boolean canWithdraw(BigDecimal currentBalance, BigDecimal amount) {\n        BigDecimal remaining = currentBalance.subtract(amount);\n        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {\n            return false;\n        }\n        return true;\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 8,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/CreditServiceTest.java",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class CreditServiceTest {\n\n    private final CreditService creditService = new CreditService();\n\n    @Test\n    @DisplayName(\"Should allow withdrawal when funds are sufficient\")\n    public void shouldAllowWithdrawal() {\n        boolean allowed = creditService.canWithdraw(new BigDecimal(\"100.00\"), new BigDecimal(\"50.00\"));\n        assertThat(allowed).isTrue();\n    }\n\n    @Test\n    @DisplayName(\"Should allow withdrawal to exact zero balance\")\n    public void shouldAllowExactZeroBalance() {\n        boolean allowed = creditService.canWithdraw(new BigDecimal(\"50.00\"), new BigDecimal(\"50.00\"));\n        assertThat(allowed).isTrue();\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   },
@@ -90,7 +110,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 25,
     "shortDescription": "Устраните хрупкость теста: замените избыточное мокирование внутренних вызовов проверкой результата.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nТест мокает чистый внутренний хелпер `TaxCalculator`. \nПри смене алгоритма округления тест ломается, хотя публичный контракт не нарушен!\nПерепишите тест, используя реальный экземпляр хелпера, проверяя конечное состояние.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nТест мокает чистый внутренний хелпер `TaxHelper`.\nПри смене алгоритма округления тест ломается, хотя публичный контракт не нарушен!\nПерепишите тест, используя реальный экземпляр хелпера, проверяя конечное состояние.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/TaxHelper.java",
@@ -106,7 +126,7 @@
       },
       {
         "path": "src/test/java/com/curriculum/reverse/InvoiceServiceTest.java",
-        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class InvoiceServiceTest {\n\n    // Тестируем с реальным хелпером (State Testing вместо Over-Mocking)\n    private final TaxHelper realTaxHelper = new TaxHelper();\n    private final InvoiceService invoiceService = new InvoiceService(realTaxHelper);\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // 100.00 + 20.00 = 120.00\n        assertThat(total).isEqualByComparingTo(new BigDecimal(\"120.00\"));\n    \n        // TODO: Добавьте проверки граничных условий для уничтожения мутантов\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\npublic class InvoiceServiceTest {\n\n    @Mock\n    private TaxHelper taxHelper;\n\n    private InvoiceService invoiceService;\n\n    @BeforeEach\n    public void setUp() {\n        invoiceService = new InvoiceService(taxHelper);\n    }\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        when(taxHelper.calculateVat(new BigDecimal(\"100.00\"))).thenReturn(new BigDecimal(\"20.00\"));\n\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // Слабый оракул: проверяет только базовое доменное состояние\n        assertThat(total).isNotNull();\n        assertThat(total).isGreaterThan(BigDecimal.ZERO);\n        // TODO: Перепишите тест на реальный TaxHelper и проверьте точную сумму 120.00\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -119,6 +139,16 @@
         "file": "src/main/java/com/curriculum/reverse/TaxHelper.java",
         "line": 8,
         "mutatedContent": "package com.curriculum.reverse;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class TaxHelper {\n    public BigDecimal calculateVat(BigDecimal amount) {\n        return amount.multiply(new BigDecimal(\"0.10\")).setScale(2, RoundingMode.HALF_UP);\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 9,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/InvoiceServiceTest.java",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class InvoiceServiceTest {\n\n    // Тестируем с реальным хелпером (State Testing вместо Over-Mocking)\n    private final TaxHelper realTaxHelper = new TaxHelper();\n    private final InvoiceService invoiceService = new InvoiceService(realTaxHelper);\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // 100.00 + 20.00 = 120.00\n        assertThat(total).isEqualByComparingTo(new BigDecimal(\"120.00\"));\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   },
@@ -133,7 +163,7 @@
     "targetStack": "Java 21 LTS, Awaitility, Concurrency",
     "timeLimitMinutes": 25,
     "shortDescription": "Замените хрупкий недетерминированный Thread.sleep() на быстрый поллинг Awaitility.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАсинхронный воркер обновляет флаг `processed` через случайную задержку.\nТест с `Thread.sleep(50)` падает в CI при нагрузке на процессор.\nИспользуйте `org.awaitility.Awaitility` для стабильного ожидания.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАсинхронный воркер обновляет флаг `ready` через случайную задержку.\nТест со смоук-проверкой не замечает, что флаг так и не выставляется.\nИспользуйте `org.awaitility.Awaitility` для стабильного ожидания.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/AsyncWorker.java",
@@ -143,7 +173,7 @@
       },
       {
         "path": "src/test/java/com/curriculum/reverse/AsyncWorkerTest.java",
-        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport org.awaitility.Awaitility;\nimport java.time.Duration;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AsyncWorkerTest {\n\n    @Test\n    @DisplayName(\"Should reliably wait for async worker without Thread.sleep\")\n    public void shouldWaitForWorker() {\n        AsyncWorker worker = new AsyncWorker();\n        worker.triggerWork();\n\n        // Стабильный поллинг Awaitility\n        Awaitility.await()\n            .atMost(Duration.ofSeconds(1))\n            .pollInterval(Duration.ofMillis(5))\n            .untilAsserted(() -> assertThat(worker.isReady()).isTrue());\n    \n        // TODO: Добавьте проверки граничных условий для уничтожения мутантов\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThatCode;\n\npublic class AsyncWorkerTest {\n\n    @Test\n    @DisplayName(\"Should trigger async work without blocking the caller\")\n    public void shouldTriggerWork() {\n        AsyncWorker worker = new AsyncWorker();\n\n        // TODO: Замените смоук на детерминированное ожидание готовности через Awaitility\n        assertThatCode(worker::triggerWork).doesNotThrowAnyException();\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -156,6 +186,16 @@
         "file": "src/main/java/com/curriculum/reverse/AsyncWorker.java",
         "line": 14,
         "mutatedContent": "package com.curriculum.reverse;\n\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class AsyncWorker {\n    private final AtomicBoolean ready = new AtomicBoolean(false);\n\n    public void triggerWork() {\n        Thread.ofVirtual().start(() -> {\n            try {\n                Thread.sleep(10);\n            } catch (InterruptedException ignored) {}\n            // ready.set(true) удален\n        });\n    }\n\n    public boolean isReady() {\n        return ready.get();\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 10,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/AsyncWorkerTest.java",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport org.awaitility.Awaitility;\nimport java.time.Duration;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AsyncWorkerTest {\n\n    @Test\n    @DisplayName(\"Should reliably wait for async worker without Thread.sleep\")\n    public void shouldWaitForWorker() {\n        AsyncWorker worker = new AsyncWorker();\n        worker.triggerWork();\n\n        // Стабильный поллинг Awaitility\n        Awaitility.await()\n            .atMost(Duration.ofSeconds(1))\n            .pollInterval(Duration.ofMillis(5))\n            .untilAsserted(() -> assertThat(worker.isReady()).isTrue());\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   },
@@ -170,7 +210,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Защитите безопасность: добавьте верификацию записи аудита при блокировке счета.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nМутант удалил вызов `auditService.logSecurityEvent(...)`.\nСуществующий тест проверял только статус счета, поэтому мутант выжил незамеченным.\nДобавьте проверку аудита через `verify()`.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nМутант удалил вызов `auditService.logSecurityEvent(...)`.\nСуществующий тест проверял только возвращаемый статус `LOCKED`, поэтому мутант выжил незамеченным.\nДобавьте проверку записи в аудит через `verify()`.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/AuditService.java",
@@ -180,13 +220,13 @@
       },
       {
         "path": "src/main/java/com/curriculum/reverse/SecurityManager.java",
-        "content": "package com.curriculum.reverse;\n\npublic class SecurityManager {\n    private final AuditService auditService;\n\n    public SecurityManager(AuditService auditService) {\n        this.auditService = auditService;\n    }\n\n    public void lockAccount(String accountId, String reason) {\n        auditService.logSecurityEvent(accountId, \"ACCOUNT_LOCKED: \" + reason);\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\npublic class SecurityManager {\n    private final AuditService auditService;\n\n    public SecurityManager(AuditService auditService) {\n        this.auditService = auditService;\n    }\n\n    public String lockAccount(String accountId, String reason) {\n        auditService.logSecurityEvent(accountId, \"ACCOUNT_LOCKED: \" + reason);\n        return \"LOCKED\";\n    }\n}",
         "readOnly": true,
         "hidden": false
       },
       {
         "path": "src/test/java/com/curriculum/reverse/SecurityManagerTest.java",
-        "content": "package com.curriculum.reverse;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.Mockito.verify;\n\n@ExtendWith(MockitoExtension.class)\npublic class SecurityManagerTest {\n\n    @Mock\n    private AuditService auditService;\n\n    private SecurityManager securityManager;\n\n    @BeforeEach\n    public void setUp() {\n        securityManager = new SecurityManager(auditService);\n    }\n\n    @Test\n    @DisplayName(\"Should write audit security event on account lock\")\n    public void shouldLogSecurityEvent() {\n        securityManager.lockAccount(\"ACC-99\", \"SUSPICIOUS_LOGIN\");\n\n        verify(auditService).logSecurityEvent(\"ACC-99\", \"ACCOUNT_LOCKED: SUSPICIOUS_LOGIN\");\n    \n        // TODO: Добавьте проверки граничных условий для уничтожения мутантов\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@ExtendWith(MockitoExtension.class)\npublic class SecurityManagerTest {\n\n    @Mock\n    private AuditService auditService;\n\n    private SecurityManager securityManager;\n\n    @BeforeEach\n    public void setUp() {\n        securityManager = new SecurityManager(auditService);\n    }\n\n    @Test\n    @DisplayName(\"Should return LOCKED status on account lock\")\n    public void shouldReturnLockedStatus() {\n        String status = securityManager.lockAccount(\"ACC-99\", \"SUSPICIOUS_LOGIN\");\n\n        assertThat(status).isEqualTo(\"LOCKED\");\n        // TODO: Добавьте верификацию записи в аудит-лог через verify(auditService)\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -198,7 +238,17 @@
         "description": "Удаление записи в аудит-лог",
         "file": "src/main/java/com/curriculum/reverse/SecurityManager.java",
         "line": 11,
-        "mutatedContent": "package com.curriculum.reverse;\n\npublic class SecurityManager {\n    private final AuditService auditService;\n\n    public SecurityManager(AuditService auditService) {\n        this.auditService = auditService;\n    }\n\n    public void lockAccount(String accountId, String reason) {\n        // auditService.logSecurityEvent удален\n    }\n}"
+        "mutatedContent": "package com.curriculum.reverse;\n\npublic class SecurityManager {\n    private final AuditService auditService;\n\n    public SecurityManager(AuditService auditService) {\n        this.auditService = auditService;\n    }\n\n    public String lockAccount(String accountId, String reason) {\n        // auditService.logSecurityEvent удален\n        return \"LOCKED\";\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 11,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/SecurityManagerTest.java",
+        "content": "package com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n@ExtendWith(MockitoExtension.class)\npublic class SecurityManagerTest {\n\n    @Mock\n    private AuditService auditService;\n\n    private SecurityManager securityManager;\n\n    @BeforeEach\n    public void setUp() {\n        securityManager = new SecurityManager(auditService);\n    }\n\n    @Test\n    @DisplayName(\"Should write audit security event on account lock\")\n    public void shouldLogSecurityEvent() {\n        String status = securityManager.lockAccount(\"ACC-99\", \"SUSPICIOUS_LOGIN\");\n\n        assertThat(status).isEqualTo(\"LOCKED\");\n        verify(auditService).logSecurityEvent(\"ACC-99\", \"ACCOUNT_LOCKED: SUSPICIOUS_LOGIN\");\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   },
@@ -223,13 +273,13 @@
       },
       {
         "path": "src/main/java/com/curriculum/modular/shipping/ShippingService.java",
-        "content": "package com.curriculum.modular.shipping;\n\npublic class ShippingService {\n    public void scheduleDelivery() {}\n}",
+        "content": "package com.curriculum.modular.shipping;\n\nimport com.curriculum.modular.billing.BillingService;\n\npublic class ShippingService {\n    private final BillingService billingService = new BillingService();\n\n    public void scheduleDelivery() {\n        billingService.processInvoice();\n    }\n}",
         "readOnly": true,
         "hidden": false
       },
       {
         "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
-        "content": "package com.curriculum.modular;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    \n        // TODO: Добавьте проверки граничных условий для уничтожения мутантов\n        assertThat(true).isTrue();\n    }\n}",
+        "content": "package com.curriculum.modular;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain classes should be importable\")\n    public void domainClassesShouldBeImportable() {\n        // TODO: Настройте SlicesRuleDefinition...beFreeOfCycles(), чтобы защитить модульные границы\n        assertThat(classes.size()).isGreaterThan(0);\n    }\n}",
         "readOnly": false,
         "hidden": false
       }
@@ -238,10 +288,20 @@
       {
         "id": "mutant_rev_06_cyclic_import",
         "name": "CyclicDependencyMutator",
-        "description": "Внедрение циклической зависимости billing -> shipping",
+        "description": "Внедрение двунаправленной циклической зависимости BillingService <-> ShippingService",
         "file": "src/main/java/com/curriculum/modular/billing/BillingService.java",
         "line": 4,
-        "mutatedContent": "package com.curriculum.modular.billing;\n\npublic class BillingService {\n    private com.curriculum.modular.shipping.ShippingService shippingService;\n\n    public void processInvoice() {\n        if (shippingService != null) {\n            shippingService.scheduleDelivery();\n        }\n    }\n}"
+        "mutatedContent": "package com.curriculum.modular.billing;\n\nimport com.curriculum.modular.shipping.ShippingService;\n\npublic class BillingService {\n    private final ShippingService shippingService = new ShippingService();\n\n    public void processInvoice() {\n        shippingService.scheduleDelivery();\n    }\n}"
+      }
+    ],
+    "curriculumOrder": 12,
+    "requiredMutationScore": 100,
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
+        "content": "package com.curriculum.modular;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n}",
+        "readOnly": false,
+        "hidden": false
       }
     ]
   }
