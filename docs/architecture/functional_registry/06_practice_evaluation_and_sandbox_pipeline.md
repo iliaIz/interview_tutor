@@ -332,5 +332,32 @@ Handles candidate Java 21 workspace submission evaluation, orchestrating the In-
 - **Rationale & "Why":** Rule 8 decomposition keeps each stub responsibility testable; per-thread state is the only way concurrent mutant evaluations can share one JVM without cross-contamination; honest static mocking restores the JDK 21 `CALLS_REAL_METHODS` trap instead of hiding it behind source rewriting.
 - **Invariants:** `Mockito.reset()` in one thread MUST NOT clear sibling threads' mocks/stubs/static overrides. No stub may rely on global mutable registries. Un-stubbed statics return null unless `CALLS_REAL_METHODS`. ArchUnit slice/architecture checks MUST honor the caller's package patterns, not hardcoded package names. `MockMvc` MUST never return an unset/200 response when a mutated advice throws or returns null.
 
+---
+
+### 2.25 `Spec 67 T5 (#249): L0/L1 Mutation Kata Remediation & Golden Solutions (PRIM-01..06, REV-01..06)`
+- **Location:** [`01_l0_primitives.json`](file:///D:/projects/synced_with_vps/interview_tutor/json/mutation_challenges/01_l0_primitives.json), [`02_l1_reverse.json`](file:///D:/projects/synced_with_vps/interview_tutor/json/mutation_challenges/02_l1_reverse.json)
+- **What Was Done:** Added `curriculumOrder: 1..12` and `requiredMutationScore: 100`; purged every `assertThat(true).isTrue()` tautology and misleading appended TODO; weakened starters per ticket (PRIM-01 isNotNull+domain, PRIM-02 exception type only, PRIM-03 `500.00` smoke, PRIM-04 invalid-input skeleton, PRIM-05 bare `verify`, PRIM-06 construction check at `+120s`; REV-01 email-only line-hitter, REV-02 zero-balance smoke, REV-03 over-mocked `TaxHelper`, REV-04 Awaitility-free smoke, REV-05 `LOCKED`-only, REV-06 rule-free ArchUnit); synced instructions; `lockAccount` returns `"LOCKED"`; REV-06 mutant is a true bidirectional package cycle; embedded verified `referenceSolutionFiles`.
+- **Hypotheses & Intermediate Conclusions:** *Observation:* starters killed 100% of mutants (pre-solved oracle), so the arena never exercised the candidate. *Observation:* `LongAssert.isPositive()` does not exist in the sandbox AssertJ version. *Observation:* the in-memory Mockito stub cannot intercept concrete-class `@Mock` (no interface), so REV-03 keeps the mandated shape with weak assertions instead of an inert mocked oracle.
+- **Rationale & Why:** A mutation kata is pedagogically honest only if the starter compiles, passes baseline, and leaves the target mutants alive, while the golden suite provably kills 100% with zero stillborn.
+- **Failure Modes & Invariants:** Every mutant stays a full compilation unit. Starter: `baselinePassed=true`, `stillborn=0`, `mutationScore < requiredMutationScore`. Golden: `baselinePassed=true`, `stillborn=0`, `mutationScore=100`. No tautologies; shards stay under the 74 KB budget.
+
+---
+
+### 2.26 `Spec 67 T6 (#250): Legacy Seams Shard Remediation & Golden Solutions (TST-13..17)`
+- **Location:** [`03_l3_legacy_seams.json`](file:///D:/projects/synced_with_vps/interview_tutor/json/mutation_challenges/03_l3_legacy_seams.json)
+- **What Was Done:** Assigned `curriculumOrder` 13–17 and explicit thresholds (80/80/80/85/85); replaced starters with weak smoke suites (0% kill) by removing pre-solved seam scaffolding; rebuilt all 22 mutants as full compilation units differing from the original sources by exactly one semantic hunk; restored progressive TaxEngine brackets (M3 FX scale, M4 `<= 0`, M5 seasonal `subtract`); embedded deterministic golden suites (fixed `Clock`, stubbed `Random`, audit spy); synchronized instruction markdown with real seam APIs and mutant names.
+- **Hypotheses & Intermediate Conclusions:** *Observation:* appending an unconditional `throw` after `getLoggedUser()` produced a STILLBORN mutant (`unreachable statement`) - the always-throw mutation must replace the whole method body. *Observation:* starter kills of 20/40/60% came from pre-solved scaffolding, not from the mutants.
+- **Rationale & Why:** Single-hunk mutants keep each defect attributable to one semantic change (RIPR model), and an honest 0% starter baseline makes the mutation score a truthful signal.
+- **Failure Modes & Invariants:** Full-unit mutants or they are recorded STILLBORN, never SURVIVED. Starter `< requiredMutationScore` with zero stillborn; golden exactly 100%. `referenceSolutionFiles` is a partial overlay that MUST be applied onto `workspaceFiles` by path before execution.
+
+---
+
+### 2.27 `Spec 67 T7 (#251): JUnit 5 & Boundaries Shard Remediation & Golden Solutions (TST-18..22)`
+- **Location:** [`04_l3_junit5_boundaries.json`](file:///D:/projects/synced_with_vps/interview_tutor/json/mutation_challenges/04_l3_junit5_boundaries.json)
+- **What Was Done:** Assigned `curriculumOrder` 18–22 and thresholds (75/80/80/80/85); converted starters to `@ParameterizedTest`/`@CsvSource` scaffolds and removed solved assertions/tautologies; rebuilt M1–M5 as full units derived from the original sources with one targeted delta each; preserved `@Nested` GivenNewAccount smoke and `@BeforeEach` propagation; embedded verified golden suites (100% kill, zero stillborn); aligned instruction wording.
+- **Hypotheses & Intermediate Conclusions:** *Observation:* KATA-TEST-13's starter scored 100% because minimal mutants replaced sibling service methods, so one test failed against every mutant for the wrong reason. *Observation:* KATA-TEST-11's M4/M5 were permanently STILLBORN due to constructor drift in reduced records.
+- **Rationale & Why:** Precise per-mutant attribution requires full-unit mutants with exactly one semantic delta; otherwise the starter score is an artifact of unrelated failures rather than candidate work.
+- **Failure Modes & Invariants:** `ParameterizedSourceResolver` supports only primitive/String/BigDecimal/enum parameters - no custom `ArgumentConverter`. `@Nested` classes are non-static inner classes with outer→inner `@BeforeEach` propagation. Starters keep at least one mutant alive with zero tautologies; golden kills 100% with zero stillborn.
+
 
 
