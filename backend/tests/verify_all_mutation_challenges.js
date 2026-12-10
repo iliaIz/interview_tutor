@@ -99,6 +99,39 @@ assert.strictEqual(L1_REVERSE_TESTING_CHALLENGES.length, 6, 'Expected exactly 6 
 assert.strictEqual(COMBAT_MUTATION_CHALLENGES.length, 30, 'Expected exactly 30 L3 Combat challenges');
 assert.strictEqual(ALL_MUTATION_CHALLENGES.length, 42, 'Expected exactly 42 total mutation challenges');
 
+// 1.1 Assert deterministic curriculum ordering and the explicit mutation contract (Spec 67 T12)
+const orderedChallenges = [...ALL_MUTATION_CHALLENGES].sort(
+  (a, b) => (a.curriculumOrder ?? 9999) - (b.curriculumOrder ?? 9999)
+);
+orderedChallenges.forEach((challenge, index) => {
+  assert.strictEqual(
+    challenge.curriculumOrder,
+    index + 1,
+    `Challenge ${challenge.id} must have contiguous curriculumOrder ${index + 1} (got ${challenge.curriculumOrder})`
+  );
+  assert.strictEqual(
+    typeof challenge.requiredMutationScore,
+    'number',
+    `Challenge ${challenge.id} must declare an explicit requiredMutationScore`
+  );
+  assert.ok(
+    challenge.requiredMutationScore > 0 && challenge.requiredMutationScore <= 100,
+    `Challenge ${challenge.id} requiredMutationScore ${challenge.requiredMutationScore} must be in (0, 100]`
+  );
+  assert.ok(
+    Array.isArray(challenge.referenceSolutionFiles) && challenge.referenceSolutionFiles.length > 0,
+    `Challenge ${challenge.id} must embed a non-empty referenceSolutionFiles golden overlay`
+  );
+  for (const golden of challenge.referenceSolutionFiles) {
+    assert.ok(golden.path, `Challenge ${challenge.id} referenceSolutionFiles entry missing path`);
+    assert.ok(
+      typeof golden.content === 'string' && golden.content.trim().length > 0,
+      `Challenge ${challenge.id} referenceSolutionFiles '${golden.path}' must have non-empty content`
+    );
+  }
+});
+console.log(`✅ Curriculum ordering contiguous 1..${orderedChallenges.length}; thresholds and golden overlays explicit.`);
+
 const combatIdSet = new Set(COMBAT_MUTATION_CHALLENGES.map(c => c.id));
 for (const [archetype, expectedIds] of Object.entries(ARCHETYPE_EXPECTED_IDS)) {
   assert.strictEqual(expectedIds.length, 5, `Archetype ${archetype} must define 5 katas`);
@@ -140,19 +173,21 @@ for (const challenge of ALL_MUTATION_CHALLENGES) {
                        mutant.mutatedContent.includes('record ') ||
                        mutant.mutatedContent.includes('enum ');
 
-    if (isFullUnit) {
-      fullUnitMutantsCount++;
-      assert(mutant.mutatedContent.includes('class ') || mutant.mutatedContent.includes('record ') || mutant.mutatedContent.includes('interface '),
-        `Challenge ${challenge.id} mutant ${mutant.id} full-unit missing class/record/interface keyword`);
-    } else {
-      const targetFile = challenge.workspaceFiles.find(f => f.path === mutant.file);
-      assert(targetFile, `Target file ${mutant.file} not found`);
-      const lineCount = targetFile.content.split('\n').length;
-      assert(mutant.line > 0 && mutant.line <= lineCount,
-        `Challenge ${challenge.id} mutant ${mutant.id} line ${mutant.line} is out of bounds [1, ${lineCount}]`);
-    }
+    assert.ok(
+      isFullUnit,
+      `Challenge ${challenge.id} mutant ${mutant.id} must be a self-contained full compilation unit (Spec 67 T12: 100% isFullUnit)`
+    );
+    fullUnitMutantsCount++;
+    assert(mutant.mutatedContent.includes('class ') || mutant.mutatedContent.includes('record ') || mutant.mutatedContent.includes('interface '),
+      `Challenge ${challenge.id} mutant ${mutant.id} full-unit missing class/record/interface keyword`);
   }
 }
+
+assert.strictEqual(
+  fullUnitMutantsCount,
+  totalMutantsChecked,
+  `Spec 67 T12 requires isFullUnit on 100% of mutants (${fullUnitMutantsCount}/${totalMutantsChecked})`
+);
 
 console.log(`\n✅ Checked ${ALL_MUTATION_CHALLENGES.length} challenges with ${totalMutantsChecked} mutants.`);
 console.log(`   - Self-contained Full Units: ${fullUnitMutantsCount}`);

@@ -10,7 +10,7 @@ jobs:
   quality-gate:
     name: Quality Gate & Invariant Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
@@ -93,6 +93,10 @@ jobs:
       - name: Build Java Sandbox Runner
         working-directory: backend
         run: npm run build:sandbox
+
+      - name: Run Mutation Golden Gate (42 Starter + 42 Golden Real-Wire Suites)
+        working-directory: backend
+        run: npm run test:practice:mutation-golden
 
       - name: Run JFR Pinning Attribution Tests
         working-directory: backend

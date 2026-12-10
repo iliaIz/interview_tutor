@@ -3,7 +3,9 @@
 > **Document:** `02_TESTING_AND_MUTATION_ARENA.md`  
 > **Status:** Authoritative Single Source of Truth (SSOT)  
 > **Target Standard:** SOTA Late September 2026  
-> **Parent Master Architecture:** [docs/architecture.md](file:///d:/projects/interview_projects/spring/docs/architecture.md)
+> **Parent Master Architecture:** [docs/architecture.md](file:///d:/projects/interview_projects/spring/docs/architecture.md)  
+> **Mutation Runner Specs:** Spec 66 (JVM Sandbox Mutation Runner & Evaluation Gates) and Spec 67 (42-Kata Curriculum & Gold Standard Contract) - tracked in [epic #244](https://github.com/iliaIz/interview_tutor/issues/244)  
+> **Decision History:** [`docs/architecture/functional_registry/11_testing_and_mutation_arena.md`](../functional_registry/11_testing_and_mutation_arena.md)
 
 ---
 
@@ -105,6 +107,9 @@ npm --prefix backend run test:practice:resilience
 
 # Verify challenge task code integrity
 npm --prefix backend run test:practice:task-codes
+
+# Two-sided real-wire golden gate (42 starter + 42 golden suites, Spec 67 T12)
+npm --prefix backend run test:practice:mutation-golden
 
 # JFR pinning attribution guards (p99 <= 300 ms, 100-cycle leak sentinel)
 # Spec: https://github.com/iliaIz/interview_tutor/issues/258

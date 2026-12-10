@@ -153,7 +153,7 @@ assert.strictEqual(res7.isValid, true, 'assertAll / verifyNoInteractions / @Test
 assert.strictEqual(res7.violations.length, 0, 'Advanced verifiers must produce 0 violations');
 console.log('✅ Test 7 Passed: assertAll, verifyNoInteractions, verifyNoMoreInteractions, should(), @TestFactory accepted');
 
-// 8. Literal self-tautologies emit TAUTOLOGY_ASSERTION WARNING (non-blocking until T12)
+// 8. Literal self-tautologies emit blocking TAUTOLOGY_ASSERTION ERROR (T12 contract)
 const literalTautologyCode = `
 package com.example;
 import org.junit.jupiter.api.Test;
@@ -170,13 +170,13 @@ class LiteralTautologyTest {
 }
 `;
 const res8 = TestQualityScanner.scan([{ path: 'src/test/java/LiteralTautologyTest.java', content: literalTautologyCode }]);
-assert.strictEqual(res8.isValid, true, 'TAUTOLOGY_ASSERTION is WARNING in T1 so isValid remains true');
-const litWarnings = res8.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'WARNING');
-assert.strictEqual(litWarnings.length, 5, `Expected 5 literal tautology warnings, got ${litWarnings.length}`);
+assert.strictEqual(res8.isValid, false, 'TAUTOLOGY_ASSERTION is ERROR in T12 so isValid must be false');
+const litErrors = res8.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'ERROR');
+assert.strictEqual(litErrors.length, 5, `Expected 5 literal tautology errors, got ${litErrors.length}`);
 assert.strictEqual(res8.summary.tautologyAssertionCount, 5);
-console.log('✅ Test 8 Passed: Literal self-tautologies flagged as TAUTOLOGY_ASSERTION WARNING');
+console.log('✅ Test 8 Passed: Literal self-tautologies rejected as TAUTOLOGY_ASSERTION ERROR');
 
-// 9. Standalone assertThat(<fixture>).isNotNull() as the ONLY assertion in @Test emits WARNING
+// 9. Standalone assertThat(<fixture>).isNotNull() as the ONLY assertion in @Test emits ERROR
 const standaloneNotNullCode = `
 package com.example;
 import org.junit.jupiter.api.Test;
@@ -195,10 +195,10 @@ class StandaloneNotNullTest {
 }
 `;
 const res9 = TestQualityScanner.scan([{ path: 'src/test/java/StandaloneNotNullTest.java', content: standaloneNotNullCode }]);
-assert.strictEqual(res9.isValid, true, 'Standalone isNotNull WARNING must not set isValid=false in T1');
-const notNullWarnings = res9.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'WARNING');
-assert.strictEqual(notNullWarnings.length, 2, `Expected 2 standalone isNotNull warnings, got ${notNullWarnings.length}`);
-console.log('✅ Test 9 Passed: Standalone assertThat(x).isNotNull() flagged as TAUTOLOGY_ASSERTION WARNING');
+assert.strictEqual(res9.isValid, false, 'Standalone isNotNull ERROR must set isValid=false');
+const notNullErrors = res9.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'ERROR');
+assert.strictEqual(notNullErrors.length, 2, `Expected 2 standalone isNotNull errors, got ${notNullErrors.length}`);
+console.log('✅ Test 9 Passed: Standalone assertThat(x).isNotNull() rejected as TAUTOLOGY_ASSERTION ERROR');
 
 // 10. Multi-assertion tests or chained assertions with isNotNull() must NOT be flagged
 const multiAssertionNotNullCode = `
@@ -334,8 +334,8 @@ class EdgeTautologyTest {
 }
 `;
 const res15 = TestQualityScanner.scan([{ path: 'src/test/java/EdgeTautologyTest.java', content: edgeTautologyCode }]);
-assert.strictEqual(res15.isValid, true);
-assert.strictEqual(res15.summary.tautologyAssertionCount, 4, `Expected 4 edge tautology warnings, got ${res15.summary.tautologyAssertionCount}`);
+assert.strictEqual(res15.isValid, false, 'Edge tautologies are blocking ERRORs in T12');
+assert.strictEqual(res15.summary.tautologyAssertionCount, 4, `Expected 4 edge tautology errors, got ${res15.summary.tautologyAssertionCount}`);
 console.log('✅ Test 15 Passed: .as()/.describedAs(), lambda suppliers & comma-strings handled cleanly');
 
 console.log('\n========================================================================');

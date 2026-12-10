@@ -81,7 +81,7 @@ export class TestQualityScanner {
         lineNumber,
         snippet: (rawLines[lineNumber - 1] ?? '').trim(),
         message: 'Обнаружена тавтологичная проверка (self-tautology), которая всегда проходит и не тестирует поведение сервиса.',
-        severity: 'WARNING'
+        severity: 'ERROR'
       });
     };
 
@@ -263,7 +263,7 @@ export class TestQualityScanner {
             lineNumber: assertLine,
             snippet: (rawLines[assertLine - 1] ?? '').trim(),
             message: `Тестовый метод '${methodName}' содержит только проверку на not-null без проверки доменного поведения.`,
-            severity: 'WARNING'
+            severity: 'ERROR'
           });
         }
       }

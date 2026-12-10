@@ -1,0 +1,246 @@
+/**
+ * Two-Sided Real-Wire Golden Gate for the 42 Testing & Mutation katas (Spec 67 T12 / #256).
+ *
+ * For every kata ordered by `curriculumOrder` this gate executes JvmMutationEngine.execute(...)
+ * against the real ResidentSandboxDaemon / CompilerService twice:
+ *
+ *   1. Starter pass  (`workspaceFiles`):
+ *        baselinePassed === true, stillbornCount === 0,
+ *        TestQualityScanner.isValid === true, mutationScore < requiredMutationScore.
+ *   2. Golden pass   (`workspaceFiles` overlaid with `referenceSolutionFiles` BY PATH):
+ *        baselinePassed === true, stillbornCount === 0,
+ *        TestQualityScanner.isValid === true, mutationScore === 100.
+ *
+ * Design contract:
+ *   - Sequential execution, no retries, no fail-fast: every kata runs and every failure is
+ *     aggregated into the final table.
+ *   - Per-kata watchdog (GOLDEN_GATE_WATCHDOG_MS, default 180000 ms). A watchdog abort stops
+ *     further katas because the shared daemon state is no longer trustworthy.
+ *   - The ResidentSandboxDaemon is shared infrastructure and is NEVER stopped by this gate;
+ *     cleanup only releases this process's timers and forces exit if a stuck socket survives.
+ *   - Reads the 8 mutation shards through ChallengeCatalogLoader (dist), so `npm run build`
+ *     must precede this script.
+ *
+ * Cognitive limit: <= 350 lines.
+ */
+
+const path = require('path');
+
+const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngine');
+const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
+const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
+
+const TOTAL_KATAS = 42;
+const GOLDEN_SCORE = 100;
+const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
+
+/** Overlays golden files onto the starter workspace by path: replace existing, append missing. */
+function mergeReferenceSolution(workspaceFiles, referenceSolutionFiles) {
+  const byPath = new Map(workspaceFiles.map((f) => [f.path, { path: f.path, content: f.content }]));
+  for (const golden of referenceSolutionFiles || []) {
+    byPath.set(golden.path, { path: golden.path, content: golden.content });
+  }
+  return [...byPath.values()];
+}
+
+function stillbornCountOf(response) {
+  if (typeof response.stillbornCount === 'number') return response.stillbornCount;
+  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').length;
+}
+
+function stillbornIdsOf(response) {
+  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').map((m) => m.mutantId);
+}
+
+function scannerFailureDetail(scan) {
+  return scan.violations
+    .filter((v) => v.severity === 'ERROR')
+    .map((v) => `${v.rule}@${v.file}:${v.lineNumber} (${v.snippet})`)
+    .join('; ');
+}
+
+async function withWatchdog(label, factory) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`WATCHDOG: '${label}' exceeded ${WATCHDOG_MS}ms`)),
+      WATCHDOG_MS
+    );
+  });
+  try {
+    return await Promise.race([factory(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Executes one pass of one kata and returns its evidence. Never throws for assertion
+ * mismatches; only the watchdog can reject.
+ */
+async function runPass(kata, pass, files) {
+  const required = kata.requiredMutationScore;
+  const scan = TestQualityScanner.scan(files);
+  const startedAt = Date.now();
+  const response = await withWatchdog(`${kata.id}:${pass}`, () =>
+    JvmMutationEngine.execute({
+      challengeId: kata.id,
+      files,
+      mutants: kata.mutants,
+      requiredScore: required
+    })
+  );
+  const latencyMs = Date.now() - startedAt;
+  const failures = [];
+
+  if (!scan.isValid) {
+    failures.push(`[${pass}] scanner rejected suite: ${scannerFailureDetail(scan) || 'unknown ERROR'}`);
+  }
+  if (!response.baselinePassed) {
+    failures.push(`[${pass}] baseline failed: ${response.error || 'baseline test suite does not pass'}`);
+  }
+  const stillborn = stillbornCountOf(response);
+  if (stillborn > 0) {
+    failures.push(`[${pass}] stillbornCount=${stillborn} (${stillbornIdsOf(response).join(', ')})`);
+  }
+
+  if (pass === 'starter') {
+    if (typeof required !== 'number') {
+      failures.push(`[${pass}] requiredMutationScore is not explicit on kata (got ${required})`);
+    } else if (!(response.mutationScore < required)) {
+      failures.push(`[${pass}] mutationScore=${response.mutationScore} must be < requiredMutationScore=${required}`);
+    }
+  } else if (response.mutationScore !== GOLDEN_SCORE) {
+    failures.push(`[${pass}] mutationScore=${response.mutationScore} must equal ${GOLDEN_SCORE}`);
+  }
+
+  return {
+    pass,
+    latencyMs,
+    failures,
+    evidence: `score=${response.mutationScore}% killed=${response.killedCount}/${response.totalMutants} stillborn=${stillborn}`
+  };
+}
+
+function formatKataLine(entry) {
+  const icon = entry.failures.length === 0 ? '✓' : '✗';
+  const starter = entry.passes.find((p) => p.pass === 'starter');
+  const golden = entry.passes.find((p) => p.pass === 'golden');
+  const fmt = (p) => (p ? `${p.latencyMs}ms ${p.evidence.split(' ')[0].replace('score=', '')}` : 'skipped');
+  return `[${String(entry.order).padStart(2, '0')}/${TOTAL_KATAS}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}`;
+}
+
+function printSummary(results, totalLatencyMs, aborted) {
+  console.log('\n========================================================================');
+  console.log('📊 MUTATION GOLDEN GATE SUMMARY (42 katas, two-sided real wire)');
+  console.log('========================================================================');
+  console.table(
+    results.map((r) => ({
+      '#': r.order,
+      kata: r.id,
+      'starter ms': r.passes.find((p) => p.pass === 'starter')?.latencyMs ?? '-',
+      'golden ms': r.passes.find((p) => p.pass === 'golden')?.latencyMs ?? '-',
+      status: r.status
+    }))
+  );
+
+  const failed = results.filter((r) => r.status === 'FAIL' || r.status === 'SKIPPED');
+  if (failed.length > 0) {
+    console.log('❌ FAILURE EVIDENCE:');
+    for (const r of failed) {
+      for (const failure of r.failures) console.log(`  - ${r.id} (order ${r.order}): ${failure}`);
+    }
+  }
+
+  const passed = results.filter((r) => r.status === 'PASS').length;
+  console.log('------------------------------------------------------------------------');
+  console.log(`Result: ${passed}/${results.length} katas PASSED, ${failed.length} failed/skipped${aborted ? ' (ABORTED by watchdog)' : ''}`);
+  console.log(`Total gate runtime: ${(totalLatencyMs / 1000).toFixed(1)}s (${totalLatencyMs} ms)`);
+  console.log('========================================================================');
+}
+
+async function main() {
+  const all = ChallengeCatalogLoader.loadMutationChallenges();
+  const katas = all
+    .slice()
+    .sort((a, b) => (a.curriculumOrder ?? 9999) - (b.curriculumOrder ?? 9999));
+
+  console.log('========================================================================');
+  console.log('🧪 MUTATION GOLDEN GATE: 42 STARTER + 42 GOLDEN REAL-WIRE RUNS');
+  console.log('========================================================================');
+
+  const results = [];
+  const globalFailures = [];
+  if (katas.length !== TOTAL_KATAS) {
+    globalFailures.push(`Expected ${TOTAL_KATAS} katas, loaded ${katas.length}`);
+  }
+  for (let i = 0; i < katas.length; i++) {
+    if (katas[i].curriculumOrder !== i + 1) {
+      globalFailures.push(`curriculumOrder gap at index ${i}: expected ${i + 1}, got ${katas[i].curriculumOrder}`);
+    }
+  }
+
+  let aborted = false;
+  const startedAt = Date.now();
+
+  for (const kata of katas) {
+    const entry = {
+      order: kata.curriculumOrder,
+      id: kata.id,
+      passes: [],
+      failures: [],
+      status: 'PASS'
+    };
+
+    if (aborted) {
+      entry.status = 'SKIPPED';
+      entry.failures.push('skipped after watchdog abort');
+      results.push(entry);
+      console.log(`[${String(entry.order).padStart(2, '0')}/${TOTAL_KATAS}] - ${entry.id} | SKIPPED (watchdog abort)`);
+      continue;
+    }
+
+    try {
+      const starterFiles = kata.workspaceFiles.map((f) => ({ path: f.path, content: f.content }));
+      const goldenFiles = mergeReferenceSolution(kata.workspaceFiles, kata.referenceSolutionFiles);
+
+      entry.passes.push(await runPass(kata, 'starter', starterFiles));
+      entry.passes.push(await runPass(kata, 'golden', goldenFiles));
+    } catch (err) {
+      entry.failures.push(`[watchdog] ${err.message}`);
+      aborted = true;
+    }
+
+    for (const pass of entry.passes) entry.failures.push(...pass.failures);
+    if (entry.failures.length > 0) entry.status = 'FAIL';
+    results.push(entry);
+    console.log(formatKataLine(entry));
+  }
+
+  const totalLatencyMs = Date.now() - startedAt;
+  if (globalFailures.length > 0) {
+    console.error('❌ CATALOG-LEVEL FAILURES:');
+    for (const failure of globalFailures) console.error(`  - ${failure}`);
+  }
+
+  const hasFailures = globalFailures.length > 0 || results.some((r) => r.status !== 'PASS');
+  printSummary(results, totalLatencyMs, aborted);
+  return hasFailures ? 1 : 0;
+}
+
+let exitCode = 1;
+main()
+  .then((code) => {
+    exitCode = code;
+  })
+  .catch((err) => {
+    console.error('\n❌ Golden gate crashed:', err);
+    exitCode = 1;
+  })
+  .finally(() => {
+    // Guaranteed process cleanup. The shared ResidentSandboxDaemon is intentionally left
+    // running (shared infrastructure invariant); only this process's handles are released.
+    process.exitCode = exitCode;
+    const forceExit = setTimeout(() => process.exit(exitCode), 5000);
+    forceExit.unref();
+  });

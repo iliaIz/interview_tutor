@@ -3,7 +3,8 @@
  * Enforces TypeBox CodingChallengeSchema parity and Zero-Stillborn Starter Invariants across JSON catalogs:
  * 1. Machine Coding & Alfa Digital: Student-editable files must be TDD stubs (throw UnsupportedOperationException).
  * 2. Raiffeisen Track: sparse-vector must be a stub; code review katas must preserve interview defects.
- * 3. Mutation Katas: Starter tests must leave target mutants alive (surviving mutants invariant).
+ * 3. Mutation Katas: schema + 42-kata count + test-suite presence (starter honesty is
+ *    enforced on the real wire by verify_mutation_golden_gate.js).
  *
  * Works before or after `backend` TypeScript build (reads root `json/` and `@interview-prep/shared` directly).
  * Cognitive limit: <= 350 lines.
@@ -159,24 +160,16 @@ function loadMutationChallenges() {
 }
 
 // 3. Audit Mutation Katas (TST-01..TST-42)
+//    Starter honesty (surviving mutants) is enforced end-to-end on the real wire by
+//    tests/verify_mutation_golden_gate.js (starter score < requiredMutationScore).
 if (!filterArg || filterArg === 'mutation') {
-  console.log('\n--- 3. Mutation Testing Katas (Surviving Mutants Invariant) ---');
+  console.log('\n--- 3. Mutation Testing Katas (Schema, Count & Test Suite Presence) ---');
   const mutChallenges = loadMutationChallenges();
   assert.strictEqual(mutChallenges.length, 42, 'mutation_challenges/*.json must contain 42 challenges');
 
   for (const c of mutChallenges) {
     const testFiles = (c.workspaceFiles || []).filter(f => f.path && f.path.endsWith('Test.java'));
-    if (testFiles.length === 0) {
-      recordCheck(c.id, false, 'Mutation kata must contain a *Test.java file in workspaceFiles');
-      continue;
-    }
-    const testContent = testFiles.map(f => f.content || '').join('\n');
-    const hasIncompleteStarter = testContent.includes('// TODO') ||
-                                 testContent.includes('assertThat(true).isTrue()') ||
-                                 testContent.includes('// Act & Assert (candidate implementation needed)') ||
-                                 testContent.includes('// Add mutant-killing assertions') ||
-                                 !testContent.includes('assertThat');
-    recordCheck(c.id, hasIncompleteStarter, 'Starter test file must NOT kill all mutants out-of-the-box (must contain TODO / incomplete assertions)');
+    recordCheck(c.id, testFiles.length > 0, 'Mutation kata must contain a *Test.java file in workspaceFiles');
   }
 }
 
