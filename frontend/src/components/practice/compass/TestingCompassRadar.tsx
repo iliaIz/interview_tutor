@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Target, ShieldCheck, Zap, Activity, Info } from 'lucide-react';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import { useAppStore } from '../../../store/useAppStore';
 
 interface AxisMetric {
@@ -47,7 +48,7 @@ export const TestingCompassRadar: React.FC = () => {
         label: 'Мутационный скор',
         value: hasLiveRun ? mutationScore : 0,
         displayValue: latestMutationResult ? `${mutationScore}%` : 'Не запускался',
-        target: `>= ${latestMutationResult?.requiredScore ?? 85}%`,
+        target: `>= ${latestMutationResult?.requiredScore ?? DEFAULT_REQUIRED_MUTATION_SCORE}%`,
         icon: <ShieldCheck className="w-4 h-4 text-emerald-700" />,
         color: '#047857',
         description: 'Доля уничтоженных инъецированных дефектов байткода.',

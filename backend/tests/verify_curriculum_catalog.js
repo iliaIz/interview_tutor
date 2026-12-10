@@ -1,5 +1,6 @@
 const { JvmExecutionService } = require('../dist/services/sandbox/JvmExecutionService');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
+const { DEFAULT_REQUIRED_MUTATION_SCORE } = require('@interview-prep/shared');
 
 async function verifyCurriculum() {
   console.log('🧪 VERIFYING CURRICULUM LADDER (L0 Primitives & L1 Reverse Testing)...');
@@ -21,7 +22,7 @@ async function verifyCurriculum() {
       challengeId: kata.id,
       files,
       mutants: kata.mutants || [],
-      requiredScore: kata.requiredMutationScore || 85
+      requiredScore: kata.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE
     });
 
     const duration = Date.now() - start;

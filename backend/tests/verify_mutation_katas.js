@@ -11,6 +11,7 @@
 const { JvmExecutionService } = require('../dist/services/sandbox/JvmExecutionService');
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
+const { DEFAULT_REQUIRED_MUTATION_SCORE } = require('@interview-prep/shared');
 
 async function runMasterVerification() {
   console.log('========================================================================');
@@ -51,7 +52,7 @@ async function runMasterVerification() {
     const kataNum = i + 1;
     console.log(`\n[${kataNum}/${allTestingKatas.length}] Verifying: ${kata.title} (${kata.id})`);
     console.log(`  - Mutants defined: ${kata.mutants?.length || 0}`);
-    console.log(`  - Required Score: ${kata.requiredMutationScore || 85}%`);
+    console.log(`  - Required Score: ${kata.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE}%`);
 
     if (!kata.workspaceFiles || kata.workspaceFiles.length === 0) {
       throw new Error(`Kata ${kata.id} has no workspace files!`);
@@ -68,7 +69,7 @@ async function runMasterVerification() {
       challengeId: kata.id,
       files,
       mutants: kata.mutants,
-      requiredScore: kata.requiredMutationScore || 85
+      requiredScore: kata.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE
     });
 
     const elapsed = Date.now() - startTime;
