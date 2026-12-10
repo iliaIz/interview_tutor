@@ -197,9 +197,8 @@ public class MockMvc {
                             try {
                                 m.setAccessible(true);
                                 Object r = m.invoke(adviceInstance, t);
-                                handleResult(r, res);
-                                return;
-                            } catch (Exception ignored) {}
+                                if (applyAdviceResult(r, res)) return;
+                            } catch (Throwable ignored) {}
                         }
                     }
                 }
@@ -212,9 +211,8 @@ public class MockMvc {
                         try {
                             m.setAccessible(true);
                             Object r = m.invoke(adviceInstance, t);
-                            handleResult(r, res);
-                            return;
-                        } catch (Exception ignored) {}
+                            if (applyAdviceResult(r, res)) return;
+                        } catch (Throwable ignored) {}
                     }
                 }
             }
@@ -239,6 +237,19 @@ public class MockMvc {
         String pdJson = String.format("{\"type\":\"%s\",\"title\":\"%s\",\"status\":%d,\"detail\":\"%s\",\"timestamp\":\"%s\"}",
             type, title, status, msg != null ? msg : "", java.time.Instant.now());
         res.setContentAsString(pdJson);
+    }
+
+    /**
+     * Applies an advice return value only when it is renderable; a mutated advice returning
+     * null or an unsupported type must fall back to the exception-derived status.
+     */
+    private boolean applyAdviceResult(Object result, MockHttpServletResponse res) {
+        if (result == null) return false;
+        if (result instanceof ResponseEntity<?> || result instanceof ProblemDetail) {
+            handleResult(result, res);
+            return true;
+        }
+        return false;
     }
 
     private static String extractField(String json, String fieldName) {

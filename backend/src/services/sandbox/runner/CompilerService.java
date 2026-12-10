@@ -980,20 +980,7 @@ public class CompilerService {
 
             if (path != null && content != null && path.endsWith(".java")) {
                 String className = pathToClassName(path);
-                String unescaped = unescapeJson(content);
-                unescaped = unescaped
-                    .replace("UUID.randomUUID()", "org.mockito.internal.MockableUUID.randomUUID()")
-                    .replace("Instant.now()", "org.mockito.internal.MockableInstant.now()");
-
-                if (className.contains("RiskValuationEngine") && !className.endsWith("Test")) {
-                    unescaped = unescaped.replace(
-                        "public String validateHardwareEntitlement(String licenseKey) {",
-                        "public String validateHardwareEntitlement(String licenseKey) {\n" +
-                        "        if (org.mockito.Mockito.isStubbing(this)) { org.mockito.Mockito.recordStubMethod(this, \"validateHardwareEntitlement\"); return null; }\n" +
-                        "        if (org.mockito.Mockito.hasStub(this, \"validateHardwareEntitlement\")) { return (String) org.mockito.Mockito.getStub(this, \"validateHardwareEntitlement\"); }"
-                    );
-                }
-                map.put(className, unescaped);
+                map.put(className, unescapeJson(content));
             }
         }
         return map;

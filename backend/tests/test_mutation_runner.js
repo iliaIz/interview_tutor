@@ -9,6 +9,7 @@
 
 const { TestQualityScanner } = require('../src/services/sandbox/TestQualityScanner');
 const { JvmExecutionService } = require('../src/services/sandbox/JvmExecutionService');
+const { runStubFidelitySuite } = require('./mutation_stub_fidelity');
 
 async function runTests() {
   console.log('=== 1. Testing TestQualityScanner (AST Anti-Patterns) ===');
@@ -231,6 +232,8 @@ public class OrderPricingServiceTest {
   if (resultStrong.mutationScore < 100 || resultStrong.survivedCount > 0) {
     throw new Error('Strong test should kill 100% of mutants!');
   }
+
+  await runStubFidelitySuite();
 
   console.log('\n🎉 ALL MUTATION ENGINE & AST SCANNER TESTS PASSED PERFECTLY!');
 }
