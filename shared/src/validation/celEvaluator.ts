@@ -1,4 +1,17 @@
-import { evaluate, parse, CelEvaluationError, CelParseError } from 'cel-js';
+type CelModule = typeof import('cel-js');
+
+// cel-js is ESM-only and depends on chevrotain, whose exports map declares no CJS condition.
+// Loading it on demand keeps the shared barrel importable under ESM test loaders (tsx),
+// where a top-level require of cel-js fails to resolve chevrotain.
+declare const require: (id: string) => any;
+let celModule: CelModule | null = null;
+
+function cel(): CelModule {
+  if (!celModule) {
+    celModule = require('cel-js') as CelModule;
+  }
+  return celModule;
+}
 
 export interface CelEvaluationResult {
   success: boolean;
@@ -14,9 +27,9 @@ function getOrParseCst(expression: string): any {
   if (cstCache.has(expression)) {
     return cstCache.get(expression);
   }
-  const result = parse(expression);
+  const result = cel().parse(expression);
   if (!result.isSuccess) {
-    throw new CelParseError('Given string is not a valid CEL expression: ' + (result.errors || []).join(', '));
+    throw new (cel().CelParseError)('Given string is not a valid CEL expression: ' + (result.errors || []).join(', '));
   }
   if (cstCache.size >= MAX_CST_CACHE_SIZE) {
     // Evict oldest entry (LRU approximation via iterator)
@@ -35,16 +48,17 @@ function getOrParseCst(expression: string): any {
 export function evaluateCel(expression: string, context: Record<string, any>): CelEvaluationResult {
   try {
     const cst = getOrParseCst(expression);
-    const value = evaluate(cst, context);
+    const value = cel().evaluate(cst, context);
     return {
       success: true,
       value
     };
   } catch (err: any) {
     let message = err.message || 'Unknown CEL evaluation error';
-    if (err instanceof CelParseError) {
+    const mod = celModule;
+    if (mod && err instanceof mod.CelParseError) {
       message = `CEL Syntax Error: ${err.message}`;
-    } else if (err instanceof CelEvaluationError) {
+    } else if (mod && err instanceof mod.CelEvaluationError) {
       message = `CEL Runtime Error: ${err.message}`;
     }
     return {
@@ -53,4 +67,3 @@ export function evaluateCel(expression: string, context: Record<string, any>): C
     };
   }
 }
-
