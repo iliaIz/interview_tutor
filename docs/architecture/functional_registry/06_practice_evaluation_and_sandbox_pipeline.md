@@ -377,5 +377,14 @@ Handles candidate Java 21 workspace submission evaluation, orchestrating the In-
 - **Rationale & Why:** Bounding each dump to one session removes cross-session contamination and unbounded re-parse cost; the strict timeline is the only honest attribution when events carry no stack trace.
 - **Failure Modes & Invariants:** Returns `0` on JFR start/dump failure; temp dumps never leak; `close()` must not remove a newer session's ThreadLocal entry. Overlapping sessions can still see each other's events (JVM-level recording) - pin assertions MUST run serialized. No stack-trace heuristics or fuzzy class-loader fallbacks may be reintroduced.
 
+---
+
+### 2.30 `Spec 68 (#260): KATA-TEST-28 JFR-Based Pinning Kill`
+- **Location:** [`07_l3_concurrency_loom.json`](file:///D:/projects/synced_with_vps/interview_tutor/json/mutation_challenges/07_l3_concurrency_loom.json) (KATA-TEST-28 golden `ProductAggregatorGatewayTest.testDoesNotPinCarrierDuringBlockingHold`)
+- **What Was Done:** Restored the JFR pin assertion in KATA-28's golden suite: a virtual thread performs `fetchProduct` (3 ms blocking hold under the gateway lock) and asserts `VirtualThreadPinningMonitor.getPinnedEventCount() == 0`; the `synchronized` mutant M1 reports `pinned >= 1` and is killed only by this test. The pin+dump window is serialized across sandbox sessions with a JVM-wide `ReentrantLock` registered via `System.getProperties()` (java.base is shared by every `MemoryClassLoader`). Starter stays honest (TODO names the monitor contract), instructions updated, gateway/mutants unchanged.
+- **Hypotheses & Intermediate Conclusions:** *Observation:* an isolated `synchronized` + 3 ms hold pins 10/10, but under 5 concurrent sessions the same M1 reports 0 in ~30-70% of runs - independent of hold duration (3-100 ms) and episode count (1-50), and counts can even decrease between dumps of one session. *Intermediate conclusion:* concurrent recordings/dumps interfere at the JVM level, so per-session recordings are not isolated under the mutation pipeline's parallel fan-out; serializing the measurement window restored determinism (15/15 probe, 20/20 golden).
+- **Rationale & Why:** The baseline runs before mutant fan-out, but the M1 kill needs an interference-free window. `pinned == 0` is the only assertion that passes the baseline and fails the pinned M1; a java.base-scoped lock is the only cross-classloader coordination point available without touching the monitor or harness.
+- **Failure Modes & Invariants:** A dump failure returns `0`, so the M1 kill is the canary against silent passes. Overlapping dumps can drop genuine events - pin assertions MUST hold the JVM-wide guard. Foreign sibling events can only raise the count (they help the M1 kill). Starter: baseline pass, 0 stillborn, score < 85; golden: 100%, 0 stillborn.
+
 
 
