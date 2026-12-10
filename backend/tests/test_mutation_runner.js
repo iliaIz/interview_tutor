@@ -218,12 +218,14 @@ import static org.junit.jupiter.api.Assertions.*;
 public class PinningDetectTest {
     private final Object lock = new Object();
     @Test void detectsSynchronizedPinning() throws Exception {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         Thread vt = Thread.ofVirtual().start(() -> {
             synchronized (lock) {
                 try { Thread.sleep(25); } catch (InterruptedException ignored) {}
             }
+            done.countDown();
         });
-        vt.join();
+        done.await();
         long pinned = com.assessment.sandbox.VirtualThreadPinningMonitor.getPinnedEventCount();
         assertTrue(pinned >= 1, "Expected JFR jdk.VirtualThreadPinned >= 1, got " + pinned);
     }
@@ -242,12 +244,13 @@ import static org.junit.jupiter.api.Assertions.*;
 public class CleanLoomTest {
     private final ReentrantLock lock = new ReentrantLock();
     @Test void verifiesReentrantLockHasZeroPinning() throws Exception {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         Thread vt = Thread.ofVirtual().start(() -> {
             lock.lock();
             try { Thread.sleep(25); } catch (InterruptedException ignored) {}
-            finally { lock.unlock(); }
+            finally { lock.unlock(); done.countDown(); }
         });
-        vt.join();
+        done.await();
         long pinned = com.assessment.sandbox.VirtualThreadPinningMonitor.getPinnedEventCount();
         assertEquals(0L, pinned, "Expected 0 pinning events in isolated session, got " + pinned);
     }

@@ -48,7 +48,7 @@ public final class VirtualThreadPinningMonitor {
                     rec.setToDisk(false);
                     rec.setMaxAge(Duration.ofSeconds(15));
                     rec.setMaxSize(512 * 1024);
-                    rec.enable("jdk.VirtualThreadPinned").withThreshold(Duration.ZERO);
+                    rec.enable("jdk.VirtualThreadPinned").withThreshold(Duration.ofMillis(1));
                     rec.start();
                     activeRecording = rec;
                 }
@@ -84,23 +84,27 @@ public final class VirtualThreadPinningMonitor {
     }
 
     private static boolean matchesSession(RecordedEvent event, Session session) {
-        if (event.getStartTime().isBefore(session.startTime.minusMillis(50))) {
+        // Strict attribution: no clock-skew grace, otherwise a fast back-to-back session
+        // can inherit the previous session's events.
+        if (event.getStartTime().isBefore(session.startTime)) {
             return false;
         }
         if (session.classLoaderName == null) return true;
         RecordedStackTrace st = event.getStackTrace();
-        if (st == null || st.getFrames().isEmpty()) return true;
-        boolean sawOtherSandboxLoader = false;
+        if (st == null || st.getFrames().isEmpty()) {
+            // jdk.VirtualThreadPinned carries no stack trace in this JVM, so the strict
+            // timeline is the only available evidence for the session boundary.
+            return true;
+        }
         for (RecordedFrame frame : st.getFrames()) {
             if (frame.getMethod() == null || frame.getMethod().getType() == null) continue;
             RecordedClassLoader cl = frame.getMethod().getType().getClassLoader();
-            if (cl != null && cl.getName() != null) {
-                String clName = cl.getName();
-                if (clName.equals(session.classLoaderName)) return true;
-                if (clName.startsWith("sandbox-")) sawOtherSandboxLoader = true;
+            if (cl != null && session.classLoaderName.equals(cl.getName())) {
+                return true;
             }
         }
-        return !sawOtherSandboxLoader;
+        // A stack exists but belongs to another loader: do not attribute it to this session.
+        return false;
     }
 
     static final class Session implements AutoCloseable {
