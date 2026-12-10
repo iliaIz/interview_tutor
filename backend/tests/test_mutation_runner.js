@@ -13,6 +13,7 @@
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
 const { JvmExecutionService } = require('../dist/services/sandbox/JvmExecutionService');
 const { JvmDaemonClient } = require('../dist/services/sandbox/JvmDaemonClient');
+const { runStubFidelitySuite } = require('./mutation_stub_fidelity');
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -324,6 +325,8 @@ public class EnterpriseApiGovernanceArchTest {
   const evilParsed = JSON.parse(evilCandidateRaw.output);
   assert(evilParsed.baselinePassed === false && String(evilParsed.error).includes('NO_THREAD_BOMB'),
     `Candidate new Thread() MUST be blocked, got: ${evilCandidateRaw.output}`);
+
+  await runStubFidelitySuite();
 
   console.log('\n🎉 ALL SPEC 66 T3 MUTATION & SANDBOX RUNNER TESTS PASSED!');
 }

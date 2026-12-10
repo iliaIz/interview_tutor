@@ -132,18 +132,7 @@ final class SandboxJsonCodec {
                 String cleanPath = unescapeJson(path);
                 if (!cleanPath.endsWith(".java")) continue;
                 String className = MutantTargetResolver.pathToClassName(cleanPath);
-                String unescaped = unescapeJson(content)
-                    .replace("UUID.randomUUID()", "org.mockito.internal.MockableUUID.randomUUID()")
-                    .replace("Instant.now()", "org.mockito.internal.MockableInstant.now()");
-
-                if (className.contains("RiskValuationEngine") && !className.endsWith("Test")) {
-                    unescaped = unescaped.replace(
-                        "public String validateHardwareEntitlement(String licenseKey) {",
-                        "public String validateHardwareEntitlement(String licenseKey) {\n"
-                        + "        if (org.mockito.Mockito.isStubbing(this)) { org.mockito.Mockito.recordStubMethod(this, \"validateHardwareEntitlement\"); return null; }\n"
-                        + "        if (org.mockito.Mockito.hasStub(this, \"validateHardwareEntitlement\")) { return (String) org.mockito.Mockito.getStub(this, \"validateHardwareEntitlement\"); }"
-                    );
-                }
+                String unescaped = unescapeJson(content);
                 map.put(className, unescaped);
             }
         }

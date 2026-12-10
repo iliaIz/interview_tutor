@@ -1,10 +1,10 @@
 package com.tngtech.archunit.library.dependencies;
 
+import com.tngtech.archunit.base.PackageMatcher;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.*;
-import java.util.regex.*;
 
 public class SlicesRuleDefinition {
 
@@ -54,43 +54,82 @@ public class SlicesRuleDefinition {
         public void check(JavaClasses classes) {
             if (!checkFreeOfCycles) return;
 
-            // Map slice name -> set of slices it depends on
-            Map<String, Set<String>> sliceDeps = new HashMap<>();
+            PackageMatcher matcher = PackageMatcher.of(pattern);
+            Map<String, Set<String>> sliceDeps = new LinkedHashMap<>();
 
             for (JavaClass jc : classes) {
-                String pkg = jc.getPackageName();
-                String currentSlice = extractSlice(pkg);
+                String currentSlice = matcher.sliceName(jc.getPackageName());
                 if (currentSlice == null) continue;
 
-                Set<String> deps = sliceDeps.computeIfAbsent(currentSlice, k -> new HashSet<>());
+                Set<String> deps = sliceDeps.computeIfAbsent(currentSlice, k -> new LinkedHashSet<>());
                 for (String depClass : jc.getDirectDependencyNames()) {
-                    String depSlice = extractSlice(depClass);
+                    String depSlice = matcher.sliceName(packageOf(depClass));
                     if (depSlice != null && !depSlice.equals(currentSlice)) {
                         deps.add(depSlice);
+                        sliceDeps.computeIfAbsent(depSlice, k -> new LinkedHashSet<>());
                     }
                 }
             }
 
-            // Check for 2-node cycles: A -> B and B -> A
-            for (Map.Entry<String, Set<String>> entry : sliceDeps.entrySet()) {
-                String sliceA = entry.getKey();
-                for (String sliceB : entry.getValue()) {
-                    Set<String> depsB = sliceDeps.get(sliceB);
-                    if (depsB != null && depsB.contains(sliceA)) {
-                        throw new AssertionError("Circular dependency detected between slices <" + sliceA + "> and <" + sliceB + ">: " + (becauseReason != null ? becauseReason : "Cycles forbidden"));
-                    }
+            for (List<String> cycle : findStronglyConnectedComponents(sliceDeps)) {
+                if (cycle.size() > 1) {
+                    throw new AssertionError("Circular dependency detected between slices " + cycle
+                        + ": " + (becauseReason != null ? becauseReason : "Cycles forbidden")
+                        + (description != null ? " (" + description + ")" : ""));
                 }
             }
         }
 
-        private String extractSlice(String packageName) {
-            if (packageName == null) return null;
-            if (packageName.contains("com.enterprise.order.")) {
-                String sub = packageName.substring(packageName.indexOf("com.enterprise.order.") + "com.enterprise.order.".length());
-                int dot = sub.indexOf('.');
-                return dot != -1 ? sub.substring(0, dot) : sub;
+        private static String packageOf(String className) {
+            int dot = className.lastIndexOf('.');
+            return dot > 0 ? className.substring(0, dot) : "";
+        }
+
+        private static List<List<String>> findStronglyConnectedComponents(Map<String, Set<String>> graph) {
+            Map<String, Integer> index = new HashMap<>();
+            Map<String, Integer> low = new HashMap<>();
+            Deque<String> stack = new ArrayDeque<>();
+            Set<String> onStack = new HashSet<>();
+            List<List<String>> result = new ArrayList<>();
+            int[] counter = {0};
+
+            for (String node : graph.keySet()) {
+                if (!index.containsKey(node)) {
+                    strongConnect(node, graph, index, low, stack, onStack, result, counter);
+                }
             }
-            return null;
+            return result;
+        }
+
+        private static void strongConnect(String node, Map<String, Set<String>> graph,
+                                          Map<String, Integer> index, Map<String, Integer> low,
+                                          Deque<String> stack, Set<String> onStack,
+                                          List<List<String>> result, int[] counter) {
+            index.put(node, counter[0]);
+            low.put(node, counter[0]);
+            counter[0]++;
+            stack.push(node);
+            onStack.add(node);
+
+            for (String dep : graph.getOrDefault(node, Collections.emptySet())) {
+                if (!index.containsKey(dep)) {
+                    strongConnect(dep, graph, index, low, stack, onStack, result, counter);
+                    low.put(node, Math.min(low.get(node), low.get(dep)));
+                } else if (onStack.contains(dep)) {
+                    low.put(node, Math.min(low.get(node), index.get(dep)));
+                }
+            }
+
+            if (low.get(node).equals(index.get(node))) {
+                List<String> component = new ArrayList<>();
+                String member;
+                do {
+                    member = stack.pop();
+                    onStack.remove(member);
+                    component.add(member);
+                } while (!member.equals(node));
+                result.add(component);
+            }
         }
     }
 }

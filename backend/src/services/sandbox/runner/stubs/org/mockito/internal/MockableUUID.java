@@ -9,6 +9,10 @@ public class MockableUUID {
         if (override instanceof UUID u) {
             return u;
         }
+        if (Mockito.isStaticMocked(UUID.class) && Mockito.getStaticAnswer(UUID.class) != Mockito.CALLS_REAL_METHODS) {
+            // Honest default answer: un-stubbed static methods return null unless CALLS_REAL_METHODS is requested.
+            return null;
+        }
         return UUID.randomUUID();
     }
 }
