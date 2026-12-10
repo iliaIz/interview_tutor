@@ -94,6 +94,10 @@ jobs:
         working-directory: backend
         run: npm run build:sandbox
 
+      - name: Run JFR Pinning Attribution Tests
+        working-directory: backend
+        run: npm run test:practice:jfr-pinning
+
       - name: Run Java Sandbox & Mutation Runner Integration Tests
         working-directory: backend
         run: |

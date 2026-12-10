@@ -105,4 +105,8 @@ npm --prefix backend run test:practice:resilience
 
 # Verify challenge task code integrity
 npm --prefix backend run test:practice:task-codes
+
+# JFR pinning attribution guards (p99 <= 300 ms, 100-cycle leak sentinel)
+# Spec: https://github.com/iliaIz/interview_tutor/issues/258
+npm --prefix backend run test:practice:jfr-pinning
 ```
