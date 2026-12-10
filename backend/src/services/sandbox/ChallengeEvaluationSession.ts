@@ -62,7 +62,7 @@ export class ChallengeEvaluationSession {
   }
 
   private recordGate3Failure(params: {
-    repo: typeof ChallengeSubmissionRepository;
+    repo: Pick<typeof ChallengeSubmissionRepository, 'persistSubmission'>;
     challengeId: string;
     userId: string;
     files: EvaluationCodeFile[];
