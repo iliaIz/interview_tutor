@@ -239,7 +239,14 @@ export class LiveToolExecutor {
     const persistencePort = ports?.persistencePort ?? options.persistencePort ?? getDefaultToolPersistencePort();
     const mutex = session.toolAudioMutex ?? (session.toolAudioMutex = new ToolAudioMutex());
 
-    const entries = functionCalls.map((call, i) => ({ call, lockId: call.id || `tool_${Date.now()}_${i}` }));
+    const entries = functionCalls
+      .map((call, i) => ({ call, idx: i, lockId: call.id || `tool_${Date.now()}_${i}` }))
+      .sort((a, b) => {
+        const diff =
+          (a.call.name === 'inspect_challenge_ground_truth' ? 0 : 1) -
+          (b.call.name === 'inspect_challenge_ground_truth' ? 0 : 1);
+        return diff !== 0 ? diff : a.idx - b.idx;
+      });
     for (const { lockId } of entries) mutex.acquire(lockId);
     LiveToolExecutor.syncPendingState(session);
     session.lastActivityAt = Date.now();
@@ -279,6 +286,12 @@ export class LiveToolExecutor {
             continue;
           }
 
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
+
+          let dedupKey: string | null = null;
           if (def.dedupWindowMs && def.dedupWindowMs > 0) {
             const callKey = JSON.stringify(call.args || {});
             const now = Date.now();
@@ -296,12 +309,21 @@ export class LiveToolExecutor {
               this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: def.dedupResponseResult || { status: 'SUCCESS', deduplicated: true } }, dupScheduling);
               continue;
             }
-            session.toolDedupCache[call.name] = { hash: callKey, timestamp: now };
-            session.lastToolCallHash = callKey;
-            session.lastToolCallTime = now;
+            dedupKey = callKey;
           }
 
           const outcome = await def.handler(call.args || {}, { callId: call.id, toolName: call.name, session, parsedHints, liveCoaching, persistencePort });
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
+          if (dedupKey !== null && !outcome.error && outcome.result?.status !== 'BLOCKED_SPOILER') {
+            const now = Date.now();
+            if (!session.toolDedupCache) session.toolDedupCache = {};
+            session.toolDedupCache[call.name] = { hash: dedupKey, timestamp: now };
+            session.lastToolCallHash = dedupKey;
+            session.lastToolCallTime = now;
+          }
           const scheduling = call.name === 'update_whiteboard'
             ? resolveWhiteboardScheduling(call.args?.action, session.currentTurnAudioBytes || 0)
             : (outcome.scheduling || def.scheduling || 'WHEN_IDLE');
@@ -316,6 +338,10 @@ export class LiveToolExecutor {
           this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: resultPayload, error: outcome.error }, scheduling);
           if (outcome.clientEvent) this.sendClientEvent(clientSocket, outcome.clientEvent);
         } catch (toolErr) {
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
           const msg = toolErr instanceof Error ? toolErr.message : 'Internal error';
           console.error(`❌ Error executing tool ${call.name}:`, toolErr);
           this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: { error: `Tool execution failed: ${msg}` } }, 'WHEN_IDLE');
@@ -331,13 +357,27 @@ export class LiveToolExecutor {
       }
       this.sendClientEvent(clientSocket, { type: 'tool_execution_complete', tools: functionCalls.map((fc) => fc.name) });
     } finally {
-      for (const { lockId } of entries) mutex.release(lockId);
+      for (const { call, lockId } of entries) {
+        mutex.release(lockId);
+        if (call.id) session.cancelledToolCallIds?.delete(call.id);
+      }
       LiveToolExecutor.syncPendingState(session);
     }
   }
 
   public static handleCancellation(session: ProxySession, ids: string[]): void {
     console.log('🚫 [TOOL_CALL_CANCELLED] Upstream Gemini cancelled tool calls:', ids);
+    if (Array.isArray(ids) && ids.length > 0) {
+      const set = session.cancelledToolCallIds ?? (session.cancelledToolCallIds = new Set<string>());
+      for (const id of ids) {
+        if (!id) continue;
+        if (set.size >= 64) {
+          const oldest = set.values().next().value;
+          if (oldest !== undefined) set.delete(oldest);
+        }
+        set.add(id);
+      }
+    }
     session.toolAudioMutex?.cancel(ids);
     LiveToolExecutor.syncPendingState(session);
   }

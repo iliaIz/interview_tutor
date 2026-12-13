@@ -161,4 +161,6 @@ export interface ProxySession {
   streamSentinel?: LiveStreamSentinel;
   awaitingToolSpeech?: boolean;
   pendingStallRecoveryReason?: 'auto_vad_stream_stall' | 'mid_generation_stall';
+  cancelledToolCallIds?: Set<string>;
+  pendingTelemetrySyncs?: Array<{ key: string; text: string }>;
 }
