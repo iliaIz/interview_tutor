@@ -65,7 +65,8 @@ export function handleUpdateWhiteboard(
 
   if (
     !isClear &&
-    (ctx?.session?.tutorMode === 'practice_pair' || (ctx?.session?.sessionType as string) === 'practice_pair') &&
+    ctx?.session &&
+    (ctx.session.tutorMode === 'practice_pair' || (ctx.session.sessionType as string) === 'practice_pair') &&
     String(language).toLowerCase() !== 'mermaid' &&
     String(code).trim().length > 0
   ) {
