@@ -185,7 +185,7 @@ export function buildPracticeTelemetrySyncPayloads(input: PracticeTelemetrySyncI
   ];
   return frames.filter(
     (f): f is PracticeTelemetryFrame =>
-      Boolean(f) && (!input.custody || shouldEmitTelemetryForArena(entityKey, f.type))
+      f !== null && (!input.custody || shouldEmitTelemetryForArena(entityKey, f.type))
   );
 }
 
