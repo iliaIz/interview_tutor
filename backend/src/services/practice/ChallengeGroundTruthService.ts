@@ -95,6 +95,7 @@ function buildDirective(policy: GroundTruthDisclosurePolicy, status: GroundTruth
 /** Encapsulates server-authenticated ground-truth inspection and canonical solution extraction. */
 export class ChallengeGroundTruthService {
   private static defaultInstance: ChallengeGroundTruthService | null = null;
+  private static readonly dbInstances = new WeakMap<Database.Database, ChallengeGroundTruthService>();
   private cachedCatalog: CodingChallenge[] | null = null;
   private readonly catalogLoader: () => CodingChallenge[];
 
@@ -103,7 +104,14 @@ export class ChallengeGroundTruthService {
   }
 
   private static forDb(database?: Database.Database): ChallengeGroundTruthService {
-    if (database) return new ChallengeGroundTruthService(database);
+    if (database) {
+      let cached = ChallengeGroundTruthService.dbInstances.get(database);
+      if (!cached) {
+        cached = new ChallengeGroundTruthService(database);
+        ChallengeGroundTruthService.dbInstances.set(database, cached);
+      }
+      return cached;
+    }
     if (!ChallengeGroundTruthService.defaultInstance) ChallengeGroundTruthService.defaultInstance = new ChallengeGroundTruthService();
     return ChallengeGroundTruthService.defaultInstance;
   }
@@ -133,12 +141,9 @@ export class ChallengeGroundTruthService {
     return fallback ? { canonicalId: fallback.id, track: typeof fallback.track === 'string' ? fallback.track.trim() : '', manifest: fallback } : null;
   }
 
-  /** Returns the latest submission status scoped strictly to (challengeId, userId). */
-  public getSubmissionStatus(challengeId: string, userId: string): GroundTruthChallengeStatus {
-    const cid = typeof challengeId === 'string' ? challengeId.trim() : '';
+  private queryLatestSubmissionStatus(canonicalId: string, userId: string): GroundTruthChallengeStatus {
     const uid = typeof userId === 'string' ? userId.trim() : '';
-    if (!cid || !uid) return 'NOT_STARTED';
-    const canonicalId = this.resolveChallengeRecord(cid)?.canonicalId ?? cid;
+    if (!canonicalId || !uid) return 'NOT_STARTED';
     try {
       const subRow = this.database
         .prepare("SELECT status FROM coding_submissions WHERE challenge_id = ? AND user_id = ? ORDER BY datetime(COALESCE(updated_at, '')) DESC, rowid DESC LIMIT 1")
@@ -147,6 +152,15 @@ export class ChallengeGroundTruthService {
       if (subRow.status === 'PASSED') return 'PASSED';
       return subRow.status === 'FAILED' ? 'FAILED' : 'IN_PROGRESS';
     } catch { return 'NOT_STARTED'; }
+  }
+
+  /** Returns the latest submission status scoped strictly to (challengeId, userId). */
+  public getSubmissionStatus(challengeId: string, userId: string): GroundTruthChallengeStatus {
+    const cid = typeof challengeId === 'string' ? challengeId.trim() : '';
+    const uid = typeof userId === 'string' ? userId.trim() : '';
+    if (!cid || !uid) return 'NOT_STARTED';
+    const canonicalId = this.resolveChallengeRecord(cid)?.canonicalId ?? cid;
+    return this.queryLatestSubmissionStatus(canonicalId, uid);
   }
 
   /** Extracts deduplicated referenceSolutionFiles[].content (strictly excluding workspaceFiles). */
@@ -164,7 +178,7 @@ export class ChallengeGroundTruthService {
     const referenceSolutionFiles = extractReferenceSolutionFiles(record.manifest);
     if (referenceSolutionFiles.length === 0) return { available: false, reason: 'NO_REFERENCE_SOLUTION' };
 
-    const challengeStatus = this.getSubmissionStatus(record.canonicalId, userId);
+    const challengeStatus = this.queryLatestSubmissionStatus(record.canonicalId, userId);
     const allowFullDisclosure = challengeStatus === 'PASSED' || args.disclosureIntent === 'user_explicitly_requested_solution';
     const disclosurePolicy: GroundTruthDisclosurePolicy = allowFullDisclosure ? 'ALLOW_FULL_DISCLOSURE' : 'INTERNAL_ONLY';
     const requiredMutationScore =

@@ -11,6 +11,8 @@ const {
 const { db } = require('../dist/services/db');
 const { llmGateway, LlmGatewayUnavailableError } = require('../dist/services/LlmGatewayClient');
 const { ChallengeGroundTruthService } = require('../dist/services/practice/ChallengeGroundTruthService');
+const { getChallengeDomain } = require('../dist/utils/challengeDomain');
+const { buildPracticeTutorSystemPrompt } = require('../dist/prompts/practiceTutorPrompts');
 const practiceTutorModule = require('../dist/routes/practiceTutor');
 
 const practiceTutorRouter = practiceTutorModule.default;
@@ -70,6 +72,36 @@ function seedInMemoryChallenge() {
   ).run(
     manifest.id, manifest.slug, manifest.title, manifest.category, 'testing_mutation',
     manifest.badge, manifest.difficulty, 'Java 21 LTS', manifest.shortDescription, manifest.instructionsMarkdown, JSON.stringify(manifest)
+  );
+
+  const misleadingManifest = {
+    ...manifest,
+    id: 'kata_misleading_title',
+    slug: 'kata-misleading-title',
+    title: 'Gilded Rose ThreadLocal TripService Isolation',
+    category: 'Legacy & Refactoring',
+    track: 'testing_mutation'
+  };
+  db.prepare(
+    'INSERT INTO coding_challenges (id, slug, title, category, track, badge, difficulty, target_stack, short_description, instructions_markdown, manifest_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(
+    misleadingManifest.id, misleadingManifest.slug, misleadingManifest.title, misleadingManifest.category, 'testing_mutation',
+    misleadingManifest.badge, misleadingManifest.difficulty, 'Java 21 LTS', misleadingManifest.shortDescription, misleadingManifest.instructionsMarkdown, JSON.stringify(misleadingManifest)
+  );
+
+  const lldManifest = {
+    ...manifest,
+    id: 'ch_lld_spec69',
+    slug: 'ch-lld-spec69',
+    title: 'Distributed Rate Limiter',
+    category: 'Low-Level Design (LLD)',
+    track: 'lld_bigtech'
+  };
+  db.prepare(
+    'INSERT INTO coding_challenges (id, slug, title, category, track, badge, difficulty, target_stack, short_description, instructions_markdown, manifest_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(
+    lldManifest.id, lldManifest.slug, lldManifest.title, lldManifest.category, 'lld_bigtech',
+    lldManifest.badge, lldManifest.difficulty, 'Java 21 LTS', lldManifest.shortDescription, lldManifest.instructionsMarkdown, JSON.stringify(lldManifest)
   );
 
   db.prepare(
@@ -708,9 +740,20 @@ async function run() {
         );
         assert.strictEqual(explicitRes.status, 200);
         const explicitText = await explicitRes.text();
-        assert.ok(explicitText.includes('shouldCalculateTieredFee'), 'Explicit request must allow reference solution in SSE & whiteboard');
-        assert.ok(!explicitText.includes('[Socratic Guard]'), 'Explicit request must NOT redact reference solution');
-        assert.ok(explicitText.includes('"done":true,"leakDetected":false'));
+        const parseFrames = (raw) =>
+          raw
+            .split('\n\n')
+            .map((chunk) => chunk.trim())
+            .filter((chunk) => chunk.startsWith('data:'))
+            .map((chunk) => JSON.parse(chunk.slice(5).trim()));
+        const explicitFrames = parseFrames(explicitText);
+        const explicitWb = explicitFrames.find((e) => e.whiteboard);
+        assert.ok(explicitWb && explicitWb.whiteboard.code.includes('shouldCalculateTieredFee'), 'Explicit SSE whiteboard frame must be unredacted');
+        assert.ok(!explicitWb.whiteboard.code.includes('[Socratic Guard]'));
+        const explicitDeltas = explicitFrames.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('');
+        assert.ok(explicitDeltas.includes('shouldCalculateTieredFee'), 'Explicit SSE delta frames must be unredacted');
+        assert.ok(!explicitDeltas.includes('[Socratic Guard]'));
+        assert.strictEqual(explicitFrames.find((e) => e.done === true).leakDetected, false);
       } finally {
         llmGateway.streamChatEvents = origStreamChatEvents;
       }
@@ -852,6 +895,263 @@ async function run() {
       assert.ok(killedPrompt.includes('[TAUTOLOGY_ASSERTION] (строка 14): Solo isNotNull assertion'));
       assert.ok(killedPrompt.includes('No carrier pinning'));
       console.log('✅ Spec 69 T2 EvaluationReport & honest mutationTelemetry prompt rendering: PASSED');
+    }
+
+    // 13. Spec 69 Code Review Fixes: domain routing, fail-closed middle_scaffold, 4+/6+ fences, track gating, PASSED non-stream, pre-stream errors
+    {
+      const parseFrames = (raw) =>
+        raw
+          .split('\n\n')
+          .map((chunk) => chunk.trim())
+          .filter((chunk) => chunk.startsWith('data:'))
+          .map((chunk) => JSON.parse(chunk.slice(5).trim()));
+
+      // 13a. Misleading titles in testing_mutation resolve to testing domain & ground-truth directives
+      assert.strictEqual(getChallengeDomain({ category: 'testing_mutation', track: 'testing_mutation', slug: 'trip-service-seam' }), 'testing');
+      assert.strictEqual(getChallengeDomain({ category: 'Legacy & Seams', track: 'testing_mutation', slug: 'gilded-rose' }), 'testing');
+      assert.strictEqual(getChallengeDomain({ category: 'Concurrency', track: 'testing_mutation', slug: 'thread-local-leak' }), 'testing');
+      assert.strictEqual(getChallengeDomain({ category: 'Transactions', track: 'testing_mutation', slug: 'financial-transaction-isolation' }), 'testing');
+
+      mockBehavior = { mode: 'text', text: 'Проверь граничный случай.' };
+      const misleadingRes = await postJson('/chat', {
+        ...normalizePracticeContext({
+          kataId: 'kata_misleading_title',
+          kataTitle: 'Gilded Rose ThreadLocal TripService Isolation',
+          kataCategory: 'Concurrency & Legacy Refactoring',
+          activeFilePath: 'src/test/java/GildedTest.java',
+          activeFileContent: WEAK_STARTER_TEST,
+          persona: 'middle_scaffold',
+          assistanceLevel: 2
+        }),
+        messages: [{ role: 'user', content: 'С чего начать?' }],
+        stream: false
+      });
+      assert.strictEqual(misleadingRes.status, 200);
+      const misleadingSysPrompt = lastExecOpts.messages[0].content;
+      assert.ok(misleadingSysPrompt.includes('ПРОТОКОЛ ВЕРИФИКАЦИИ И ЭТАЛОНА'), 'testing_mutation kata with misleading title must keep testing ground-truth protocol');
+      assert.ok(!misleadingSysPrompt.includes('ЭКСПЕРТ ПО РЕФАКТОРИНГУ'), 'testing_mutation kata must not switch to refactoring persona');
+
+      // 13b. Unpassed testing_mutation user with middle_scaffold (assistanceLevel: 2) still enforces TreeEditDistanceGuard
+      mockBehavior = { mode: 'text', text: LEAKED_LLM_MARKDOWN };
+      const middleJsonRes = await postJson(
+        '/chat',
+        {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'middle_scaffold',
+            assistanceLevel: 2
+          }),
+          messages: [{ role: 'user', content: 'Помоги' }],
+          stream: false
+        },
+        { 'x-user-id': 'user_unpassed_middle' }
+      );
+      assert.strictEqual(middleJsonRes.status, 200);
+      const middleJson = await middleJsonRes.json();
+      assert.strictEqual(middleJson.leakDetected, true, 'Unpassed middle_scaffold (assistanceLevel 2) must NOT bypass anti-spoiler');
+      assert.ok(!middleJson.content.includes('shouldCalculateTieredFee'));
+      assert.ok(middleJson.content.includes('[Socratic Guard]'));
+
+      const middleSseRes = await postJson(
+        '/chat',
+        {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'middle_scaffold',
+            assistanceLevel: 2
+          }),
+          messages: [{ role: 'user', content: 'Помоги' }],
+          stream: true
+        },
+        { 'x-user-id': 'user_unpassed_middle' }
+      );
+      const middleSseFrames = parseFrames(await middleSseRes.text());
+      assert.strictEqual(middleSseFrames.find((e) => e.done === true).leakDetected, true);
+      assert.ok(!middleSseFrames.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('').includes('shouldCalculateTieredFee'));
+
+      // 13c. POST /chat (stream: false) for PASSED user skips redaction
+      const passedNonStreamRes = await postJson(
+        '/chat',
+        {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Сравни с эталоном' }],
+          stream: false
+        },
+        { 'x-user-id': 'user_passed' }
+      );
+      assert.strictEqual(passedNonStreamRes.status, 200);
+      const passedNonStreamJson = await passedNonStreamRes.json();
+      assert.strictEqual(passedNonStreamJson.leakDetected, false, 'PASSED user on stream:false must skip redaction');
+      assert.ok(passedNonStreamJson.content.includes('shouldCalculateTieredFee'));
+      assert.ok(!passedNonStreamJson.content.includes('[Socratic Guard]'));
+
+      // 13d. Nested 4-backtick outer fence wrapping 3-backtick Java solution + 6-backtick fence edge case
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      try {
+        llmGateway.streamChatEvents = async function* () {
+          yield { type: 'delta', delta: 'Вот разбор:\n```' };
+          yield { type: 'delta', delta: '`markdown\n```java\n' };
+          yield { type: 'delta', delta: CANONICAL_GUARD_TEST.slice(0, 55) };
+          yield { type: 'delta', delta: CANONICAL_GUARD_TEST.slice(55) + '\n```' };
+          yield { type: 'delta', delta: '\n````\nПопробуй сам.' };
+        };
+        const nestedRes = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Подскажи' }],
+          stream: true
+        });
+        const nestedFrames = parseFrames(await nestedRes.text());
+        const nestedDeltas = nestedFrames.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('');
+        assert.ok(!nestedDeltas.includes('shouldCalculateTieredFee'), 'Nested 4-backtick fence must buffer and redact inner 3-backtick solution');
+        assert.ok(nestedDeltas.includes('Вот разбор:'));
+        assert.ok(nestedDeltas.includes('Попробуй сам.'));
+        assert.ok(nestedDeltas.includes('[Socratic Guard]'));
+        assert.strictEqual(nestedFrames.find((e) => e.done === true).leakDetected, true);
+
+        llmGateway.streamChatEvents = async function* () {
+          yield { type: 'delta', delta: `Начало:\n\`\`\`\`\`\`markdown\n\`\`\`java\n${CANONICAL_GUARD_TEST}\n\`\`\`\n\`\`\`\`\`\`\nКонец.` };
+        };
+        const sixTickRes = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Подскажи' }],
+          stream: true
+        });
+        const sixFrames = parseFrames(await sixTickRes.text());
+        const sixDeltas = sixFrames.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('');
+        assert.ok(!sixDeltas.includes('shouldCalculateTieredFee'), '6-backtick fence must redact without trapping');
+        assert.ok(sixDeltas.includes('Конец.'));
+        assert.strictEqual(sixFrames.find((e) => e.done === true).leakDetected, true);
+
+        // 13e. Non-testing_mutation practice track (lld_bigtech) excludes inspect_challenge_ground_truth from tools
+        let lldOpts = null;
+        llmGateway.streamChatEvents = async function* (opts) {
+          lldOpts = opts;
+          yield { type: 'delta', delta: 'Проверь инвариант Clock.' };
+        };
+        const lldRes = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'ch_lld_spec69',
+            kataTitle: 'Distributed Rate Limiter',
+            kataCategory: 'Low-Level Design (LLD)',
+            activeFilePath: 'src/main/java/RateLimiter.java',
+            activeFileContent: 'class RateLimiter {}',
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Проверь' }],
+          stream: true
+        });
+        assert.strictEqual(lldRes.status, 200);
+        await lldRes.text();
+        const lldTools = (lldOpts.tools || []).map((t) => t.function.name);
+        assert.ok(lldTools.includes('update_whiteboard'));
+        assert.ok(!lldTools.includes('inspect_challenge_ground_truth'), 'lld_bigtech must exclude inspect_challenge_ground_truth');
+
+        // 13f. Pre-stream 429/503 returns JSON before SSE headers + HTTP 400 tool rejection fallback
+        llmGateway.streamChatEvents = async function* () {
+          throw new LlmGatewayUnavailableError('rate_limit_exceeded', '429 pre-stream');
+        };
+        const sse429 = await postJson('/chat', { kataId: 'kata_spec58_guard', messages: [{ role: 'user', content: 'Hi' }], stream: true });
+        assert.strictEqual(sse429.status, 429);
+        assert.ok(sse429.headers.get('content-type').includes('application/json'));
+        assert.strictEqual((await sse429.json()).isGatewayUnavailable, true);
+
+        llmGateway.streamChatEvents = async function* () {
+          throw new LlmGatewayUnavailableError('proxy_unreachable', '503 pre-stream');
+        };
+        const sse503 = await postJson('/chat', { kataId: 'kata_spec58_guard', messages: [{ role: 'user', content: 'Hi' }], stream: true });
+        assert.strictEqual(sse503.status, 503);
+        assert.ok(sse503.headers.get('content-type').includes('application/json'));
+        assert.strictEqual((await sse503.json()).isGatewayUnavailable, true);
+
+        llmGateway.streamChatEvents = async function* () {
+          throw new Error('HTTP 400: tool_choice unsupported');
+        };
+        llmGateway.streamChat = async function* () {
+          yield 'Fallback prose without tools.';
+        };
+        const fallback400 = await postJson('/chat', { kataId: 'kata_spec58_guard', messages: [{ role: 'user', content: 'Hi' }], stream: true });
+        assert.strictEqual(fallback400.status, 200);
+        const fallbackText = await fallback400.text();
+        assert.ok(fallbackText.includes('Fallback prose without tools.'));
+        assert.ok(fallbackText.includes('"done":true'));
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
+
+      // 13g. Telemetry array/object sanitization & prompt bounds
+      const sanitized = resolveTutorRouteContext({
+        kataId: 'kata_spec58_guard',
+        survivingMutants: 'not-an-array',
+        evaluationReport: ['bad-array']
+      });
+      assert.strictEqual(sanitized.context.survivingMutants, undefined);
+      assert.strictEqual(sanitized.context.evaluationReport, undefined);
+
+      const sanitizedReport = resolveTutorRouteContext({
+        kataId: 'kata_spec58_guard',
+        evaluationReport: { status: 'FAILED', astViolations: 'bad', concurrencyFindings: null }
+      });
+      assert.deepStrictEqual(sanitizedReport.context.evaluationReport.astViolations, []);
+      assert.deepStrictEqual(sanitizedReport.context.evaluationReport.concurrencyFindings, []);
+
+      const manyMutants = Array.from({ length: 15 }, (_, i) => ({
+        id: `m${i + 1}`,
+        name: `Mutant${i + 1}`,
+        description: 'D'.repeat(250),
+        file: 'Fee.java',
+        line: i + 1,
+        mutatedContent: 'X'.repeat(300)
+      }));
+      manyMutants[0] = null;
+      const boundedPrompt = buildPracticeTutorSystemPrompt({
+        persona: 'middle_scaffold',
+        assistanceLevel: 2,
+        kataTitle: 'Test',
+        kataCategory: 'testing_mutation',
+        kataInstructions: 'Instr',
+        activeFilePath: 'FeeTest.java',
+        activeFileContent: 'class FeeTest {}',
+        survivingMutants: manyMutants,
+        evaluationReport: { status: 'FAILED', summaryReview: 'S'.repeat(700) }
+      });
+      assert.ok(boundedPrompt.includes('[Мутант #12]'));
+      assert.ok(!boundedPrompt.includes('[Мутант #13]'));
+      assert.ok(boundedPrompt.includes('и ещё 2 мутант(ов)'));
+      assert.ok(!boundedPrompt.includes('S'.repeat(650)));
+      console.log('✅ Spec 69 Code Review Fixes (13a-13g): PASSED');
     }
   } finally {
     llmGateway.completeText = origCompleteText;

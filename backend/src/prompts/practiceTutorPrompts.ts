@@ -80,79 +80,112 @@ export interface PracticeTutorContext {
     targetConcepts?: string[];
   };
   earlierTurnsSummary?: string;
+  challengeTrack?: string;
+  isTestingTrack?: boolean;
 }
 
-function formatMutantsList(mutants: NonNullable<PracticeTutorContext['survivingMutants']>): string {
-  return mutants
-    .map(
-      (m, idx) => `
-[Мутант #${idx + 1}] ID: ${m.id} (${m.name})
-Описание: ${m.description || ''}
-Файл: ${m.file} (строка ${m.line})
+function truncateText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.length > maxLen ? `${value.slice(0, maxLen)}…` : value;
+}
+
+function formatMutantsList(rawMutants: NonNullable<PracticeTutorContext['survivingMutants']>): string {
+  const valid = rawMutants.filter((m): m is NonNullable<typeof m> => Boolean(m && typeof m === 'object'));
+  const capped = valid.slice(0, 12);
+  const items = capped.map(
+    (m, idx) => `
+[Мутант #${idx + 1}] ID: ${m.id ?? ''} (${m.name ?? ''})
+Описание: ${truncateText(m.description, 200)}
+Файл: ${m.file ?? ''} (строка ${m.line ?? '?'})
 Мутированный фрагмент:
-${m.mutatedContent || ''}
+${truncateText(m.mutatedContent, 240)}
 `
-    )
-    .join('\n');
+  );
+  if (valid.length > capped.length) {
+    items.push(`... и ещё ${valid.length - capped.length} мутант(ов).`);
+  }
+  return items.join('\n');
 }
 
 function buildMutantsTelemetrySection(
   survivingMutants?: PracticeTutorContext['survivingMutants'],
   mutationTelemetry?: TutorMutationTelemetry
 ): string {
-  if (mutationTelemetry?.hasRun === false) {
+  const mutants = Array.isArray(survivingMutants)
+    ? survivingMutants.filter((m): m is NonNullable<typeof m> => Boolean(m && typeof m === 'object'))
+    : [];
+  const telemetry = mutationTelemetry && typeof mutationTelemetry === 'object' ? mutationTelemetry : undefined;
+
+  if (telemetry?.hasRun === false) {
     const totalNote =
-      typeof mutationTelemetry.totalMutants === 'number'
-        ? `\nВсего целевых мутантов: ${mutationTelemetry.totalMutants}${
-            typeof mutationTelemetry.requiredScore === 'number' ? ` (порог: ${mutationTelemetry.requiredScore}%)` : ''
+      typeof telemetry.totalMutants === 'number'
+        ? `\nВсего целевых мутантов: ${telemetry.totalMutants}${
+            typeof telemetry.requiredScore === 'number' ? ` (порог: ${telemetry.requiredScore}%)` : ''
           }.`
         : '';
-    const listPart = survivingMutants && survivingMutants.length > 0 ? `\n${formatMutantsList(survivingMutants)}` : '';
+    const listPart = mutants.length > 0 ? `\n${formatMutantsList(mutants)}` : '';
     return `\nЦЕЛЕВЫЕ МУТАНТЫ (ЕЩЁ НЕ ЗАПУСКАЛИСЬ):${totalNote}${listPart}`;
   }
   if (
-    mutationTelemetry?.hasRun === true &&
-    mutationTelemetry.survivedCount === 0 &&
-    (mutationTelemetry.stillbornCount ?? 0) === 0 &&
-    mutationTelemetry.baselinePassed !== false
+    telemetry?.hasRun === true &&
+    telemetry.survivedCount === 0 &&
+    (telemetry.stillbornCount ?? 0) === 0 &&
+    telemetry.baselinePassed !== false
   ) {
     const counts =
-      typeof mutationTelemetry.killedCount === 'number' && typeof mutationTelemetry.totalMutants === 'number'
-        ? ` Убито: ${mutationTelemetry.killedCount}/${mutationTelemetry.totalMutants}.`
+      typeof telemetry.killedCount === 'number' && typeof telemetry.totalMutants === 'number'
+        ? ` Убито: ${telemetry.killedCount}/${telemetry.totalMutants}.`
         : '';
     return `\nМУТАЦИОННЫЙ ГЕЙТ: 100% мутантов убиты (0 выживших).${counts}`;
   }
-  if (survivingMutants && survivingMutants.length > 0) {
+  if (mutants.length > 0) {
     const stats =
-      mutationTelemetry?.hasRun === true
-        ? `\nМетрики: mutationScore=${mutationTelemetry.mutationScore ?? '?'}% (порог ${mutationTelemetry.requiredScore ?? '?'}%), убито=${mutationTelemetry.killedCount ?? '?'}, выжило=${mutationTelemetry.survivedCount ?? survivingMutants.length}, stillborn=${mutationTelemetry.stillbornCount ?? 0}`
+      telemetry?.hasRun === true
+        ? `\nМетрики: mutationScore=${telemetry.mutationScore ?? '?'}% (порог ${telemetry.requiredScore ?? '?'}%), убито=${telemetry.killedCount ?? '?'}, выжило=${telemetry.survivedCount ?? mutants.length}, stillborn=${telemetry.stillbornCount ?? 0}`
         : '';
-    return `\nВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):${stats}\n${formatMutantsList(survivingMutants)}`;
+    return `\nВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):${stats}\n${formatMutantsList(mutants)}`;
   }
-  if (mutationTelemetry?.hasRun === true) {
-    return `\nМУТАЦИОННЫЙ ГЕЙТ: baselinePassed=${String(mutationTelemetry.baselinePassed ?? false)}, mutationScore=${mutationTelemetry.mutationScore ?? 0}% (порог ${mutationTelemetry.requiredScore ?? 80}%), убито=${mutationTelemetry.killedCount ?? 0}, выжило=${mutationTelemetry.survivedCount ?? 0}, stillborn=${mutationTelemetry.stillbornCount ?? 0}.`;
+  if (telemetry?.hasRun === true) {
+    return `\nМУТАЦИОННЫЙ ГЕЙТ: baselinePassed=${String(telemetry.baselinePassed ?? false)}, mutationScore=${telemetry.mutationScore ?? 0}% (порог ${telemetry.requiredScore ?? 80}%), убито=${telemetry.killedCount ?? 0}, выжило=${telemetry.survivedCount ?? 0}, stillborn=${telemetry.stillbornCount ?? 0}.`;
   }
   return '';
 }
 
 function buildEvaluationReportSection(report?: TutorEvaluationReportSummary): string {
-  if (!report) return '';
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return '';
   const lines: string[] = ['ОТЧЁТ ОЦЕНКИ (EVALUATION GATES):'];
   if (report.status || report.overallScore !== undefined) {
     lines.push(
       `- Gate 4 Статус: ${report.status ?? 'N/A'}${report.overallScore !== undefined ? `, overallScore: ${report.overallScore}/100` : ''}`
     );
   }
-  if (report.summaryReview) lines.push(`- Gate 4 Резюме (summaryReview): ${report.summaryReview}`);
-  if (report.astViolations && report.astViolations.length > 0) {
-    lines.push(`- Gate 2 AST-нарушения (${report.astViolations.length}):`);
-    for (const v of report.astViolations) {
-      lines.push(`  * [${v.rule}]${v.line !== undefined ? ` (строка ${v.line})` : ''}: ${v.message}`);
+  const summaryReview = truncateText(report.summaryReview, 600);
+  if (summaryReview) lines.push(`- Gate 4 Резюме (summaryReview): ${summaryReview}`);
+
+  const astViolations = Array.isArray(report.astViolations)
+    ? report.astViolations.filter((v): v is NonNullable<typeof v> => Boolean(v && typeof v === 'object'))
+    : [];
+  if (astViolations.length > 0) {
+    const cappedAst = astViolations.slice(0, 10);
+    lines.push(`- Gate 2 AST-нарушения (${astViolations.length}):`);
+    for (const v of cappedAst) {
+      lines.push(`  * [${v.rule ?? 'AST'}]${v.line !== undefined ? ` (строка ${v.line})` : ''}: ${truncateText(v.message, 300)}`);
+    }
+    if (astViolations.length > cappedAst.length) {
+      lines.push(`  * ... и ещё ${astViolations.length - cappedAst.length} нарушений.`);
     }
   }
-  if (report.concurrencyFindings && report.concurrencyFindings.length > 0) {
+
+  const concurrencyFindings = Array.isArray(report.concurrencyFindings)
+    ? report.concurrencyFindings.filter((f): f is string => typeof f === 'string' && f.length > 0)
+    : [];
+  if (concurrencyFindings.length > 0) {
+    const cappedFindings = concurrencyFindings.slice(0, 8);
     lines.push(`- Замечания по конкурентности (concurrencyFindings):`);
-    for (const f of report.concurrencyFindings) lines.push(`  * ${f}`);
+    for (const f of cappedFindings) lines.push(`  * ${truncateText(f, 300)}`);
+    if (concurrencyFindings.length > cappedFindings.length) {
+      lines.push(`  * ... и ещё ${concurrencyFindings.length - cappedFindings.length} замечаний.`);
+    }
   }
   return lines.length > 1 ? `\n${lines.join('\n')}` : '';
 }
@@ -180,43 +213,53 @@ export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): s
 
   const cat = normalizeCategorySlug(kataCategory);
   const tit = normalizeCategorySlug(kataTitle);
+  const track = normalizeCategorySlug(context.challengeTrack);
+  const isTestingTrack =
+    Boolean(context.isTestingTrack) ||
+    track.includes('testing') ||
+    cat === 'testing mutation' ||
+    cat.includes('testing');
 
   const isLld =
-    cat.includes('lld') ||
-    cat.includes('machine coding') ||
-    tit.includes('rate limiter') ||
-    tit.includes('matching engine') ||
-    tit.includes('parking lot') ||
-    tit.includes('cache') ||
-    tit.includes('sliding window');
+    !isTestingTrack &&
+    (cat.includes('lld') ||
+      cat.includes('machine coding') ||
+      tit.includes('rate limiter') ||
+      tit.includes('matching engine') ||
+      tit.includes('parking lot') ||
+      tit.includes('cache') ||
+      tit.includes('sliding window'));
 
-  const isTx = cat.includes('transaction');
+  const isTx = !isTestingTrack && cat.includes('transaction');
 
   const isConcurrency =
-    cat.includes('concurrency') ||
-    cat.includes('deadlock') ||
-    cat.includes('loom') ||
-    tit.includes('thread') ||
-    tit.includes('atomic') ||
-    tit.includes('lock') ||
-    tit.includes('disruptor');
+    !isTestingTrack &&
+    (cat.includes('concurrency') ||
+      cat.includes('deadlock') ||
+      cat.includes('loom') ||
+      tit.includes('thread') ||
+      tit.includes('atomic') ||
+      tit.includes('lock') ||
+      tit.includes('disruptor'));
 
   const isRefactoring =
-    cat.includes('refactoring') ||
-    cat.includes('legacy') ||
-    cat.includes('seam') ||
-    tit.includes('gilded') ||
-    tit.includes('trip service');
+    !isTestingTrack &&
+    (cat.includes('refactoring') ||
+      cat.includes('legacy') ||
+      cat.includes('seam') ||
+      tit.includes('gilded') ||
+      tit.includes('trip service'));
 
   const isJava21 =
-    cat.includes('java21') ||
-    cat.includes('java 21') ||
-    tit.includes('pattern') ||
-    tit.includes('record') ||
-    tit.includes('sealed');
+    !isTestingTrack &&
+    (cat.includes('java21') ||
+      cat.includes('java 21') ||
+      tit.includes('pattern') ||
+      tit.includes('record') ||
+      tit.includes('sealed'));
 
   // 1. Persona Directives (Domain-Adaptive with Epistemic Rigor via SRP Module)
-  const domainFlags = { isLld, isTx, isConcurrency, isRefactoring, isJava21 };
+  const domainFlags = { isLld, isTx, isConcurrency, isRefactoring, isJava21, isTestingTrack };
   const personaDirectives = buildPracticeTutorPersonaDirectives(persona, domainFlags);
 
   // 2. Hint Ladder Directive (Domain-Adaptive Socratic Guidance)

@@ -30,29 +30,51 @@ export { resolveTutorRouteContext } from './tutorContextResolver';
 
 const router = Router();
 
-function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, userId: string): {
+interface PracticeGroundTruthMeta {
   isPassed: boolean;
   isTestingTrack: boolean;
   enableGroundTruthTool: boolean;
-} {
+  targetSolutions: string[];
+}
+
+function createCloseAbortController(res: Response): AbortController {
+  const abortController = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) abortController.abort(); });
+  return abortController;
+}
+
+function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, userId: string): PracticeGroundTruthMeta {
   if (!resolved.isPracticeArena || !resolved.rawEntityId) {
-    return { isPassed: false, isTestingTrack: false, enableGroundTruthTool: false };
+    return { isPassed: false, isTestingTrack: false, enableGroundTruthTool: false, targetSolutions: [] };
   }
-  const status = ChallengeGroundTruthService.getSubmissionStatus(resolved.rawEntityId, userId);
   const probe = ChallengeGroundTruthService.inspect(resolved.rawEntityId, userId, {
     disclosureIntent: 'internal_verification',
     includeMutants: false
   });
+  if (probe.available) {
+    return {
+      isPassed: probe.challengeStatus === 'PASSED',
+      isTestingTrack: true,
+      enableGroundTruthTool: true,
+      targetSolutions: Array.from(new Set(probe.referenceSolutionFiles.map((f) => f.content)))
+    };
+  }
+  const isPassed =
+    probe.reason === 'NO_REFERENCE_SOLUTION' || probe.reason === 'NOT_TESTING_MUTATION'
+      ? ChallengeGroundTruthService.getSubmissionStatus(resolved.rawEntityId, userId) === 'PASSED'
+      : false;
   return {
-    isPassed: status === 'PASSED',
-    isTestingTrack: probe.available ? true : probe.reason === 'NO_REFERENCE_SOLUTION',
-    enableGroundTruthTool: probe.available
+    isPassed,
+    isTestingTrack: probe.reason === 'NO_REFERENCE_SOLUTION',
+    enableGroundTruthTool: false,
+    targetSolutions: probe.reason === 'NOT_TESTING_MUTATION' ? ChallengeGroundTruthService.getTargetSolutions(resolved.rawEntityId) : []
   };
 }
 
 // Context pruning (pruneTutorContext) and academyBridgeContext normalization run inside resolveTutorRouteContext
 function hydrateAndBuildPrompt(
   resolved: ResolvedTutorRouteContext,
+  gtMeta: PracticeGroundTruthMeta,
   opts: { hintTier?: HintTier; activeCompassRuleId?: string; fallbackCategory?: string; extraRule?: CompassRule } = {}
 ): { systemPrompt: string; targetSolutions: string[] } {
   if (!resolved.isPracticeArena) {
@@ -67,18 +89,10 @@ function hydrateAndBuildPrompt(
         ? { bugExplanation: bugGroundTruth.bugExplanation, isSolved: bugGroundTruth.isSolved }
         : undefined
     );
-    if (resolved.pruned.earlierTurnsSummary) {
-      prompt += `\n\n=== РЕЗЮМЕ РАННЕГО ДИАЛОГА (СЖАТЫЙ КОНТЕКСТ) ===\n${resolved.pruned.earlierTurnsSummary}`;
-    }
-    if (resolved.pruned.academyDirectives) {
-      prompt += `\n\n${resolved.pruned.academyDirectives}`;
-    }
-    if (opts.hintTier !== undefined) {
-      prompt += `\n\nРЕЖИМ ПОДСКАЗКИ: УРОВЕНЬ ${opts.hintTier}. Дай сфокусированную Socratic-подсказку без раскрытия готового решения.`;
-    }
-    if (opts.extraRule) {
-      prompt += `\n\nАКТИВНОЕ ПРАВИЛО КОМПАСА: "${opts.extraRule.name}" — ${opts.extraRule.shortFormula}`;
-    }
+    if (resolved.pruned.earlierTurnsSummary) prompt += `\n\n=== РЕЗЮМЕ РАННЕГО ДИАЛОГА (СЖАТЫЙ КОНТЕКСТ) ===\n${resolved.pruned.earlierTurnsSummary}`;
+    if (resolved.pruned.academyDirectives) prompt += `\n\n${resolved.pruned.academyDirectives}`;
+    if (opts.hintTier !== undefined) prompt += `\n\nРЕЖИМ ПОДСКАЗКИ: УРОВЕНЬ ${opts.hintTier}. Дай сфокусированную Socratic-подсказку без раскрытия готового решения.`;
+    if (opts.extraRule) prompt += `\n\nАКТИВНОЕ ПРАВИЛО КОМПАСА: "${opts.extraRule.name}" — ${opts.extraRule.shortFormula}`;
     const targetSolutions =
       bugGroundTruth && !bugGroundTruth.isSolved && bugGroundTruth.fixedCode
         ? [bugGroundTruth.fixedCode]
@@ -95,7 +109,7 @@ function hydrateAndBuildPrompt(
   if (resolved.rawEntityId && (!resolvedInstructions || resolvedInstructions.trim().length < 20)) {
     try {
       const row = db
-        .prepare('SELECT title, category, short_description, instructions_markdown FROM coding_challenges WHERE id = ? OR slug = ?')
+        .prepare('SELECT title, category, short_description, instructions_markdown FROM coding_challenges WHERE id = ? OR slug = ? LIMIT 1')
         .get(resolved.rawEntityId, resolved.rawEntityId) as any;
       if (row) {
         resolvedInstructions = row.instructions_markdown || row.short_description || '';
@@ -116,12 +130,14 @@ function hydrateAndBuildPrompt(
     kataCategory: resolvedCategory,
     kataInstructions: resolvedInstructions,
     hintTier: opts.hintTier,
-    activeCompassRuleId: opts.activeCompassRuleId
+    activeCompassRuleId: opts.activeCompassRuleId,
+    isTestingTrack: gtMeta.isTestingTrack,
+    challengeTrack: gtMeta.isTestingTrack ? 'testing_mutation' : resolved.challengeTrack
   });
 
   return {
     systemPrompt: buildPracticeTutorSystemPrompt(practiceContext),
-    targetSolutions: resolved.rawEntityId ? ChallengeGroundTruthService.getTargetSolutions(resolved.rawEntityId) : []
+    targetSolutions: gtMeta.targetSolutions
   };
 }
 
@@ -155,19 +171,17 @@ router.get('/refactoring-compass-rules', (_req: Request, res: Response) => res.j
 
 // POST /api/practice-tutor/chat
 router.post('/chat', async (req: Request, res: Response): Promise<void> => {
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) abortController.abort();
-  });
+  const abortController = createCloseAbortController(res);
 
   try {
     const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
-    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved);
     const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
+    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, gtMeta);
     const { persona, assistanceLevel } = resolved.context;
-    const baseSocratic = persona === 'senior_socratic' || persona === 'faang_interviewer' || assistanceLevel >= 3;
-    const isSocratic = gtMeta.isPassed ? false : baseSocratic;
+    const isSocratic = gtMeta.isPassed
+      ? false
+      : gtMeta.isTestingTrack || persona === 'senior_socratic' || persona === 'faang_interviewer' || assistanceLevel >= 3;
 
     const chatMessages = [
       { role: 'system' as const, content: systemPrompt },
@@ -228,17 +242,14 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
 
 // POST /api/practice-tutor/hint (Progressive Hint Ladder Tiers 0..4)
 router.post('/hint', async (req: Request, res: Response): Promise<void> => {
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) abortController.abort();
-  });
+  const abortController = createCloseAbortController(res);
 
   try {
     const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
     const hintTier = Number(req.body?.hintTier ?? resolved.context.hintTier ?? 1);
-    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, { hintTier: hintTier as HintTier });
     const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
+    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, gtMeta, { hintTier: hintTier as HintTier });
     const userPrompt = `Мне нужна подсказка уровня ${hintTier} по модели RIPR для решения этой задачи. Пожалуйста, дай четкий педагогический совет без списывания.`;
 
     const rawText = await llmGateway.completeText({
@@ -268,10 +279,7 @@ router.post('/hint', async (req: Request, res: Response): Promise<void> => {
 
 // POST /api/practice-tutor/rule-grounding (All 5 Domain Compasses)
 router.post('/rule-grounding', async (req: Request, res: Response): Promise<void> => {
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) abortController.abort();
-  });
+  const abortController = createCloseAbortController(res);
 
   try {
     const userId = getAuthUserId(req);
@@ -283,12 +291,12 @@ router.post('/rule-grounding', async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, {
+    const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
+    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, gtMeta, {
       activeCompassRuleId: matched.resolvedRuleId,
       fallbackCategory: matched.defaultCategory,
       extraRule: matched.rule
     });
-    const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
     const userPrompt = `Проверь мой код на соответствие правилу Компаса "${matched.rule.name}". Укажи, где в моем коде есть расхождения с этим правилом и как их устранить.`;
 
     const rawText = await llmGateway.completeText({
@@ -319,10 +327,7 @@ router.post('/rule-grounding', async (req: Request, res: Response): Promise<void
 
 // POST /api/practice-tutor/verify-diagnosis (Bug Hunt Root-Cause Check & FSRS Sync)
 router.post('/verify-diagnosis', async (req: Request, res: Response): Promise<void> => {
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) abortController.abort();
-  });
+  const abortController = createCloseAbortController(res);
 
   try {
     const diagnosis = String(req.body?.diagnosis || '').trim();

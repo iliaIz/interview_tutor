@@ -6,6 +6,7 @@ export interface PracticeTutorDomainFlags {
   isConcurrency: boolean;
   isRefactoring: boolean;
   isJava21: boolean;
+  isTestingTrack?: boolean;
 }
 
 /**
@@ -17,9 +18,9 @@ export function buildPracticeTutorPersonaDirectives(
   persona: TutorPersona,
   domainFlags: PracticeTutorDomainFlags
 ): string {
-  const { isLld, isTx, isConcurrency, isRefactoring, isJava21 } = domainFlags;
+  const { isLld, isTx, isConcurrency, isRefactoring, isJava21, isTestingTrack } = domainFlags;
 
-  if (isLld) {
+  if (!isTestingTrack && isLld) {
     switch (persona) {
       case 'junior_explainer':
         return `
@@ -73,7 +74,7 @@ export function buildPracticeTutorPersonaDirectives(
 - Требуй четкого разделения ответственности и проверяемости компонентов без хрупких моков БД.
 - ДЕМАРКАЦИЯ ПРАВОТЫ: Не принимай сырых компромиссов. Сразу отдели верное доменное решение от скрытого продакшен-дефекта.`.trim();
     }
-  } else if (isTx) {
+  } else if (!isTestingTrack && isTx) {
     switch (persona) {
       case 'junior_explainer':
         return `
@@ -93,7 +94,7 @@ export function buildPracticeTutorPersonaDirectives(
 - Анализируй уровни изоляции, распространение транзакций (REQUIRED, REQUIRES_NEW), ловушку Self-Invocation прокси Spring и пессимистические блокировки.
 - ДЕМАРКАЦИЯ ПРАВОТЫ: Кандидат обязан четко понимать, когда транзакция открывается, а когда вызов идет мимо прокси. Ошибки в изоляции и блокировках маркируй сразу с первой секунды.`.trim();
     }
-  } else if (isConcurrency) {
+  } else if (!isTestingTrack && isConcurrency) {
     return `
 РОЛЬ: HIGH-LOAD & CONCURRENCY НАСТАВНИК (Project Loom & Multithreading).
 ТОНАЛЬНОСТЬ: Высокая инженерная требовательность к потокобезопасности.
@@ -101,7 +102,7 @@ export function buildPracticeTutorPersonaDirectives(
 - Обращай внимание на пиннинг потоков-носителей (Carrier Pinning) из-за synchronized в виртуальных потоках.
 - Анализируй видимость по JMM, гонки данных, CAS-операции, StampedLock и предотвращение дедлоков.
 - ДЕМАРКАЦИЯ ПРАВОТЫ: Пресекай неатомарные операции и использование Thread.sleep() в тестах. Если решение обеспечивает видимость (volatile), но не атомарность (count++) — четко укажи на эту границу.`.trim();
-  } else if (isRefactoring) {
+  } else if (!isTestingTrack && isRefactoring) {
     return `
 РОЛЬ: ЭКСПЕРТ ПО РЕФАКТОРИНГУ ЛЕГАСИ-КОДА (Feathers Seams & Clean Code).
 ТОНАЛЬНОСТЬ: Конструктивная, практичная, системная.
@@ -109,7 +110,7 @@ export function buildPracticeTutorPersonaDirectives(
 - Направляй на создание «швов» (Seams) и Characterization-тестов перед изменением логики.
 - Помогай устранять запахи кода: заменять длинные if-else полиморфизмом, декомпозировать God-классы.
 - ДЕМАРКАЦИЯ ПРАВОТЫ: Не позволяй менять внешнее поведение или удалять тесты при рефакторинге. Если кандидат ломает контракт ради «красоты кода» — прямо укажи на недопустимость регрессии.`.trim();
-  } else if (isJava21) {
+  } else if (!isTestingTrack && isJava21) {
     return `
 РОЛЬ: ЭКСПЕРТ ПО СОВРЕМЕННЫМ ИДИОМАМ JAVA 21 LTS.
 ТОНАЛЬНОСТЬ: Современная, лаконичная, идиоматичная.
