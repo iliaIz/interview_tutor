@@ -1,6 +1,11 @@
 import { WebSocket, RawData } from 'ws';
 import { InterviewPersonaId, TargetGrade } from '../../prompts/personas';
-import { TurnTelemetryEvent, HrSessionMode } from '@interview-prep/shared';
+import {
+  TurnTelemetryEvent,
+  HrSessionMode,
+  TutorEvaluationReportSummary,
+  TutorMutationTelemetry
+} from '@interview-prep/shared';
 import { WatchdogManager } from './WatchdogManager';
 import { SessionFsm } from './sessionFsm';
 import type { LiveDeadAirGuard } from './LiveDeadAirGuard';
@@ -134,7 +139,12 @@ export interface ProxySession {
   debugStep?: number;
   latestSandboxSummary?: string;
   latestMutationSummary?: string;
+  latestReportSummary?: string;
   latestTxSummary?: string;
+  survivingMutants?: any[];
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
+  allowFullDisclosure?: boolean;
   academyCourse?: string;
   academyStep?: string;
   academyBridgeContext?: {
