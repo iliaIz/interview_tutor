@@ -216,6 +216,7 @@ export interface EvaluationResult {
     lineNumber?: number;
     message: string;
   }>;
+  mutationGatePassed?: boolean;
 }
 
 export interface SandboxExecutionResponse {

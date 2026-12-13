@@ -13,6 +13,13 @@ export interface PracticeMutationSnapshot {
   survivingMutants: Array<MutantDefinition | MutantResult> | undefined;
 }
 
+function truncateText(val: unknown, maxLen: number): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > maxLen ? `${trimmed.slice(0, maxLen - 1)}…` : trimmed;
+}
+
 /**
  * Resolves honest mutation gate telemetry and active non-killed mutants.
  * Pre-run yields `hasRun: false` with catalog targets; 100%-killed yields `survivingMutants: []`.
@@ -23,13 +30,23 @@ export function resolvePracticeMutationSnapshot(
 ): PracticeMutationSnapshot {
   const requiredScore = resolveRequiredMutationScore(challenge);
   if (!latestMutationResult) {
+    const preRunMutants = Array.isArray(challenge?.mutants)
+      ? challenge.mutants
+          .filter((m): m is MutantDefinition => Boolean(m))
+          .slice(0, 12)
+          .map((m) => ({
+            ...m,
+            ...(m.description ? { description: truncateText(m.description, 200) } : {}),
+            ...(m.mutatedContent ? { mutatedContent: truncateText(m.mutatedContent, 240) } : {})
+          }))
+      : undefined;
     return {
       mutationTelemetry: {
         hasRun: false,
         requiredScore,
         totalMutants: challenge?.mutants?.length ?? challenge?.mutantsCount ?? 0
       },
-      survivingMutants: challenge?.mutants
+      survivingMutants: preRunMutants
     };
   }
 
@@ -56,21 +73,24 @@ export function resolvePracticeMutationSnapshot(
 
   const rawResults = Array.isArray(latestMutationResult.mutantResults) ? latestMutationResult.mutantResults : [];
   const nonKilled = rawResults
-    .filter((m) => (m?.status as string) !== 'KILLED')
+    .filter((m): m is NonNullable<typeof m> => Boolean(m) && (m.status as string) !== 'KILLED')
+    .slice(0, 12)
     .map((m) => {
       const mId = m.mutantId || m.id || '';
       const catalog = (mId ? catalogById.get(mId) : undefined) || (m.id ? catalogById.get(m.id) : undefined);
+      const description = truncateText(m.description || catalog?.description, 200);
+      const mutatedContent = truncateText(m.mutatedContent || catalog?.mutatedContent, 240);
       return {
         ...catalog,
         ...m,
         id: mId || catalog?.id || '',
         mutantId: m.mutantId || mId || catalog?.id || '',
         name: m.name || catalog?.name || 'Mutant',
-        description: m.description || catalog?.description,
+        description,
         mutatorType: m.mutatorType || catalog?.mutatorType,
         file: m.file || catalog?.file || '',
         line: m.line ?? catalog?.line ?? 0,
-        mutatedContent: m.mutatedContent || catalog?.mutatedContent
+        mutatedContent
       };
     });
 
@@ -89,29 +109,41 @@ export function extractPracticeEvaluationReport(
   let astViolations: TutorAstViolation[] | undefined;
   if (rawViolations.length > 0) {
     astViolations = rawViolations
-      .filter((v) => v && (v.message || v.rule))
+      .filter((v): v is NonNullable<typeof v> => Boolean(v) && Boolean(v.message || v.rule))
+      .slice(0, 10)
       .map((v) => {
         const line = typeof v.line === 'number' ? v.line : typeof v.lineNumber === 'number' ? v.lineNumber : undefined;
         return { rule: v.rule || 'AST_INVARIANT', ...(line !== undefined ? { line } : {}), message: v.message || v.rule };
       });
   } else if (Array.isArray(activePracticeReport.astSignalsSummary) && activePracticeReport.astSignalsSummary.length > 0) {
     astViolations = activePracticeReport.astSignalsSummary
-      .map((msg) => (typeof msg === 'string' ? msg.trim() : ''))
-      .filter(Boolean)
+      .filter((msg): msg is string => typeof msg === 'string' && msg.trim().length > 0)
+      .map((msg) => msg.trim())
+      .slice(0, 10)
       .map((message) => ({ rule: 'AST_INVARIANT', message }));
   }
 
   const rawFindings = activePracticeReport.concurrencyAnalysis?.findings;
   const concurrencyFindings = Array.isArray(rawFindings) && rawFindings.length > 0
     ? rawFindings
-        .map((f: any) => (typeof f === 'string' ? f.trim() : f?.description ? `[${f.category || 'CONCURRENCY'}] ${f.location || 'workspace'}: ${f.description}` : ''))
+        .filter((f): f is NonNullable<typeof f> => Boolean(f))
+        .map((f: any) =>
+          typeof f === 'string'
+            ? f.trim()
+            : f?.description
+              ? `[${f.category || 'CONCURRENCY'}] ${f.location || 'workspace'}: ${f.description}`
+              : ''
+        )
         .filter(Boolean)
+        .slice(0, 8)
     : undefined;
+
+  const summaryReview = truncateText(activePracticeReport.scoreBreakdown?.summaryReview, 600);
 
   return {
     status: resolveEvaluationPassStatus(activePracticeReport) ? 'PASSED' : 'FAILED',
     overallScore: activePracticeReport.scoreBreakdown?.overallScore,
-    summaryReview: activePracticeReport.scoreBreakdown?.summaryReview,
+    ...(summaryReview !== undefined ? { summaryReview } : {}),
     ...(astViolations && astViolations.length > 0 ? { astViolations } : {}),
     ...(concurrencyFindings && concurrencyFindings.length > 0 ? { concurrencyFindings } : {})
   };

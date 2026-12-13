@@ -61,6 +61,17 @@ export function useEvaluationPipeline() {
 
   const [activeError, setActiveError] = useState<{ message: string; canRetryAiOnly: boolean } | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeChallengeIdRef = useRef<string | null>(activePracticeChallenge?.id ?? null);
+  activeChallengeIdRef.current = activePracticeChallenge?.id ?? null;
+
+  useEffect(() => {
+    activeChallengeIdRef.current = activePracticeChallenge?.id ?? null;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setIsPracticeEvaluating(false);
+    }
+  }, [activePracticeChallenge?.id, setIsPracticeEvaluating]);
 
   const addLog = useCallback((text: string, type: 'info' | 'success' | 'warn' | 'error' = 'info') => {
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -98,7 +109,10 @@ export function useEvaluationPipeline() {
     });
   }, [addLog, setIsPracticeEvaluating, showToast]);
 
-  const dispatchGateEvent = useCallback((event: any) => {
+  const dispatchGateEvent = useCallback((event: any, expectedChallengeId?: string) => {
+    if (!activeChallengeIdRef.current || (expectedChallengeId && activeChallengeIdRef.current !== expectedChallengeId)) {
+      return;
+    }
     const gate: EvaluationGateType = event.gate;
     const status: EvaluationGateStatus = event.status;
     const progressPercent: number = event.progressPercent ?? 0;
@@ -241,32 +255,36 @@ export function useEvaluationPipeline() {
 
     addLog('Запуск Decoupled 5-Gate Evaluation Pipeline (SPEC-004)...', 'info');
 
+    const evaluationChallengeId = activePracticeChallenge.id;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const clientTimeoutId = setTimeout(() => controller.abort(), 120000);
 
     try {
-      const evaluateUrl = `/api/practice/challenges/${encodeURIComponent(activePracticeChallenge.id)}/evaluate`;
+      const evaluateUrl = `/api/practice/challenges/${encodeURIComponent(evaluationChallengeId)}/evaluate`;
       const response = await fetch(evaluateUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         credentials: 'include',
         signal: controller.signal,
         body: JSON.stringify({
-          challengeId: activePracticeChallenge.id,
+          challengeId: evaluationChallengeId,
           files: practiceWorkspaceFiles,
           activePhase: activePracticePhase,
           timeSpentSeconds: useAppStore.getState().practiceElapsedSeconds || 0
         })
       });
+      if (activeChallengeIdRef.current !== evaluationChallengeId) return;
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        if (activeChallengeIdRef.current !== evaluationChallengeId) return;
         throw new Error(errorData.error || `HTTP ${response.status}: Ошибка отправки на проверку`);
       }
 
       if (response.headers.get('content-type')?.includes('application/json')) {
         const jsonData = await response.json();
+        if (activeChallengeIdRef.current !== evaluationChallengeId) return;
         if (jsonData.evaluation) {
           const score = Math.round(jsonData.evaluation.scoreBreakdown?.overallScore ?? (jsonData.isPassed ? 75 : 0));
           setActivePracticeReport(jsonData.evaluation);
@@ -291,13 +309,14 @@ export function useEvaluationPipeline() {
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || activeChallengeIdRef.current !== evaluationChallengeId) break;
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
         for (const line of lines) {
+          if (activeChallengeIdRef.current !== evaluationChallengeId) break;
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith('data:')) continue;
 
@@ -306,8 +325,9 @@ export function useEvaluationPipeline() {
 
           try {
             const parsed = JSON.parse(jsonStr);
+            if (activeChallengeIdRef.current !== evaluationChallengeId) break;
             if (parsed.gate) {
-              dispatchGateEvent(parsed);
+              dispatchGateEvent(parsed, evaluationChallengeId);
             } else if (parsed.error) {
               setActiveError({ message: parsed.error, canRetryAiOnly: Boolean(parsed.canRetryAiOnly) });
               addLog(parsed.error, 'error');
@@ -318,6 +338,7 @@ export function useEvaluationPipeline() {
         }
       }
     } catch (err: any) {
+      if (activeChallengeIdRef.current !== evaluationChallengeId) return;
       if (err.name === 'AbortError') {
         addLog('Запрос отменен пользователем или истек таймаут (120с).', 'warn');
         return;
@@ -325,8 +346,10 @@ export function useEvaluationPipeline() {
       showToast({ type: 'error', title: 'Ошибка проверки', message: err.message || 'Сбой оценки решения.' });
     } finally {
       clearTimeout(clientTimeoutId);
-      setIsPracticeEvaluating(false);
-      abortControllerRef.current = null;
+      if (abortControllerRef.current === controller) {
+        setIsPracticeEvaluating(false);
+        abortControllerRef.current = null;
+      }
     }
   }, [
     activePracticeChallenge,
