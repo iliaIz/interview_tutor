@@ -44,6 +44,8 @@ export function buildPolymorphicTutorSystemPrompt(
       survivingMutants: context.survivingMutants as PracticeTutorContext['survivingMutants'],
       compilerError: context.compilerError,
       testFailureMessage: context.runtimeError,
+      evaluationReport: context.evaluationReport,
+      mutationTelemetry: context.mutationTelemetry,
       activeCompassRuleId: context.activeCompassRuleId,
       activeWhiteboardSnippet: context.activeWhiteboardSnippet,
       hintTier: context.hintTier as HintTier | undefined,

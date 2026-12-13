@@ -7,6 +7,7 @@
  * Golden Rules Grounding, and Centralized Epistemic Vigilance (Anti-Sycophancy & Triage).
  */
 
+import { TutorEvaluationReportSummary, TutorMutationTelemetry } from '@interview-prep/shared';
 import { ANTI_SYCOPHANCY_DIRECTIVES } from './core/antiSycophancy';
 import { JAVA21_PLATFORM_INVARIANTS } from './core/platformInvariants';
 import { TESTING_COMPASS_RULES, CompassRule } from './tutor/testingCompassRules';
@@ -59,6 +60,8 @@ export interface PracticeTutorContext {
   }>;
   compilerError?: string;
   testFailureMessage?: string;
+  evaluationReport?: TutorEvaluationReportSummary;
+  mutationTelemetry?: TutorMutationTelemetry;
   activeCompassRuleId?: string;
   activeWhiteboardSnippet?: {
     title: string;
@@ -79,6 +82,81 @@ export interface PracticeTutorContext {
   earlierTurnsSummary?: string;
 }
 
+function formatMutantsList(mutants: NonNullable<PracticeTutorContext['survivingMutants']>): string {
+  return mutants
+    .map(
+      (m, idx) => `
+[Мутант #${idx + 1}] ID: ${m.id} (${m.name})
+Описание: ${m.description || ''}
+Файл: ${m.file} (строка ${m.line})
+Мутированный фрагмент:
+${m.mutatedContent || ''}
+`
+    )
+    .join('\n');
+}
+
+function buildMutantsTelemetrySection(
+  survivingMutants?: PracticeTutorContext['survivingMutants'],
+  mutationTelemetry?: TutorMutationTelemetry
+): string {
+  if (mutationTelemetry?.hasRun === false) {
+    const totalNote =
+      typeof mutationTelemetry.totalMutants === 'number'
+        ? `\nВсего целевых мутантов: ${mutationTelemetry.totalMutants}${
+            typeof mutationTelemetry.requiredScore === 'number' ? ` (порог: ${mutationTelemetry.requiredScore}%)` : ''
+          }.`
+        : '';
+    const listPart = survivingMutants && survivingMutants.length > 0 ? `\n${formatMutantsList(survivingMutants)}` : '';
+    return `\nЦЕЛЕВЫЕ МУТАНТЫ (ЕЩЁ НЕ ЗАПУСКАЛИСЬ):${totalNote}${listPart}`;
+  }
+  if (
+    mutationTelemetry?.hasRun === true &&
+    mutationTelemetry.survivedCount === 0 &&
+    (mutationTelemetry.stillbornCount ?? 0) === 0 &&
+    mutationTelemetry.baselinePassed !== false
+  ) {
+    const counts =
+      typeof mutationTelemetry.killedCount === 'number' && typeof mutationTelemetry.totalMutants === 'number'
+        ? ` Убито: ${mutationTelemetry.killedCount}/${mutationTelemetry.totalMutants}.`
+        : '';
+    return `\nМУТАЦИОННЫЙ ГЕЙТ: 100% мутантов убиты (0 выживших).${counts}`;
+  }
+  if (survivingMutants && survivingMutants.length > 0) {
+    const stats =
+      mutationTelemetry?.hasRun === true
+        ? `\nМетрики: mutationScore=${mutationTelemetry.mutationScore ?? '?'}% (порог ${mutationTelemetry.requiredScore ?? '?'}%), убито=${mutationTelemetry.killedCount ?? '?'}, выжило=${mutationTelemetry.survivedCount ?? survivingMutants.length}, stillborn=${mutationTelemetry.stillbornCount ?? 0}`
+        : '';
+    return `\nВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):${stats}\n${formatMutantsList(survivingMutants)}`;
+  }
+  if (mutationTelemetry?.hasRun === true) {
+    return `\nМУТАЦИОННЫЙ ГЕЙТ: baselinePassed=${String(mutationTelemetry.baselinePassed ?? false)}, mutationScore=${mutationTelemetry.mutationScore ?? 0}% (порог ${mutationTelemetry.requiredScore ?? 80}%), убито=${mutationTelemetry.killedCount ?? 0}, выжило=${mutationTelemetry.survivedCount ?? 0}, stillborn=${mutationTelemetry.stillbornCount ?? 0}.`;
+  }
+  return '';
+}
+
+function buildEvaluationReportSection(report?: TutorEvaluationReportSummary): string {
+  if (!report) return '';
+  const lines: string[] = ['ОТЧЁТ ОЦЕНКИ (EVALUATION GATES):'];
+  if (report.status || report.overallScore !== undefined) {
+    lines.push(
+      `- Gate 4 Статус: ${report.status ?? 'N/A'}${report.overallScore !== undefined ? `, overallScore: ${report.overallScore}/100` : ''}`
+    );
+  }
+  if (report.summaryReview) lines.push(`- Gate 4 Резюме (summaryReview): ${report.summaryReview}`);
+  if (report.astViolations && report.astViolations.length > 0) {
+    lines.push(`- Gate 2 AST-нарушения (${report.astViolations.length}):`);
+    for (const v of report.astViolations) {
+      lines.push(`  * [${v.rule}]${v.line !== undefined ? ` (строка ${v.line})` : ''}: ${v.message}`);
+    }
+  }
+  if (report.concurrencyFindings && report.concurrencyFindings.length > 0) {
+    lines.push(`- Замечания по конкурентности (concurrencyFindings):`);
+    for (const f of report.concurrencyFindings) lines.push(`  * ${f}`);
+  }
+  return lines.length > 1 ? `\n${lines.join('\n')}` : '';
+}
+
 export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): string {
   const {
     persona,
@@ -92,6 +170,8 @@ export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): s
     survivingMutants,
     compilerError,
     testFailureMessage,
+    evaluationReport,
+    mutationTelemetry,
     activeCompassRuleId,
     activeWhiteboardSnippet,
     hintTier,
@@ -182,23 +262,9 @@ ${rule.actionableChecklist.map((c) => `- ${c}`).join('\n')}
 Укажи, где в его коде нарушается это правило и как конкретно его применить прямо сейчас.`;
   }
 
-  // 4. Mutants / Defects Context (if applicable)
-  let mutantsContext = '';
-  if (survivingMutants && survivingMutants.length > 0) {
-    mutantsContext = `
-ВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):
-${survivingMutants
-  .map(
-    (m, idx) => `
-[Мутант #${idx + 1}] ID: ${m.id} (${m.name})
-Описание: ${m.description || ''}
-Файл: ${m.file} (строка ${m.line})
-Мутированный фрагмент:
-${m.mutatedContent || ''}
-`
-  )
-  .join('\n')}`;
-  }
+  // 4. Mutants / Defects & Evaluation Gate Context (if applicable)
+  const mutantsContext = buildMutantsTelemetrySection(survivingMutants, mutationTelemetry);
+  const evaluationReportContext = buildEvaluationReportSection(evaluationReport);
 
   let roleSummary = `Ты — интеллектуальный наставник и парный программист (AI Pair-Programming Co-Pilot) по написанию юнит-тестов и мутационному тестированию в экосистеме Java 21 LTS, Spring Boot, JUnit 5, AssertJ и Mockito.`;
   if (isLld) {
@@ -263,6 +329,7 @@ ${wrapUntrustedContext('active_file_code', activeFileContent)}${
 СТАТУС ВЫПОЛНЕНИЯ:
 ${compilerError ? `❌ ОШИБКА КОМПИЛЯЦИИ:\n${compilerError}\n` : ''}
 ${testFailureMessage ? `❌ ОШИБКА ТЕСТА / ПРОВЕРКИ:\n${testFailureMessage}\n` : ''}
+${evaluationReportContext}
 ${mutantsContext}
 
 ОБЩИЕ ПРАВИЛА ОТВЕТА (ФИНАЛЬНЫЙ ЭПИСТЕМИЧЕСКИЙ ЗАМОК):

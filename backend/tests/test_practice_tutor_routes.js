@@ -10,12 +10,20 @@ const {
 } = require('../../shared/dist');
 const { db } = require('../dist/services/db');
 const { llmGateway, LlmGatewayUnavailableError } = require('../dist/services/LlmGatewayClient');
+const { ChallengeGroundTruthService } = require('../dist/services/practice/ChallengeGroundTruthService');
 const practiceTutorModule = require('../dist/routes/practiceTutor');
 
 const practiceTutorRouter = practiceTutorModule.default;
 const { resolveTutorRouteContext } = practiceTutorModule;
 
 console.log('🧪 Starting Spec 58 /api/practice-tutor Route & Resolver Verification Suite...');
+
+const WEAK_STARTER_TEST = `
+@Test
+public void shouldInstantiateCalculator() {
+  TieredFeeCalculator calc = new TieredFeeCalculator();
+  assertThat(calc).isNotNull();
+}`.trim();
 
 const CANONICAL_GUARD_TEST = `
 @Test
@@ -38,11 +46,24 @@ function seedInMemoryChallenge() {
     slug: 'kata-spec58-guard',
     title: 'Spec 58 Fee Guard Kata',
     category: 'testing_mutation',
+    track: 'testing_mutation',
     badge: 'Spec58',
     difficulty: 'Middle',
+    requiredMutationScore: 100,
     shortDescription: 'Verify fee boundary',
     instructionsMarkdown: 'Write boundary assertions for calculateFee in Spec58GuardTest without leaking.',
-    workspaceFiles: [{ path: 'src/test/java/com/curriculum/spec58/Spec58GuardTest.java', content: CANONICAL_GUARD_TEST }]
+    workspaceFiles: [{ path: 'src/test/java/com/curriculum/spec58/Spec58GuardTest.java', content: WEAK_STARTER_TEST }],
+    referenceSolutionFiles: [{ path: 'src/test/java/com/curriculum/spec58/Spec58GuardTest.java', content: CANONICAL_GUARD_TEST }],
+    mutants: [
+      {
+        id: 'm_fee_tier',
+        name: 'BoundaryConditionMutator',
+        description: 'Changed > 1000 to >= 1000',
+        file: 'src/main/java/com/curriculum/spec58/TieredFeeCalculator.java',
+        line: 12,
+        mutatedContent: 'if (amount.compareTo(THRESHOLD) >= 0) { ... }'
+      }
+    ]
   };
   db.prepare(
     'INSERT INTO coding_challenges (id, slug, title, category, track, badge, difficulty, target_stack, short_description, instructions_markdown, manifest_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -149,6 +170,13 @@ async function run() {
 
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    const uid = req.headers['x-user-id'];
+    if (typeof uid === 'string' && uid.trim()) {
+      req.user = { id: uid.trim(), role: 'user' };
+    }
+    next();
+  });
   app.use('/api/practice-tutor', practiceTutorRouter);
 
   const server = await new Promise((resolve) => {
@@ -157,8 +185,12 @@ async function run() {
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/practice-tutor`;
 
-  const postJson = (path, body) =>
-    fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const postJson = (path, body, extraHeaders = {}) =>
+    fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify(body)
+    });
 
   try {
     // 2. POST /chat with canonical arena === 'practice' (JSON + TreeEditDistanceGuard)
@@ -459,6 +491,367 @@ async function run() {
       } finally {
         llmGateway.streamChatEvents = origStreamChatEvents;
       }
+    }
+
+    // 9. Spec 69 T2: Multi-hop inspect_challenge_ground_truth -> update_whiteboard -> final prose SSE + zero Turn 0 prompt bloat
+    {
+      const targetSolutions = ChallengeGroundTruthService.getTargetSolutions('kata_spec58_guard');
+      assert.deepStrictEqual(targetSolutions, [CANONICAL_GUARD_TEST], 'getTargetSolutions must read referenceSolutionFiles only');
+      assert.ok(!targetSolutions.includes(WEAK_STARTER_TEST), 'Starter workspaceFiles test must NOT contaminate targetSolutions');
+
+      mockBehavior = { mode: 'text', text: `\`\`\`java\n${WEAK_STARTER_TEST}\n\`\`\`` };
+      const starterLeakRes = await postJson('/hint', {
+        ...normalizePracticeContext({
+          kataId: 'kata_spec58_guard',
+          kataTitle: 'Spec 58 Fee Guard Kata',
+          activeFilePath: 'src/test/java/Spec58GuardTest.java',
+          activeFileContent: WEAK_STARTER_TEST
+        }),
+        hintTier: 1
+      });
+      assert.strictEqual(starterLeakRes.status, 200);
+      assert.strictEqual((await starterLeakRes.json()).leakDetected, false, 'Weak starter test must NOT trigger false-positive leak');
+
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      const capturedCallsOpts = [];
+      let step = 0;
+      llmGateway.streamChatEvents = async function* (opts) {
+        capturedCallsOpts.push(opts);
+        step++;
+        if (step === 1) {
+          yield {
+            type: 'tool_calls',
+            calls: [
+              {
+                id: 'call_gt_internal',
+                name: 'inspect_challenge_ground_truth',
+                argumentsJson: JSON.stringify({ disclosureIntent: 'internal_verification', includeMutants: true })
+              }
+            ]
+          };
+          return;
+        }
+        if (step === 2) {
+          yield {
+            type: 'tool_calls',
+            calls: [
+              {
+                id: 'call_wb_socratic',
+                name: 'update_whiteboard',
+                argumentsJson: JSON.stringify({
+                  action: 'write',
+                  title: 'Attempted Spoiler',
+                  language: 'java',
+                  code: CANONICAL_GUARD_TEST
+                })
+              }
+            ]
+          };
+          return;
+        }
+        yield { type: 'delta', delta: 'Проверь граничное условие для 1500.00 на доске.' };
+      };
+
+      try {
+        const res = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Почему мой тест не убивает мутанта?' }],
+          stream: true
+        });
+        assert.strictEqual(res.status, 200);
+        const sseText = await res.text();
+        assert.strictEqual(capturedCallsOpts.length, 3, 'Must execute 2 tool hops + 1 final tool-free prose pass');
+        assert.ok(!capturedCallsOpts[0].messages[0].content.includes('shouldCalculateTieredFee'), 'Initial system prompt must NOT contain referenceSolutionFiles');
+        const toolNames = (capturedCallsOpts[0].tools || []).map((t) => t.function.name);
+        assert.ok(toolNames.includes('update_whiteboard') && toolNames.includes('inspect_challenge_ground_truth'));
+        const gtToolMsg = capturedCallsOpts[1].messages.find((m) => m.role === 'tool' && m.tool_call_id === 'call_gt_internal');
+        const gtParsed = JSON.parse(gtToolMsg.content);
+        assert.strictEqual(gtParsed.available, true);
+        assert.strictEqual(gtParsed.disclosurePolicy, 'INTERNAL_ONLY');
+        assert.strictEqual(gtParsed.referenceSolutionFiles[0].content, CANONICAL_GUARD_TEST);
+        assert.strictEqual(capturedCallsOpts[2].tools, undefined, 'Final prose pass after MAX_TOOL_HOPS must be tool-free');
+        assert.ok(sseText.includes('"whiteboard"'), 'SSE must emit whiteboard event');
+        assert.ok(!sseText.includes('shouldCalculateTieredFee'), 'INTERNAL_ONLY whiteboard must redact canonical solution');
+        assert.ok(sseText.includes('[Socratic Guard]'));
+        assert.ok(sseText.includes('Проверь граничное условие для 1500.00 на доске.'));
+        console.log('✅ Spec 69 T2 Multi-hop inspect_challenge_ground_truth -> update_whiteboard -> final prose SSE: PASSED');
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
+    }
+
+    // 10. Spec 69 T2: Pre-emit code-fence buffering (closed + unclosed) without flushing raw leaks before done
+    {
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      const parseSseEvents = (raw) =>
+        raw
+          .split('\n\n')
+          .map((chunk) => chunk.trim())
+          .filter((chunk) => chunk.startsWith('data:'))
+          .map((chunk) => JSON.parse(chunk.slice(5).trim()));
+
+      llmGateway.streamChatEvents = async function* () {
+        yield { type: 'delta', delta: 'Сначала проверь граничное условие.\n``' };
+        yield { type: 'delta', delta: '`java\n@Test\npublic void shouldCalculateTieredFee() {\n' };
+        yield { type: 'delta', delta: '  TieredFeeCalculator calc = new TieredFeeCalculator();\n' };
+        yield { type: 'delta', delta: '  BigDecimal fee = calc.calculateFee(new BigDecimal("1500.00"));\n' };
+        yield { type: 'delta', delta: '  assertThat(fee).isEqualByComparingTo(new BigDecimal("30.00"));\n}\n```' };
+        yield { type: 'delta', delta: '\nПодумай, почему порог важен.' };
+      };
+
+      try {
+        const res = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Дай подсказку' }],
+          stream: true
+        });
+        assert.strictEqual(res.status, 200);
+        const sseText = await res.text();
+        const events = parseSseEvents(sseText);
+        const joinedDeltas = events.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('');
+        assert.ok(!joinedDeltas.includes('shouldCalculateTieredFee'), 'Pre-emit fence guard must NEVER flush leaked code in SSE delta chunks');
+        assert.ok(joinedDeltas.includes('Сначала проверь граничное условие.'), 'Prose before fence must stream cleanly');
+        assert.ok(joinedDeltas.includes('Подумай, почему порог важен.'), 'Prose after fence must stream cleanly');
+        assert.ok(joinedDeltas.includes('[Socratic Guard]'), 'Redacted guard block must appear in emitted delta stream');
+        const doneEvent = events.find((e) => e.done === true);
+        assert.strictEqual(doneEvent.leakDetected, true);
+        assert.ok(doneEvent.maxSimilarity >= 0.40);
+
+        // Unclosed fence at stream end must also guard cleanly before done
+        llmGateway.streamChatEvents = async function* () {
+          yield { type: 'delta', delta: 'Набросок:\n```java\n' + CANONICAL_GUARD_TEST };
+        };
+        const unclosedRes = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Подскажи' }],
+          stream: true
+        });
+        const unclosedEvents = parseSseEvents(await unclosedRes.text());
+        const unclosedDeltas = unclosedEvents.filter((e) => typeof e.delta === 'string').map((e) => e.delta).join('');
+        assert.ok(!unclosedDeltas.includes('shouldCalculateTieredFee'), 'Unclosed fence must be guarded before flush');
+        assert.ok(unclosedDeltas.includes('[Socratic Guard]'));
+        assert.strictEqual(unclosedEvents.find((e) => e.done === true).leakDetected, true);
+        console.log('✅ Spec 69 T2 Pre-emit SSE code-fence buffering (closed + unclosed): PASSED');
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
+    }
+
+    // 11. Spec 69 T2: Clean bypass on user_explicitly_requested_solution and PASSED submission scoped by userId
+    {
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      let hop = 0;
+      llmGateway.streamChatEvents = async function* () {
+        hop++;
+        if (hop === 1) {
+          yield {
+            type: 'tool_calls',
+            calls: [
+              {
+                id: 'call_gt_explicit',
+                name: 'inspect_challenge_ground_truth',
+                argumentsJson: JSON.stringify({ disclosureIntent: 'user_explicitly_requested_solution' })
+              },
+              {
+                id: 'call_wb_explicit',
+                name: 'update_whiteboard',
+                argumentsJson: JSON.stringify({ action: 'write', language: 'java', title: 'Эталонный тест', code: CANONICAL_GUARD_TEST })
+              }
+            ]
+          };
+          return;
+        }
+        yield { type: 'delta', delta: `Разберём эталон:\n\`\`\`java\n${CANONICAL_GUARD_TEST}\n\`\`\`` };
+      };
+
+      try {
+        const explicitRes = await postJson(
+          '/chat',
+          {
+            ...normalizePracticeContext({
+              kataId: 'kata_spec58_guard',
+              kataTitle: 'Spec 58 Fee Guard Kata',
+              kataCategory: 'testing_mutation',
+              activeFilePath: 'src/test/java/Spec58GuardTest.java',
+              activeFileContent: WEAK_STARTER_TEST,
+              persona: 'senior_socratic',
+              assistanceLevel: 3
+            }),
+            messages: [{ role: 'user', content: 'Покажи готовый эталонный ответ' }],
+            stream: true
+          },
+          { 'x-user-id': 'user_not_passed' }
+        );
+        assert.strictEqual(explicitRes.status, 200);
+        const explicitText = await explicitRes.text();
+        assert.ok(explicitText.includes('shouldCalculateTieredFee'), 'Explicit request must allow reference solution in SSE & whiteboard');
+        assert.ok(!explicitText.includes('[Socratic Guard]'), 'Explicit request must NOT redact reference solution');
+        assert.ok(explicitText.includes('"done":true,"leakDetected":false'));
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
+
+      // Scoped PASSED vs FAILED submissions in coding_submissions
+      db.prepare(
+        `INSERT INTO coding_submissions (id, challenge_id, user_id, files_json, status, score, updated_at)
+         VALUES (?, ?, ?, '[]', ?, ?, datetime('now'))`
+      ).run('sub_passed_u1', 'kata_spec58_guard', 'user_passed', 'PASSED', 100);
+      db.prepare(
+        `INSERT INTO coding_submissions (id, challenge_id, user_id, files_json, status, score, updated_at)
+         VALUES (?, ?, ?, '[]', ?, ?, datetime('now'))`
+      ).run('sub_failed_u2', 'kata_spec58_guard', 'user_failed', 'FAILED', 40);
+
+      mockBehavior = { mode: 'text', text: LEAKED_LLM_MARKDOWN };
+      const passedChatSse = await postJson(
+        '/chat',
+        {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Сравни с эталоном' }],
+          stream: true
+        },
+        { 'x-user-id': 'user_passed' }
+      );
+      const passedSseText = await passedChatSse.text();
+      assert.ok(passedSseText.includes('shouldCalculateTieredFee'), 'PASSED user must receive unredacted solution in SSE');
+      assert.ok(!passedSseText.includes('[Socratic Guard]'));
+      assert.ok(passedSseText.includes('"done":true,"leakDetected":false'));
+
+      const failedChatSse = await postJson(
+        '/chat',
+        {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Сравни с эталоном' }],
+          stream: true
+        },
+        { 'x-user-id': 'user_failed' }
+      );
+      const failedSseText = await failedChatSse.text();
+      assert.ok(!failedSseText.includes('shouldCalculateTieredFee'), 'FAILED user must remain guarded');
+      assert.ok(failedSseText.includes('[Socratic Guard]'));
+      assert.ok(failedSseText.includes('"done":true,"leakDetected":true'));
+
+      const passedHint = await (
+        await postJson('/hint', { kataId: 'kata_spec58_guard', hintTier: 2 }, { 'x-user-id': 'user_passed' })
+      ).json();
+      assert.strictEqual(passedHint.leakDetected, false, 'PASSED user bypasses /hint redaction');
+      assert.ok(passedHint.content.includes('shouldCalculateTieredFee'));
+
+      const failedHint = await (
+        await postJson('/hint', { kataId: 'kata_spec58_guard', hintTier: 2 }, { 'x-user-id': 'user_failed' })
+      ).json();
+      assert.strictEqual(failedHint.leakDetected, true, 'FAILED user remains guarded on /hint');
+
+      const passedRg = await (
+        await postJson('/rule-grounding', { kataId: 'kata_spec58_guard', ruleId: 'AAA_PATTERN' }, { 'x-user-id': 'user_passed' })
+      ).json();
+      assert.strictEqual(passedRg.leakDetected, false, 'PASSED user bypasses /rule-grounding redaction');
+      console.log('✅ Spec 69 T2 Explicit disclosure & user-scoped PASSED bypass: PASSED');
+    }
+
+    // 12. Spec 69 T2: Prompt rendering of evaluationReport + honest mutationTelemetry (pre-run vs 100% killed)
+    {
+      mockBehavior = { mode: 'text', text: 'Проверь Gate 2 AST.' };
+      const preRunRes = await postJson('/chat', {
+        ...normalizePracticeContext({
+          kataId: 'kata_spec58_guard',
+          kataTitle: 'Spec 58 Fee Guard Kata',
+          kataCategory: 'testing_mutation',
+          activeFilePath: 'src/test/java/Spec58GuardTest.java',
+          activeFileContent: WEAK_STARTER_TEST,
+          survivingMutants: [{ id: 'm1', name: 'BoundaryMutator', file: 'Fee.java', line: 12 }],
+          mutationTelemetry: { hasRun: false, totalMutants: 1, requiredScore: 100 },
+          persona: 'senior_socratic',
+          assistanceLevel: 3
+        }),
+        messages: [{ role: 'user', content: 'Что делать?' }],
+        stream: false
+      });
+      assert.strictEqual(preRunRes.status, 200);
+      const preRunPrompt = lastExecOpts.messages[0].content;
+      assert.ok(preRunPrompt.includes('ЦЕЛЕВЫЕ МУТАНТЫ (ЕЩЁ НЕ ЗАПУСКАЛИСЬ)'), 'Pre-run must label targets honestly');
+      assert.ok(!preRunPrompt.includes('ВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ)'), 'Pre-run must NOT call unrun mutants surviving');
+      assert.ok(preRunPrompt.includes('ДВУХУРОВНЕВОЕ ПРАВИЛО ПО ЭТАЛОНУ'), 'senior_socratic testing branch must use two-tier disclosure rule');
+      assert.ok(!preRunPrompt.includes('КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО диктовать готовое решение тестов кандидату'));
+
+      const killedGateFailRes = await postJson('/chat', {
+        ...normalizePracticeContext({
+          kataId: 'kata_spec58_guard',
+          kataTitle: 'Spec 58 Fee Guard Kata',
+          kataCategory: 'testing_mutation',
+          activeFilePath: 'src/test/java/Spec58GuardTest.java',
+          activeFileContent: WEAK_STARTER_TEST,
+          survivingMutants: [],
+          mutationTelemetry: {
+            hasRun: true,
+            baselinePassed: true,
+            mutationScore: 100,
+            requiredScore: 100,
+            killedCount: 4,
+            survivedCount: 0,
+            stillbornCount: 0,
+            totalMutants: 4
+          },
+          evaluationReport: {
+            status: 'FAILED',
+            overallScore: 62,
+            summaryReview: 'Gate 2 AST violation on line 14',
+            astViolations: [{ rule: 'TAUTOLOGY_ASSERTION', line: 14, message: 'Solo isNotNull assertion' }],
+            concurrencyFindings: ['No carrier pinning']
+          },
+          persona: 'senior_socratic',
+          assistanceLevel: 3
+        }),
+        messages: [{ role: 'user', content: 'Почему решение не принимается при 100% мутантов?' }],
+        stream: false
+      });
+      assert.strictEqual(killedGateFailRes.status, 200);
+      const killedPrompt = lastExecOpts.messages[0].content;
+      assert.ok(killedPrompt.includes('МУТАЦИОННЫЙ ГЕЙТ: 100% мутантов убиты (0 выживших).'));
+      assert.ok(killedPrompt.includes('overallScore: 62/100'));
+      assert.ok(killedPrompt.includes('Gate 2 AST violation on line 14'));
+      assert.ok(killedPrompt.includes('[TAUTOLOGY_ASSERTION] (строка 14): Solo isNotNull assertion'));
+      assert.ok(killedPrompt.includes('No carrier pinning'));
+      console.log('✅ Spec 69 T2 EvaluationReport & honest mutationTelemetry prompt rendering: PASSED');
     }
   } finally {
     llmGateway.completeText = origCompleteText;

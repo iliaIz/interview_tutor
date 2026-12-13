@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { CodingChallenge } from '@interview-prep/shared';
 import { envConfig } from '../config/env';
+import { getAuthUserId } from '../middleware/auth';
+import { ChallengeGroundTruthService } from '../services/practice/ChallengeGroundTruthService';
 import { TreeEditDistanceGuard } from '../services/sandbox/TreeEditDistanceGuard';
 import {
   buildPracticeTutorSystemPrompt,
@@ -15,7 +16,7 @@ import {
 import { buildPolymorphicTutorSystemPrompt } from '../prompts/tutor/polymorphicPromptBuilder';
 import { streamTutorSse } from './practiceTutorStreaming';
 import { llmGateway, LlmGatewayUnavailableError } from '../services/LlmGatewayClient';
-import { db, ChallengeCatalogLoader } from '../services/db';
+import { db } from '../services/db';
 import {
   resolveTutorRouteContext,
   toPracticeTutorContext,
@@ -28,44 +29,25 @@ import { getSqlGroundTruthSolutions, streamTutorWithWhiteboardTools } from './pr
 export { resolveTutorRouteContext } from './tutorContextResolver';
 
 const router = Router();
-let cachedMutationCatalog: CodingChallenge[] | null = null;
 
-function extractSolutionsFromManifest(manifest: any): string[] {
-  const refFiles = Array.isArray(manifest?.referenceSolutionFiles)
-    ? manifest.referenceSolutionFiles
-        .map((f: any) => f?.content)
-        .filter((c: any): c is string => typeof c === 'string' && c.length > 0)
-    : [];
-  const testFiles = Array.isArray(manifest?.workspaceFiles)
-    ? manifest.workspaceFiles
-        .filter((f: any) => typeof f?.path === 'string' && f.path.includes('Test.java'))
-        .map((f: any) => f?.content)
-        .filter((c: any): c is string => typeof c === 'string' && c.length > 0)
-    : [];
-  return Array.from(new Set([...refFiles, ...testFiles]));
-}
-
-function getChallengeCanonicalSolutions(challengeId: string): string[] {
-  if (!challengeId) return [];
-  try {
-    const row = db
-      .prepare('SELECT manifest_json FROM coding_challenges WHERE id = ? OR slug = ?')
-      .get(challengeId, challengeId) as { manifest_json?: string } | undefined;
-    if (row?.manifest_json) {
-      return extractSolutionsFromManifest(JSON.parse(row.manifest_json));
-    }
-  } catch (err) {
-    console.warn('[practiceTutor] Failed to read canonical solutions from SQLite:', err);
+function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, userId: string): {
+  isPassed: boolean;
+  isTestingTrack: boolean;
+  enableGroundTruthTool: boolean;
+} {
+  if (!resolved.isPracticeArena || !resolved.rawEntityId) {
+    return { isPassed: false, isTestingTrack: false, enableGroundTruthTool: false };
   }
-  try {
-    if (!cachedMutationCatalog) {
-      cachedMutationCatalog = ChallengeCatalogLoader.loadMutationChallenges();
-    }
-    const challenge = cachedMutationCatalog.find((c) => c.id === challengeId || c.slug === challengeId);
-    return challenge ? extractSolutionsFromManifest(challenge) : [];
-  } catch {
-    return [];
-  }
+  const status = ChallengeGroundTruthService.getSubmissionStatus(resolved.rawEntityId, userId);
+  const probe = ChallengeGroundTruthService.inspect(resolved.rawEntityId, userId, {
+    disclosureIntent: 'internal_verification',
+    includeMutants: false
+  });
+  return {
+    isPassed: status === 'PASSED',
+    isTestingTrack: probe.available ? true : probe.reason === 'NO_REFERENCE_SOLUTION',
+    enableGroundTruthTool: probe.available
+  };
 }
 
 // Context pruning (pruneTutorContext) and academyBridgeContext normalization run inside resolveTutorRouteContext
@@ -139,7 +121,7 @@ function hydrateAndBuildPrompt(
 
   return {
     systemPrompt: buildPracticeTutorSystemPrompt(practiceContext),
-    targetSolutions: resolved.rawEntityId ? getChallengeCanonicalSolutions(resolved.rawEntityId) : []
+    targetSolutions: resolved.rawEntityId ? ChallengeGroundTruthService.getTargetSolutions(resolved.rawEntityId) : []
   };
 }
 
@@ -179,10 +161,13 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
   });
 
   try {
+    const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
     const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved);
+    const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
     const { persona, assistanceLevel } = resolved.context;
-    const isSocratic = persona === 'senior_socratic' || persona === 'faang_interviewer' || assistanceLevel >= 3;
+    const baseSocratic = persona === 'senior_socratic' || persona === 'faang_interviewer' || assistanceLevel >= 3;
+    const isSocratic = gtMeta.isPassed ? false : baseSocratic;
 
     const chatMessages = [
       { role: 'system' as const, content: systemPrompt },
@@ -216,15 +201,25 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
       resolved.arena === 'practice' ||
       resolved.arena === 'incidents' ||
       resolved.arena === 'system_design';
+    const turnState = { allowFullDisclosure: !isSocratic };
     await streamTutorSse(
       streamTutorWithWhiteboardTools(execOpts, {
         targetSolutions,
         isSocratic,
         enableWhiteboardTool,
-        arena: resolved.arena
+        enableGroundTruthTool: gtMeta.enableGroundTruthTool,
+        arena: resolved.arena,
+        challengeId: resolved.rawEntityId || undefined,
+        userId,
+        isTestingTrack: gtMeta.isTestingTrack,
+        turnState
       }),
       res,
-      { targetSolutions, isSocratic }
+      {
+        targetSolutions,
+        isSocratic,
+        shouldBypassAntiSpoiler: () => turnState.allowFullDisclosure
+      }
     );
   } catch (err: any) {
     handleTutorRouteError(err, res, 'chat', 'Internal tutor error');
@@ -239,9 +234,11 @@ router.post('/hint', async (req: Request, res: Response): Promise<void> => {
   });
 
   try {
+    const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
     const hintTier = Number(req.body?.hintTier ?? resolved.context.hintTier ?? 1);
     const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, { hintTier: hintTier as HintTier });
+    const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
     const userPrompt = `Мне нужна подсказка уровня ${hintTier} по модели RIPR для решения этой задачи. Пожалуйста, дай четкий педагогический совет без списывания.`;
 
     const rawText = await llmGateway.completeText({
@@ -256,7 +253,7 @@ router.post('/hint', async (req: Request, res: Response): Promise<void> => {
 
     const guardResult = TreeEditDistanceGuard.guardResponse(rawText, targetSolutions, {
       leakThreshold: 0.40,
-      isSocraticEnforced: true
+      isSocraticEnforced: !gtMeta.isPassed
     });
 
     res.json({
@@ -277,6 +274,7 @@ router.post('/rule-grounding', async (req: Request, res: Response): Promise<void
   });
 
   try {
+    const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
     const ruleId = String(req.body?.ruleId || resolved.context.activeCompassRuleId || '');
     const matched = resolveCompassRule(ruleId);
@@ -290,6 +288,7 @@ router.post('/rule-grounding', async (req: Request, res: Response): Promise<void
       fallbackCategory: matched.defaultCategory,
       extraRule: matched.rule
     });
+    const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
     const userPrompt = `Проверь мой код на соответствие правилу Компаса "${matched.rule.name}". Укажи, где в моем коде есть расхождения с этим правилом и как их устранить.`;
 
     const rawText = await llmGateway.completeText({
@@ -304,7 +303,7 @@ router.post('/rule-grounding', async (req: Request, res: Response): Promise<void
 
     const guardResult = TreeEditDistanceGuard.guardResponse(rawText, targetSolutions, {
       leakThreshold: 0.40,
-      isSocraticEnforced: true
+      isSocraticEnforced: !gtMeta.isPassed
     });
 
     res.json({
