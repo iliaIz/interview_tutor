@@ -163,3 +163,12 @@ Covers the JVM mutation runner (`CompilerService` + resident daemon), the `TestQ
 - **Hypotheses & Intermediate Conclusions:** *Observation:* Gate 2 failures in `ChallengeEvaluationSession` emit partial `astEval` objects omitting `virtualExecutionResult` and `concurrencyAnalysis`; normalizing defaults in `buildEvaluationReport` prevents modal crashes while immediately exposing `astViolations` to both AI modalities.
 - **Invariants:** Public challenge catalog endpoints stay redacted; 100%-killed runs emit `survivingMutants: []`; `Mutation` pre-run sets `hasRun: false`; Gate 2 AST violations populate `activePracticeReport` immediately on failure.
 
+---
+
+### 2.34 `KATA-TEST-26 Golden Barrier Determinism on 2-Core CI Runners`
+- **Location:** [`07_l3_concurrency_loom.json`](file:///home/djelu/projects/interview_tutor/json/mutation_challenges/07_l3_concurrency_loom.json) (`kata_test_race_condition_ledger_transfer` `referenceSolutionFiles`)
+- **What Was Done:** Replaced the single-entry `CyclicBarrier(20)` + 20-round loop in `LedgerTransferServiceTest.shouldPreserveBalanceConservationUnderRace` with 8 threads synchronized via `barrier.await(2, TimeUnit.SECONDS)` before every transfer across 120 barrier waves (960 transfers total).
+- **Hypotheses & Intermediate Conclusions:** *Observation:* Under `MutationPipelineRunner`'s 4-way mutant fan-out on 2-core GitHub Actions runners (runs `49108407955`, `49109555304`, `49110480780`, `49124409135`, `49133166666`), `mutant_lts_05_lost_update` (`Thread.yield()` inside `credit()`) intermittently escaped (~50% failure rate, `mutationScore=80`) because a single thread could complete 20 tight iterations within one CFS timeslice before sibling threads ran. *Conclusion:* Synchronizing all 8 threads at `CyclicBarrier` on every wave forces 120 simultaneous `credit()` collision windows while keeping `Thread.sleep(1)` mutant runtime ~150–250ms (far below the 2500ms per-test cap).
+- **Invariants:** Baseline passes in <50ms; all 5 mutants (`100%`, `0` stillborn) kill deterministically without modifying mutants or starter suites.
+
+

@@ -52,6 +52,10 @@ function stillbornIdsOf(response) {
   return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').map((m) => m.mutantId);
 }
 
+function survivedIdsOf(response) {
+  return (response.mutantResults || []).filter((m) => m.status === 'SURVIVED').map((m) => m.mutantId);
+}
+
 function scannerFailureDetail(scan) {
   return scan.violations
     .filter((v) => v.severity === 'ERROR')
@@ -111,7 +115,8 @@ async function runPass(kata, pass, files) {
       failures.push(`[${pass}] mutationScore=${response.mutationScore} must be < requiredMutationScore=${required}`);
     }
   } else if (response.mutationScore !== GOLDEN_SCORE) {
-    failures.push(`[${pass}] mutationScore=${response.mutationScore} must equal ${GOLDEN_SCORE}`);
+    const survived = survivedIdsOf(response);
+    failures.push(`[${pass}] mutationScore=${response.mutationScore} must equal ${GOLDEN_SCORE}${survived.length ? ` (survived: ${survived.join(', ')})` : ''}`);
   }
 
   return {
