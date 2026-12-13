@@ -64,11 +64,10 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
   const activeTutorContext = usePracticeTutorStore((s) => s.activeContext);
   const setModality = usePracticeTutorStore((s) => s.setModality);
   const visitedBugIdsRef = useRef<Set<string>>(new Set());
-  const boundSessionRef = useRef<{ entityKey: string | null; challengeId: string | null }>({
-    entityKey: null,
-    challengeId: null
-  });
+  const boundSessionRef = useRef<{ entityKey: string | null; challengeId: string | null }>({ entityKey: null, challengeId: null });
   const [isContextSwitchDisconnect, setIsContextSwitchDisconnect] = useState(false);
+  const connectEpochRef = useRef(0);
+  const [connectEpoch, setConnectEpoch] = useState(0);
 
   const currentEntity = useMemo(
     () =>
@@ -120,7 +119,11 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     const liveEntity = resolveActiveVoiceEntity(useAppStore.getState(), usePracticeTutorStore.getState().activeContext);
     return doesBoundSessionMatchEntity(boundSessionRef.current.entityKey, boundSessionRef.current.challengeId, liveEntity.entityKey);
   }, []);
-  const telemetryCustody = useMemo(() => ({ entityKey: currentEntity.entityKey, isBoundMatch: isBoundTelemetryMatch }), [currentEntity.entityKey, isBoundTelemetryMatch]);
+  const isTransportReady = session.isConnected && session.voiceState !== 'CONNECTING' && session.voiceState !== 'IDLE' && session.voiceState !== 'ERROR';
+  const telemetryCustody = useMemo(
+    () => ({ entityKey: currentEntity.entityKey, arena: currentEntity.arena, connectEpoch, isTransportReady, isBoundMatch: isBoundTelemetryMatch }),
+    [currentEntity.entityKey, currentEntity.arena, connectEpoch, isTransportReady, isBoundTelemetryMatch]
+  );
   usePracticeVoiceTelemetrySync(session, telemetryCustody);
 
   const codeSyncDebounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -134,6 +137,7 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => () => cancelPendingCodeSync(), [cancelPendingCodeSync]);
 
   const terminateBoundSession = useCallback((fromContextSwitch: boolean) => {
+    connectEpochRef.current += 1;
     cancelPendingCodeSync();
     boundSessionRef.current = { entityKey: null, challengeId: null };
     setIsContextSwitchDisconnect(fromContextSwitch);
@@ -164,9 +168,12 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       cancelPendingCodeSync();
     }
+    const myEpoch = ++connectEpochRef.current;
+    setConnectEpoch(myEpoch);
     setIsContextSwitchDisconnect(false);
     boundSessionRef.current = { entityKey: targetEntityKey, challengeId: params.questionId || null };
     await connect(params);
+    if (connectEpochRef.current !== myEpoch) return;
     const liveEntity = resolveActiveVoiceEntity(useAppStore.getState(), usePracticeTutorStore.getState().activeContext);
     if (liveEntity.entityKey !== targetEntityKey) {
       terminateBoundSession(Boolean(liveEntity.entityKey));

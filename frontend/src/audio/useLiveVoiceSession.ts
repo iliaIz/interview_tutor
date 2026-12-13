@@ -115,6 +115,7 @@ export type AudioLevelSubscriber = (listener: (db: number) => void) => () => voi
 
 export interface UseLiveVoiceSessionReturn {
   state: VoiceEngineState;
+  voiceState: VoiceEngineState;
   statusMessage: string;
   dialogueTurns: DialogueTurnItem[];
   activeScorecard: HrScorecard | VoiceEvaluationResult | null;
@@ -265,6 +266,7 @@ export function useLiveVoiceSession(options: UseLiveVoiceSessionOptions = {}): U
 
   return {
     state,
+    voiceState: state,
     statusMessage,
     lastError,
     isError: state === 'ERROR',

@@ -24,11 +24,15 @@ import {
 
 export interface LiveVoiceFrameSender {
   isConnected: boolean;
+  voiceState?: string;
   sendCustomFrame?: (frame: any) => void;
 }
 
 export interface TelemetrySyncCustody {
   entityKey: string | null;
+  arena?: string | null;
+  connectEpoch?: number;
+  isTransportReady?: boolean;
   isBoundMatch?: () => boolean;
 }
 
@@ -142,7 +146,32 @@ export function buildTxTelemetryFrame(
   return summary ? { type: 'tx_evaluation_update', summary } : null;
 }
 
+export type PracticeTelemetryFrameType =
+  | 'sandbox_result_update'
+  | 'mutation_result_update'
+  | 'practice_report_update'
+  | 'tx_evaluation_update';
+
+export function shouldEmitTelemetryForArena(
+  entityKey: string | null | undefined,
+  frameType: PracticeTelemetryFrameType
+): boolean {
+  if (!entityKey) return false;
+  if (entityKey.startsWith('practice_tx:')) {
+    return frameType === 'tx_evaluation_update';
+  }
+  if (entityKey.startsWith('practice:')) {
+    return (
+      frameType === 'sandbox_result_update' ||
+      frameType === 'mutation_result_update' ||
+      frameType === 'practice_report_update'
+    );
+  }
+  return false;
+}
+
 export function buildPracticeTelemetrySyncPayloads(input: PracticeTelemetrySyncInput): PracticeTelemetryFrame[] {
+  const entityKey = input.custody?.liveEntityKey ?? null;
   if (input.custody) {
     const { boundEntityKey, liveEntityKey, isBoundMatch } = input.custody;
     if (!boundEntityKey || !liveEntityKey || boundEntityKey !== liveEntityKey) return [];
@@ -154,7 +183,108 @@ export function buildPracticeTelemetrySyncPayloads(input: PracticeTelemetrySyncI
     buildPracticeReportTelemetryFrame(input.activePracticeReport),
     buildTxTelemetryFrame(input.latestTxEvaluation)
   ];
-  return frames.filter((f): f is PracticeTelemetryFrame => Boolean(f));
+  return frames.filter(
+    (f): f is PracticeTelemetryFrame =>
+      Boolean(f) && (!input.custody || shouldEmitTelemetryForArena(entityKey, f.type))
+  );
+}
+
+export interface TelemetrySyncSnapshot {
+  session: LiveVoiceFrameSender;
+  custody?: TelemetrySyncCustody;
+  activePracticeChallenge?: CodingChallenge | null;
+  latestSandboxResult?: SandboxExecutionResponse | null;
+  latestMutationResult?: MutationExecutionResponse | null;
+  activePracticeReport?: EvaluationResult | null;
+  latestTxEvaluation?: ScenarioEvaluationResult | null;
+}
+
+export function createPracticeTelemetrySyncController(initial?: Partial<TelemetrySyncSnapshot>) {
+  let prevConnected = false;
+  let prevEntityKey: string | null = initial?.custody?.entityKey ?? null;
+  let prevConnectEpoch = initial?.custody?.connectEpoch ?? 0;
+  let lastSeenSandbox: SandboxExecutionResponse | null = initial?.latestSandboxResult ?? null;
+  let lastSeenMutation: MutationExecutionResponse | null = initial?.latestMutationResult ?? null;
+  let lastSeenReport: EvaluationResult | null = initial?.activePracticeReport ?? null;
+  let lastSeenTx: ScenarioEvaluationResult | null = initial?.latestTxEvaluation ?? null;
+
+  const isTransportReady = (session: LiveVoiceFrameSender, custody?: TelemetrySyncCustody): boolean =>
+    custody?.isTransportReady ??
+    Boolean(
+      session.isConnected &&
+        session.voiceState !== 'CONNECTING' &&
+        session.voiceState !== 'IDLE' &&
+        session.voiceState !== 'ERROR'
+    );
+
+  const resetBaselineIfNeeded = (snap: TelemetrySyncSnapshot): void => {
+    const entityKey = snap.custody?.entityKey ?? null;
+    const connectEpoch = snap.custody?.connectEpoch ?? 0;
+    if (
+      !snap.session.isConnected ||
+      !prevConnected ||
+      prevEntityKey !== entityKey ||
+      prevConnectEpoch !== connectEpoch
+    ) {
+      prevConnected = snap.session.isConnected;
+      prevEntityKey = entityKey;
+      prevConnectEpoch = connectEpoch;
+      lastSeenSandbox = snap.latestSandboxResult ?? null;
+      lastSeenMutation = snap.latestMutationResult ?? null;
+      lastSeenReport = snap.activePracticeReport ?? null;
+      lastSeenTx = snap.latestTxEvaluation ?? null;
+    }
+  };
+
+  const canSync = (snap: TelemetrySyncSnapshot, frameType: PracticeTelemetryFrameType): boolean => {
+    if (!isTransportReady(snap.session, snap.custody)) return false;
+    if (snap.custody?.isBoundMatch && !snap.custody.isBoundMatch()) return false;
+    return shouldEmitTelemetryForArena(snap.custody?.entityKey ?? null, frameType);
+  };
+
+  const sync = (snap: TelemetrySyncSnapshot): void => {
+    resetBaselineIfNeeded(snap);
+    if (!snap.session.isConnected) return;
+
+    const sandbox = snap.latestSandboxResult ?? null;
+    if (sandbox !== lastSeenSandbox && canSync(snap, 'sandbox_result_update')) {
+      lastSeenSandbox = sandbox;
+      const frame = buildSandboxTelemetryFrame(sandbox);
+      if (frame) snap.session.sendCustomFrame?.(frame);
+    }
+
+    const mutation = snap.latestMutationResult ?? null;
+    if (mutation !== lastSeenMutation && canSync(snap, 'mutation_result_update')) {
+      lastSeenMutation = mutation;
+      const frame = buildMutationTelemetryFrame(snap.activePracticeChallenge, mutation);
+      if (frame) snap.session.sendCustomFrame?.(frame);
+    }
+
+    const report = snap.activePracticeReport ?? null;
+    if (report !== lastSeenReport && canSync(snap, 'practice_report_update')) {
+      lastSeenReport = report;
+      const frame = buildPracticeReportTelemetryFrame(report);
+      if (frame) snap.session.sendCustomFrame?.(frame);
+    }
+
+    const txEval = snap.latestTxEvaluation ?? null;
+    if (txEval !== lastSeenTx && canSync(snap, 'tx_evaluation_update')) {
+      lastSeenTx = txEval;
+      const frame = buildTxTelemetryFrame(txEval);
+      if (frame) snap.session.sendCustomFrame?.(frame);
+    }
+  };
+
+  return {
+    resetBaselineIfNeeded,
+    sync,
+    getLastSeen: () => ({
+      sandbox: lastSeenSandbox,
+      mutation: lastSeenMutation,
+      report: lastSeenReport,
+      tx: lastSeenTx
+    })
+  };
 }
 
 export function usePracticeVoiceTelemetrySync(
@@ -167,57 +297,36 @@ export function usePracticeVoiceTelemetrySync(
   const activePracticeReport = useAppStore((s) => s.activePracticeReport);
   const latestTxEvaluation = useAppStore((s) => s.latestTxEvaluation);
 
-  const entityKey = custody?.entityKey ?? null;
-  const prevConnectedRef = useRef<boolean>(false);
-  const prevEntityKeyRef = useRef<string | null>(entityKey);
-  const lastSeenSandboxRef = useRef<SandboxExecutionResponse | null>(latestSandboxResult);
-  const lastSeenMutationRef = useRef<MutationExecutionResponse | null>(latestMutationResult);
-  const lastSeenReportRef = useRef<EvaluationResult | null>(activePracticeReport);
-  const lastSeenTxRef = useRef<ScenarioEvaluationResult | null>(latestTxEvaluation);
-
-  // Baseline reset on disconnect, initial connect, or entity switch so prior-challenge results are never re-emitted.
-  useEffect(() => {
-    if (!session.isConnected || !prevConnectedRef.current || prevEntityKeyRef.current !== entityKey) {
-      prevConnectedRef.current = session.isConnected;
-      prevEntityKeyRef.current = entityKey;
-      lastSeenSandboxRef.current = latestSandboxResult;
-      lastSeenMutationRef.current = latestMutationResult;
-      lastSeenReportRef.current = activePracticeReport;
-      lastSeenTxRef.current = latestTxEvaluation;
-    }
-  }, [session.isConnected, entityKey, latestSandboxResult, latestMutationResult, activePracticeReport, latestTxEvaluation]);
-
-  const canSync = () => session.isConnected && (custody?.isBoundMatch ? custody.isBoundMatch() : true);
+  const controllerRef = useRef<ReturnType<typeof createPracticeTelemetrySyncController> | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createPracticeTelemetrySyncController({
+      custody,
+      latestSandboxResult,
+      latestMutationResult,
+      activePracticeReport,
+      latestTxEvaluation
+    });
+  }
 
   useEffect(() => {
-    if (!session.isConnected || latestSandboxResult === lastSeenSandboxRef.current) return;
-    lastSeenSandboxRef.current = latestSandboxResult;
-    if (!canSync()) return;
-    const frame = buildSandboxTelemetryFrame(latestSandboxResult);
-    if (frame) session.sendCustomFrame?.(frame);
-  }, [session, latestSandboxResult, custody]);
-
-  useEffect(() => {
-    if (!session.isConnected || latestMutationResult === lastSeenMutationRef.current) return;
-    lastSeenMutationRef.current = latestMutationResult;
-    if (!canSync()) return;
-    const frame = buildMutationTelemetryFrame(activePracticeChallenge, latestMutationResult);
-    if (frame) session.sendCustomFrame?.(frame);
-  }, [session, activePracticeChallenge, latestMutationResult, custody]);
-
-  useEffect(() => {
-    if (!session.isConnected || activePracticeReport === lastSeenReportRef.current) return;
-    lastSeenReportRef.current = activePracticeReport;
-    if (!canSync()) return;
-    const frame = buildPracticeReportTelemetryFrame(activePracticeReport);
-    if (frame) session.sendCustomFrame?.(frame);
-  }, [session, activePracticeReport, custody]);
-
-  useEffect(() => {
-    if (!session.isConnected || latestTxEvaluation === lastSeenTxRef.current) return;
-    lastSeenTxRef.current = latestTxEvaluation;
-    if (!canSync()) return;
-    const frame = buildTxTelemetryFrame(latestTxEvaluation);
-    if (frame) session.sendCustomFrame?.(frame);
-  }, [session, latestTxEvaluation, custody]);
+    controllerRef.current?.sync({
+      session,
+      custody,
+      activePracticeChallenge,
+      latestSandboxResult,
+      latestMutationResult,
+      activePracticeReport,
+      latestTxEvaluation
+    });
+  }, [
+    session,
+    session.isConnected,
+    session.voiceState,
+    custody,
+    activePracticeChallenge,
+    latestSandboxResult,
+    latestMutationResult,
+    activePracticeReport,
+    latestTxEvaluation
+  ]);
 }

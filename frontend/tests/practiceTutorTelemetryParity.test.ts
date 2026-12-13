@@ -8,14 +8,18 @@
  */
 
 import assert from 'assert';
-import { buildEvaluationReport } from '../src/components/practice/evaluationReportBuilder';
+import { buildEvaluationReport, resolveEvaluationPassStatus } from '../src/components/practice/evaluationReportBuilder';
 import {
   extractPracticeEvaluationReport,
   resolvePracticeMutationSnapshot
 } from '../src/components/practice/tutor/practiceTelemetryMapper';
 import { buildLivePracticeContext } from '../src/components/practice/tutor/practiceContextBuilder';
 import { buildPracticeSessionParams } from '../src/components/practice/tutor/practiceSessionParamsBuilder';
-import { buildPracticeTelemetrySyncPayloads } from '../src/components/practice/tutor/usePracticeVoiceTelemetrySync';
+import {
+  buildPracticeTelemetrySyncPayloads,
+  createPracticeTelemetrySyncController,
+  shouldEmitTelemetryForArena
+} from '../src/components/practice/tutor/usePracticeVoiceTelemetrySync';
 import { resolveLiveSessionConfig } from '../src/audio/voiceConfigResolver';
 import { sendLiveSessionInit } from '../src/audio/LiveTransportSupervisor';
 import { useAppStore } from '../src/store/useAppStore';
@@ -37,41 +41,15 @@ const BASE_CHALLENGE: CodingChallenge = {
   requiredMutationScore: 100,
   challengeMode: 'write_the_tests',
   mutants: [
-    {
-      id: 'm1',
-      name: 'ConditionalsBoundaryMutator',
-      description: 'Changed >= 5000 to > 5000',
-      mutatorType: 'CONDITIONALS_BOUNDARY',
-      file: 'src/main/java/DiscountEngine.java',
-      line: 14,
-      mutatedContent: 'if (amount > 5000) return applyVip();'
-    },
-    {
-      id: 'm2',
-      name: 'MathMutator',
-      description: 'Replaced subtraction with addition',
-      mutatorType: 'MATH',
-      file: 'src/main/java/DiscountEngine.java',
-      line: 19,
-      mutatedContent: 'return amount + discount;'
-    }
+    { id: 'm1', name: 'ConditionalsBoundaryMutator', description: 'Changed >= 5000 to > 5000', mutatorType: 'CONDITIONALS_BOUNDARY', file: 'src/main/java/DiscountEngine.java', line: 14, mutatedContent: 'if (amount > 5000) return applyVip();' },
+    { id: 'm2', name: 'MathMutator', description: 'Replaced subtraction with addition', mutatorType: 'MATH', file: 'src/main/java/DiscountEngine.java', line: 19, mutatedContent: 'return amount + discount;' }
   ]
 };
 
 const INTERVIEW_CONFIG: InterviewConfig = {
-  strategy: 'socratic_tutoring',
-  voice: 'Aoede',
-  maxProbes: 3,
-  userGender: 'female',
-  turnMode: 'auto',
-  liveModel: 'gemini-live-v3',
-  vadPauseMs: 1800,
-  enableSilenceClarification: true,
-  persona: 'staff_engineer',
-  targetGrade: 'L5_SENIOR',
-  strictness: 'standard',
-  deepDive: false,
-  liveCoaching: true
+  strategy: 'socratic_tutoring', voice: 'Aoede', maxProbes: 3, userGender: 'female',
+  turnMode: 'auto', liveModel: 'gemini-live-v3', vadPauseMs: 1800, enableSilenceClarification: true,
+  persona: 'staff_engineer', targetGrade: 'L5_SENIOR', strictness: 'standard', deepDive: false, liveCoaching: true
 };
 
 function makeAppState(overrides: Record<string, any> = {}) {
@@ -311,6 +289,103 @@ function runTests(): void {
     });
     assert.deepStrictEqual(blockedPayloads, [], 'Mismatched boundEntityKey !== liveEntityKey MUST suppress sync payloads');
     console.log('  ✅ (d) Passed: Gate 2/4 report propagation, session_init forwarding & entity custody guard');
+  }
+
+  // (e) Fail-closed evaluation gates & non-75 fallback score
+  {
+    const basePass: EvaluationResult = {
+      compilationStatus: { isCompilable: true, syntaxErrors: [] },
+      virtualExecutionResult: { passCount: 2, failCount: 0, testCases: [] },
+      concurrencyAnalysis: { hasRaceConditions: false, hasJmmVisibilityIssues: false, hasCarrierThreadPinning: false, findings: [] },
+      architecturalCompliance: { isSolidCompliant: true, springBootBestPracticesViolations: [], modernJava21IdiomAdoption: [] },
+      scoreBreakdown: { correctnessScore: 100, concurrencyScore: 90, architectureScore: 90, modernIdiomsScore: 90, overallScore: 88, summaryReview: 'ok' },
+      evaluationTimestamp: new Date().toISOString(),
+      astSignalsSummary: []
+    };
+    assert.strictEqual(resolveEvaluationPassStatus({ ...basePass, astViolations: [{ rule: 'no-sleep', message: 'bad' }] }), false);
+    assert.strictEqual(resolveEvaluationPassStatus({ ...basePass, mutationGatePassed: false }), false);
+    assert.strictEqual(resolveEvaluationPassStatus({ ...basePass, architecturalCompliance: { ...basePass.architecturalCompliance, isSolidCompliant: false } }), false);
+
+    const astFailedReport = buildEvaluationReport({ testResults: { passed: 2, failed: 0, total: 2 }, astViolations: [{ rule: 'no-sleep', message: 'bad' }] }, {
+      JVM_UNIT_TESTS: { gate: 'JVM_UNIT_TESTS', status: 'PASSED', progressPercent: 20, payload: { testResults: { passed: 2, failed: 0, total: 2 } } },
+      AST_INVARIANTS: { gate: 'AST_INVARIANTS', status: 'FAILED', progressPercent: 40 },
+      MUTATION_TESTS: { gate: 'MUTATION_TESTS', status: 'PENDING', progressPercent: 0 },
+      AI_EVALUATION: { gate: 'AI_EVALUATION', status: 'PENDING', progressPercent: 0 },
+      PERSISTENCE: { gate: 'PERSISTENCE', status: 'PENDING', progressPercent: 0 }
+    });
+    assert.strictEqual(astFailedReport.scoreBreakdown.overallScore, 0);
+    assert.strictEqual(astFailedReport.architecturalCompliance.isSolidCompliant, false);
+    assert.strictEqual(resolveEvaluationPassStatus(astFailedReport), false);
+
+    const mutFailedReport = buildEvaluationReport({ testResults: { passed: 2, failed: 0, total: 2 }, evaluation: { scoreBreakdown: { overallScore: 85 }, architecturalCompliance: { isSolidCompliant: true, springBootBestPracticesViolations: [], modernJava21IdiomAdoption: [] } } }, {
+      JVM_UNIT_TESTS: { gate: 'JVM_UNIT_TESTS', status: 'PASSED', progressPercent: 20 },
+      AST_INVARIANTS: { gate: 'AST_INVARIANTS', status: 'PASSED', progressPercent: 40 },
+      MUTATION_TESTS: { gate: 'MUTATION_TESTS', status: 'FAILED', progressPercent: 60 },
+      AI_EVALUATION: { gate: 'AI_EVALUATION', status: 'PENDING', progressPercent: 0 },
+      PERSISTENCE: { gate: 'PERSISTENCE', status: 'PENDING', progressPercent: 0 }
+    });
+    assert.strictEqual(mutFailedReport.mutationGatePassed, false);
+    assert.strictEqual(resolveEvaluationPassStatus(mutFailedReport), false);
+    console.log('  ✅ (e) Passed: Fail-closed AST/Mutation gates & non-75 fallback score');
+  }
+
+  // (f) Null-safety & bounding in practiceTelemetryMapper
+  {
+    const noisyMutants = [null, undefined, ...Array.from({ length: 15 }, (_, i) => ({
+      mutantId: `m_${i}`, name: `M${i}`, file: 'A.java', line: i + 1, status: 'SURVIVED' as const,
+      description: 'D'.repeat(260), mutatedContent: 'C'.repeat(300)
+    }))] as any;
+    const snap = resolvePracticeMutationSnapshot(BASE_CHALLENGE, {
+      isMutationRun: true, baselinePassed: true, totalMutants: 15, killedCount: 0, survivedCount: 15,
+      mutationScore: 0, passedThreshold: false, requiredScore: 100, executionTimeMs: 10, mutantResults: noisyMutants
+    });
+    assert.strictEqual(snap.survivingMutants?.length, 12);
+    assert((snap.survivingMutants?.[0].description?.length ?? 0) <= 200);
+    assert((snap.survivingMutants?.[0].mutatedContent?.length ?? 0) <= 240);
+
+    const boundedEval = extractPracticeEvaluationReport({
+      compilationStatus: { isCompilable: true, syntaxErrors: [] },
+      virtualExecutionResult: { passCount: 1, failCount: 0, testCases: [] },
+      concurrencyAnalysis: {
+        hasRaceConditions: false, hasJmmVisibilityIssues: false, hasCarrierThreadPinning: false,
+        findings: [null as any, ...Array.from({ length: 12 }, (_, i) => ({ category: 'RACE_CONDITION' as const, location: 'L', description: `F${i}`, remediation: 'R' }))]
+      },
+      architecturalCompliance: { isSolidCompliant: false, springBootBestPracticesViolations: [], modernJava21IdiomAdoption: [] },
+      scoreBreakdown: { correctnessScore: 50, concurrencyScore: 50, architectureScore: 50, modernIdiomsScore: 50, overallScore: 50, summaryReview: 'S'.repeat(700) },
+      evaluationTimestamp: new Date().toISOString(),
+      astSignalsSummary: [],
+      astViolations: [null as any, undefined as any, ...Array.from({ length: 14 }, (_, i) => ({ rule: `r${i}`, message: `msg${i}` }))]
+    });
+    assert.strictEqual(boundedEval?.astViolations?.length, 10);
+    assert.strictEqual(boundedEval?.concurrencyFindings?.length, 8);
+    assert((boundedEval?.summaryReview?.length ?? 0) <= 600);
+    console.log('  ✅ (f) Passed: Mapper null filtering & payload bounds');
+  }
+
+  // (g) Arena scoping + CONNECTING non-drop sync controller
+  {
+    assert.strictEqual(shouldEmitTelemetryForArena('practice_tx:tx_1', 'tx_evaluation_update'), true);
+    assert.strictEqual(shouldEmitTelemetryForArena('practice_tx:tx_1', 'sandbox_result_update'), false);
+    assert.strictEqual(shouldEmitTelemetryForArena('practice:kata_1', 'sandbox_result_update'), true);
+    assert.strictEqual(shouldEmitTelemetryForArena('practice:kata_1', 'tx_evaluation_update'), false);
+
+    const sent: any[] = [];
+    const ctrl = createPracticeTelemetrySyncController();
+    const sb1 = { success: true, isCompilable: true, compilationTimeMs: 5, executionTimeMs: 5, totalDurationMs: 10, passedCount: 1, failedCount: 0, testResults: [{ testName: 't1', status: 'PASSED' as const, durationMs: 5 }] };
+    ctrl.sync({ session: { isConnected: true, voiceState: 'CONNECTING', sendCustomFrame: (f) => sent.push(f) }, custody: { entityKey: 'practice:kata_1', connectEpoch: 1 }, latestSandboxResult: null });
+    ctrl.sync({ session: { isConnected: true, voiceState: 'CONNECTING', sendCustomFrame: (f) => sent.push(f) }, custody: { entityKey: 'practice:kata_1', connectEpoch: 1 }, latestSandboxResult: sb1 });
+    assert.strictEqual(sent.length, 0, 'Must not emit while CONNECTING');
+    assert.strictEqual(ctrl.getLastSeen().sandbox, null, 'lastSeen MUST NOT advance while CONNECTING');
+
+    ctrl.sync({ session: { isConnected: true, voiceState: 'LISTENING', sendCustomFrame: (f) => sent.push(f) }, custody: { entityKey: 'practice:kata_1', connectEpoch: 1 }, latestSandboxResult: sb1 });
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(sent[0].type, 'sandbox_result_update');
+    assert.strictEqual(ctrl.getLastSeen().sandbox, sb1);
+
+    // Same-entity reconnect (connectEpoch 1 -> 2) resets baseline so existing result is not re-emitted
+    ctrl.sync({ session: { isConnected: true, voiceState: 'AI_SPEAKING', sendCustomFrame: (f) => sent.push(f) }, custody: { entityKey: 'practice:kata_1', connectEpoch: 2 }, latestSandboxResult: sb1 });
+    assert.strictEqual(sent.length, 1, 'Reconnect epoch bump must reset baseline without re-emitting');
+    console.log('  ✅ (g) Passed: Arena scoping, CONNECTING -> LISTENING non-drop sync & epoch reset');
   }
 
   console.log('\n🎉 ALL SPEC 69 T4 TELEMETRY PARITY CONTRACT TESTS PASSED!');
