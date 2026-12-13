@@ -211,6 +211,32 @@ export function getLiveToolDeclarations(
         required: ['isSolved', 'feedback']
       }
     });
+  } else if ((sessionType === 'tutor' && tutorMode === 'practice_pair') || sessionType === 'practice_pair') {
+    toolDeclarations.push({
+      name: 'inspect_challenge_ground_truth',
+      description: 'Прочитать эталонное решение (referenceSolutionFiles), статус сдачи кандидата и список мутантов для каты тестирования (testing_mutation). Вызывай молча при подозрении на особенности стабов песочницы, неясных отклонениях гейтов или при явном запросе эталона кандидатом.',
+      behavior: 'NON_BLOCKING',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          disclosureIntent: {
+            type: 'STRING',
+            enum: [
+              'internal_verification',
+              'hint_pattern',
+              'user_explicitly_requested_solution',
+              'post_solve_review'
+            ],
+            description: 'Цель обращения к эталону: internal_verification (тихая самопроверка), hint_pattern (формулировка подсказки), user_explicitly_requested_solution (кандидат прямо попросил показать решение), post_solve_review (разбор после PASSED).'
+          },
+          includeMutants: {
+            type: 'BOOLEAN',
+            description: 'Включить список целевых мутантов каты (по умолчанию true).'
+          }
+        },
+        required: ['disclosureIntent']
+      }
+    });
   } else if (sessionType === 'system_design') {
     toolDeclarations.push(
       {

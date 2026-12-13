@@ -6,12 +6,14 @@
  * Enforces Epistemic Triage: collegiate respect coupled with zero conversational sycophancy.
  */
 
+import type { TutorEvaluationReportSummary, TutorMutationTelemetry } from '@interview-prep/shared';
 import { VOICE_ANTI_SYCOPHANCY_DIRECTIVES } from '../core/antiSycophancy';
 import { getAiGenderDirective, getCandidateGenderDirective } from '../core/genderDirectives';
 import { JAVA21_PLATFORM_INVARIANTS } from '../core/platformInvariants';
 import { LANGUAGE_LOCK_INVARIANT } from '../core/languageDirectives';
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from '../core/sandboxDirectives';
 import { getLivePairPersonaInstruction } from './livePairPersonaInstructions';
+import { buildPracticeTelemetryPromptSection } from '../../services/live/liveTelemetrySync';
 
 export interface LivePairPromptParams {
   domain: 'lld' | 'transactions' | 'concurrency' | 'testing' | 'refactoring' | 'java21';
@@ -48,6 +50,9 @@ export interface LivePairPromptParams {
       remediation: string;
     } | null;
   };
+  survivingMutants?: any[];
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
 }
 
 export function buildLivePairPrompt(params: LivePairPromptParams): string {
@@ -64,8 +69,17 @@ export function buildLivePairPrompt(params: LivePairPromptParams): string {
     activeCodeArtifact,
     workspaceManifest,
     academyBridgeContext,
-    seniorReview
+    seniorReview,
+    survivingMutants,
+    mutationTelemetry,
+    evaluationReport
   } = params;
+
+  const telemetrySection = buildPracticeTelemetryPromptSection({
+    mutationTelemetry,
+    survivingMutants,
+    evaluationReport
+  });
 
   const personaInstruction = getLivePairPersonaInstruction(domain, persona);
   const isLld = domain === 'lld';
@@ -262,7 +276,7 @@ ${seniorReview.findings.map((f, i) => `${i + 1}. [${f.category}] ${f.location}: 
 2. Не диктуй готовый Java-код сразу. Задавай наводящие вопросы по архитектуре решения.
 3. ТРИАЖ ГИПОТЕЗ КАНДИДАТА (БЕЗ ПУСТОЙ ПОХВАЛЫ): Когда кандидат предлагает идею исправления — не хвали её авансом («Отлично!», «Супер!»). Сначала разграничь: если идея бьёт в корень замечания без побочных багов — кратко подтверди техническую суть («Да, перевод на ReentrantLock здесь уберет пиннинг виртуального потока») и предложи применить её в коде. Если идея решает проблему лишь отчасти или создает новый баг — сразу укажи, какая часть верна, а почему вторая часть не сработает.`
     : ''
-}
+}${telemetrySection}
 
 === 4. СЛУШАНИЕ И ВЗАИМОДЕЙСТВИЕ ===
 1. ПРИВЕТСТВИЕ: ${greeting}

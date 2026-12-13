@@ -16,6 +16,7 @@ import {
   applyWorkspaceFileUpdate,
   switchActiveWorkspaceFile
 } from './liveWorkspaceManifestUtils';
+import { applyRuntimeTelemetryUpdate, hydrateTelemetryFromInit } from './liveTelemetrySync';
 
 export type { FilePathMatchResult };
 export {
@@ -308,6 +309,7 @@ export class LiveWorkspaceStore {
     if (init.activeCodeArtifact) target.activeCodeArtifact = init.activeCodeArtifact;
     if (init.academyBridgeContext) target.academyBridgeContext = init.academyBridgeContext;
     if (init.seniorReview) target.seniorReview = init.seniorReview;
+    hydrateTelemetryFromInit(target, init);
     if (typeof init.questionIndex === 'number') target.questionIndex = init.questionIndex;
     if (typeof init.totalQuestions === 'number') target.totalQuestions = init.totalQuestions;
     if (typeof init.isRetry === 'boolean') target.isRetry = init.isRetry;
@@ -337,8 +339,7 @@ export class LiveWorkspaceStore {
     if (parsed.type === 'workspace_file_update') { applyWorkspaceFileUpdate(session, parsed.path, parsed.content); return true; }
     if (parsed.type === 'workspace_active_file_changed') { switchActiveWorkspaceFile(session, parsed.path); return true; }
     if (parsed.type === 'screen_context_sync') return true;
-    if (parsed.type === 'sandbox_result_update') { session.latestSandboxSummary = parsed.summary; return true; }
-    if (parsed.type === 'mutation_result_update') { session.latestMutationSummary = parsed.summary; return true; }
+    if (applyRuntimeTelemetryUpdate(session, parsed)) return true;
     if (parsed.type === 'tx_evaluation_update') { session.latestTxSummary = parsed.summary; return true; }
     return false;
   }

@@ -9,7 +9,8 @@ import { ProxySession, UpstreamTransportPort } from './liveSessionTypes';
 import { ToolAudioMutex } from './ToolAudioMutex';
 import { LiveWorkspaceStore, resolveWorkspaceFileMatch } from './LiveWorkspaceStore';
 import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
-import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell } from './liveWorkspaceHandlers';
+import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell, handleInspectChallengeGroundTruth } from './liveWorkspaceHandlers';
+import { ChallengeGroundTruthService, InspectGroundTruthArgs, InspectGroundTruthResult } from '../practice/ChallengeGroundTruthService';
 import { handleSubmitInterviewEvaluation } from './liveEvaluationToolDispatcher';
 import { handleInjectChaosFailure, handleRecordCandidateObservation, handleSubmitHiringCommitteeVerdict } from './liveSystemDesignToolDispatcher';
 import { handleAdvanceHrPhase, handleAdvanceHrLearningStep, handleEmitHrRoundEvaluation, handleSubmitHrEvaluation } from './liveHrToolDispatcher';
@@ -49,6 +50,8 @@ export interface ToolPersistencePort {
   saveSystemDesignSubmission(input: SystemDesignSubmissionInput): void;
   updateBugSolved(input: UpdateBugSolvedInput): Promise<{ knowledgeUpdate?: unknown } | void>;
   readChallengeFileFromStore(challengeId: string, filePath: string): Promise<{ path: string; content: string } | null>;
+  inspectChallengeGroundTruth?(challengeId: string, userId: string, args: InspectGroundTruthArgs): InspectGroundTruthResult;
+  getChallengeTargetSolutions?(challengeId: string): string[];
 }
 
 export function createDefaultToolPersistencePort(deps: {
@@ -57,6 +60,7 @@ export function createDefaultToolPersistencePort(deps: {
   memoryAggregate?: Pick<CandidateMemoryAggregate, 'applyKnowledgeDecay'>;
 } = {}): ToolPersistencePort {
   const database = deps.database ?? db;
+  const groundTruthService = new ChallengeGroundTruthService(database);
   const memory = deps.memoryAggregate ?? CandidateMemoryAggregate.getInstance();
   const evalSvc = deps.evaluationService ?? (
     deps.database
@@ -134,6 +138,12 @@ export function createDefaultToolPersistencePort(deps: {
       } catch {
         return null;
       }
+    },
+    inspectChallengeGroundTruth(challengeId, userId, args) {
+      return groundTruthService.inspect(challengeId, userId, args);
+    },
+    getChallengeTargetSolutions(challengeId) {
+      return groundTruthService.getTargetSolutions(challengeId);
     }
   };
 }
@@ -173,6 +183,7 @@ const TOOL_DEFINITIONS: LiveToolDefinition[] = [
     dedupResponseResult: { status: 'SUCCESS', message: 'Интерактивная доска уже обновлена.', directive: 'Кратко (в 1-2 предложениях) поясни кандидату голосом показанный фрагмент. Не вызывай повторных инструментов.' }
   },
   { name: 'read_file', handler: handleReadFile, scheduling: 'WHEN_IDLE' },
+  { name: 'inspect_challenge_ground_truth', handler: handleInspectChallengeGroundTruth, scheduling: 'WHEN_IDLE' },
   { name: 'mark_bug_solved', handler: handleMarkBugSolved, scheduling: 'SILENT' },
   { name: 'report_identified_smell', handler: handleReportIdentifiedSmell, scheduling: 'WHEN_IDLE' },
   { name: 'submit_interview_evaluation', handler: handleSubmitInterviewEvaluation, scheduling: 'WHEN_IDLE', isGatedOnTurn0: true, turn0ErrorMessage: DEFAULT_TURN0_ERROR },
