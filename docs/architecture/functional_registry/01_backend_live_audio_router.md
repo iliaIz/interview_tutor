@@ -305,6 +305,10 @@ Handles bidirectional WebSocket bridge between the candidate browser (`/ws/live`
   - On `GoAway` standby adoption, `dispatchReconnectContextReplay` MUST precede `flushPendingFrames()`.
   - `lastSetupHadResumption` remains tied to the outgoing `setup` frame so pre-`setupComplete` candidate failures preserve clean-replay fallback.
 
+---
 
-
+### 2.32 `Spec 69 T4 (#266): Frontend Live Voice Telemetry Hydration & Entity-Custody Sync`
+- **Location:** [`practiceTelemetryMapper.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/practiceTelemetryMapper.ts), [`practiceSessionParamsBuilder.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/practiceSessionParamsBuilder.ts), [`PracticeVoiceContext.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/PracticeVoiceContext.tsx), [`usePracticeVoiceTelemetrySync.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/components/practice/tutor/usePracticeVoiceTelemetrySync.ts), [`LiveTransportSupervisor.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/audio/LiveTransportSupervisor.ts)
+- **What Was Done:** Hydrated initial `survivingMutants`, `mutationTelemetry`, and `evaluationReport` through `buildPracticeSessionParams` -> `resolveLiveSessionConfig` -> `sendLiveSessionInit` (`session_init`), and mounted `usePracticeVoiceTelemetrySync` inside `PracticeVoiceProvider` with `doesBoundSessionMatchEntity` custody gating, object-reference baseline resets on connect/disconnect/entity switch, `mutationTelemetry` + `survivingMutants` on `mutation_result_update`, and reactive `practice_report_update` frames.
+- **Rationale & Invariants:** Eliminates dead-code telemetry sync (`0` callers prior to T4) and prevents stale prior-challenge runs or post-switch edits from leaking into an active or newly bound WebSocket session.
 

@@ -144,6 +144,7 @@ export function useEvaluationPipeline() {
         setStepperState((prev) => ({ ...prev, ast: { status: 'error', label: errMsg } }));
         addLog(`AST Scanner сбой: ${errMsg}`, 'error');
         setActiveError({ message: errMsg, canRetryAiOnly: false });
+        setActivePracticeReport(buildEvaluationReport(payload, gateStatesRef.current));
       }
     } else if (gate === 'MUTATION_TESTS') {
       if (status === 'RUNNING') {
@@ -165,6 +166,9 @@ export function useEvaluationPipeline() {
         setStepperState((prev) => ({ ...prev, mutation: { status: 'error', label: errMsg } }));
         addLog(`PITest сбой: ${errMsg}`, 'error');
         setActiveError({ message: errMsg, canRetryAiOnly: false });
+        if (payload.evaluation || (Array.isArray(payload.astViolations) && payload.astViolations.length > 0)) {
+          setActivePracticeReport(buildEvaluationReport(payload, gateStatesRef.current));
+        }
       }
     } else if (gate === 'AI_EVALUATION') {
       if (status === 'RUNNING') {

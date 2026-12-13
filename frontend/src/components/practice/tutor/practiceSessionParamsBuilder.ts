@@ -4,7 +4,12 @@
  */
 
 import type { LiveAudioSessionParams } from '../../../audio/useLiveVoiceSession';
-import type { CodingChallenge, FileNode } from '../../../types/practice';
+import type {
+  CodingChallenge,
+  EvaluationResult,
+  FileNode,
+  MutationExecutionResponse
+} from '../../../types/practice';
 import type { InterviewConfig } from '../../../types/interviewConfig';
 import type { TransactionScenario } from '../../../types/transactionLab';
 import type { ActiveWhiteboardArtifact, CodeArtifactRevision } from '../../../store/slices/whiteboardSlice';
@@ -12,6 +17,10 @@ import type { AcademyBreadcrumbContext } from '../../../store/slices/academySlic
 import { TRANSACTION_LAB_SCENARIOS } from '../../../data/transactionLabCatalog';
 import { resolveTutorDomain } from './TutorDomain';
 import { buildWorkspaceManifest } from '../../../utils/workspaceManifest';
+import {
+  extractPracticeEvaluationReport,
+  resolvePracticeMutationSnapshot
+} from './practiceTelemetryMapper';
 
 const DOMAIN_TOPICS: Record<string, string> = {
   lld: 'LLD архитектура и чистое проектирование на Java 21',
@@ -34,6 +43,8 @@ export interface PracticeSessionParamsInput {
   interviewConfig: InterviewConfig;
   tutorPersona?: string;
   seniorReviewPayload?: unknown;
+  latestMutationResult?: MutationExecutionResponse | null;
+  activePracticeReport?: EvaluationResult | null;
   academyBreadcrumbContext?: AcademyBreadcrumbContext | null;
 }
 
@@ -49,6 +60,8 @@ export function buildPracticeSessionParams(input: PracticeSessionParamsInput): L
     interviewConfig,
     tutorPersona,
     seniorReviewPayload,
+    latestMutationResult,
+    activePracticeReport,
     academyBreadcrumbContext
   } = input;
 
@@ -84,6 +97,11 @@ export function buildPracticeSessionParams(input: PracticeSessionParamsInput): L
 
   const revSummary = codeRevisions.length > 0 ? codeRevisions.map((r) => ({ id: r.id, title: r.title })) : undefined;
   const workspaceManifest = buildWorkspaceManifest(files, activeFileIndex);
+  const { survivingMutants, mutationTelemetry } = resolvePracticeMutationSnapshot(
+    hasActiveTxScenario ? null : activePracticeChallenge,
+    hasActiveTxScenario ? null : latestMutationResult
+  );
+  const evaluationReport = hasActiveTxScenario ? undefined : extractPracticeEvaluationReport(activePracticeReport);
   const challengeId =
     activePracticeChallenge?.id ||
     activePracticeChallenge?.slug ||
@@ -124,6 +142,9 @@ export function buildPracticeSessionParams(input: PracticeSessionParamsInput): L
     tutorPersona: seniorReviewPayload ? 'senior_socratic' : tutorPersona,
     strategy: 'socratic_tutoring',
     seniorReview: seniorReviewPayload,
+    survivingMutants,
+    mutationTelemetry,
+    evaluationReport,
     academyCourse: academyBreadcrumbContext?.courseId,
     academyStep: academyBreadcrumbContext ? `step-${academyBreadcrumbContext.stepNumber}` : undefined,
     academyBridgeContext: academyBreadcrumbContext

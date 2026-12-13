@@ -210,6 +210,12 @@ export interface EvaluationResult {
   };
   evaluationTimestamp: string;
   astSignalsSummary: string[];
+  astViolations?: Array<{
+    rule: string;
+    line?: number;
+    lineNumber?: number;
+    message: string;
+  }>;
 }
 
 export interface SandboxExecutionResponse {

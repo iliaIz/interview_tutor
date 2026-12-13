@@ -5,6 +5,7 @@
 > **Target Standard:** SOTA Late September 2026  
 > **Parent Master Architecture:** [docs/architecture.md](file:///d:/projects/interview_projects/spring/docs/architecture.md)  
 > **Mutation Runner Specs:** Spec 66 (JVM Sandbox Mutation Runner & Evaluation Gates) and Spec 67 (42-Kata Curriculum & Gold Standard Contract) - tracked in [epic #244](https://github.com/iliaIz/interview_tutor/issues/244)  
+> **AI Pair-Programmer Ground-Truth & Telemetry Spec:** [Spec 69](69_TESTING_MUTATION_AI_GROUND_TRUTH_AND_TELEMETRY_PARITY.md) (On-Demand `inspect_challenge_ground_truth`, Gate 2/4 & Mutant Telemetry Parity, Intent-Aware Anti-Spoiler)  
 > **Decision History:** [`docs/architecture/functional_registry/11_testing_and_mutation_arena.md`](../functional_registry/11_testing_and_mutation_arena.md)
 
 ---
