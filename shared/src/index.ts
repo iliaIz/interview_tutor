@@ -11,6 +11,11 @@ export * from './schemas/hrSimulator';
 export * from './schemas/sqlChallenge';
 export * from './schemas/companyProfile';
 export * from './schemas/tutorContext';
+export {
+  TutorAstViolationSchema,
+  TutorEvaluationReportSummarySchema,
+  TutorMutationTelemetrySchema
+} from './schemas/tutorContext';
 export * from './schemas/tutorNormalizer';
 export * from './schemas/tutorPracticeNormalizer';
 export * from './schemas/tutorIncidentsNormalizer';

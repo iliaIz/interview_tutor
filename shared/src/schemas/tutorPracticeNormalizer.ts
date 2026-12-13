@@ -1,6 +1,8 @@
 import {
   TutorActiveContext,
   TutorAcademyBridgeContext,
+  TutorEvaluationReportSummary,
+  TutorMutationTelemetry,
   TutorPersona,
   TutorQuickActionChip,
   TutorWhiteboardSnippet,
@@ -24,6 +26,8 @@ export interface PracticeSpokePayload {
   cursorLine?: number;
   cursorColumn?: number;
   survivingMutants?: Array<any>;
+  evaluationReport?: TutorEvaluationReportSummary;
+  mutationTelemetry?: TutorMutationTelemetry;
   compilerError?: string;
   testFailureMessage?: string;
   activeCompassRuleId?: string;
@@ -75,6 +79,8 @@ export function normalizePracticeContext(payload: PracticeSpokePayload): TutorAc
     cursorLine: payload.cursorLine,
     cursorColumn: payload.cursorColumn,
     survivingMutants: payload.survivingMutants,
+    evaluationReport: payload.evaluationReport,
+    mutationTelemetry: payload.mutationTelemetry,
     compilerError: payload.compilerError,
     runtimeError: payload.testFailureMessage,
     activeCompassRuleId: payload.activeCompassRuleId,

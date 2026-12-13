@@ -136,6 +136,37 @@ export const TutorIncidentMetaSchema = Type.Object({
 });
 export type TutorIncidentMeta = Static<typeof TutorIncidentMetaSchema>;
 
+export const TutorAstViolationSchema = Type.Object({
+  rule: Type.String(),
+  line: Type.Optional(Type.Number()),
+  message: Type.String()
+});
+export type TutorAstViolation = Static<typeof TutorAstViolationSchema>;
+
+export const TutorEvaluationReportSummarySchema = Type.Object(
+  {
+    status: Type.Optional(Type.Union([Type.Literal('PASSED'), Type.Literal('FAILED')])),
+    overallScore: Type.Optional(Type.Number()),
+    summaryReview: Type.Optional(Type.String()),
+    astViolations: Type.Optional(Type.Array(TutorAstViolationSchema)),
+    concurrencyFindings: Type.Optional(Type.Array(Type.String()))
+  },
+  { additionalProperties: true }
+);
+export type TutorEvaluationReportSummary = Static<typeof TutorEvaluationReportSummarySchema>;
+
+export const TutorMutationTelemetrySchema = Type.Object({
+  hasRun: Type.Boolean(),
+  baselinePassed: Type.Optional(Type.Boolean()),
+  mutationScore: Type.Optional(Type.Number()),
+  requiredScore: Type.Optional(Type.Number()),
+  killedCount: Type.Optional(Type.Number()),
+  survivedCount: Type.Optional(Type.Number()),
+  stillbornCount: Type.Optional(Type.Number()),
+  totalMutants: Type.Optional(Type.Number())
+});
+export type TutorMutationTelemetry = Static<typeof TutorMutationTelemetrySchema>;
+
 export const TutorActiveContextSchema = Type.Object({
   arena: TutorArenaType,
   entityId: Type.String({ minLength: 1 }),
@@ -154,6 +185,8 @@ export const TutorActiveContextSchema = Type.Object({
   cursorLine: Type.Optional(Type.Number()),
   cursorColumn: Type.Optional(Type.Number()),
   survivingMutants: Type.Optional(Type.Array(Type.Any())),
+  evaluationReport: Type.Optional(TutorEvaluationReportSummarySchema),
+  mutationTelemetry: Type.Optional(TutorMutationTelemetrySchema),
   activeCompassRuleId: Type.Optional(Type.String()),
   activeWhiteboardSnippet: Type.Optional(TutorWhiteboardSnippetSchema),
   workspaceManifest: Type.Optional(TutorWorkspaceManifestSchema),
