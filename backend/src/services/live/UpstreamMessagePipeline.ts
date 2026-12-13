@@ -11,6 +11,7 @@ import { LiveTelemetryAccumulator } from './LiveTelemetryAccumulator';
 import { LiveToolExecutor } from './LiveToolExecutor';
 import { isNonSpeechUtterance } from './liveStreamErrorDetector';
 import { LiveCannedErrorRecovery } from './LiveCannedErrorRecovery';
+import { flushPendingTelemetrySync } from './liveTelemetrySync';
 import { envConfig } from '../../config/env';
 import { DEFAULT_VAD_PAUSE_MS } from '../../config/liveDefaults';
 
@@ -178,6 +179,7 @@ export class UpstreamMessagePipeline {
           clientSocket.send(JSON.stringify({ serverContent: { turnComplete: true, deadAirClamped: true } }));
         }
         LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.resolveTelemetryModel());
+        if (!session.fsm || session.fsm.state === 'CANDIDATE_LISTENING') flushPendingTelemetrySync(session);
         return;
       }
       if (inspection.suppressFrame) isDeadAirSuppressed = true;
@@ -304,6 +306,7 @@ export class UpstreamMessagePipeline {
     }
 
     LiveTelemetryAccumulator.sealTurnComplete(session, clientSocket, this.resolveTelemetryModel());
+    if (!session.fsm || session.fsm.state === 'CANDIDATE_LISTENING') flushPendingTelemetrySync(session);
     return false;
   }
 }

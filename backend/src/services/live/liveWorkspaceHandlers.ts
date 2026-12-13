@@ -310,6 +310,16 @@ export function handleInspectChallengeGroundTruth(
   args: Record<string, any>,
   ctx: ToolExecutionContext
 ): ToolExecutionResult {
+  if (ctx.session.tutorMode !== 'practice_pair' && (ctx.session.sessionType as string) !== 'practice_pair') {
+    return {
+      result: {
+        available: false,
+        reason: 'UNSUPPORTED_ARENA',
+        message: 'inspect_challenge_ground_truth доступен только в режиме practice_pair.'
+      },
+      scheduling: 'WHEN_IDLE'
+    };
+  }
   const challengeId = ctx.session.questionId || '';
   const userId = normalizeUserId(ctx.session.userId);
   const rawIntent = String(args?.disclosureIntent || '');

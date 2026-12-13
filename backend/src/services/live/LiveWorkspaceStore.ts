@@ -251,8 +251,10 @@ export class LiveWorkspaceStore {
     if (!init || typeof init !== 'object') return false;
 
     const cfg = 'promptConfig' in target ? (target as LiveSessionResolvedConfig) : null;
-    if (init.sessionType) target.sessionType = init.sessionType;
-    if (init.tutorMode) target.tutorMode = init.tutorMode;
+    if (!('isSetupComplete' in target && target.isSetupComplete)) {
+      if (init.sessionType) target.sessionType = init.sessionType;
+      if (init.tutorMode) target.tutorMode = init.tutorMode;
+    }
     if (init.voice && cfg) cfg.voiceName = cfg.promptConfig.voiceName = sanitizeVoiceName(init.voice, cfg.voiceName);
     if (VALID_GENDERS.has(init.userGender) && cfg) cfg.userGender = cfg.promptConfig.userGender = init.userGender;
     if ((init.turnMode === 'manual' || init.turnMode === 'auto') && cfg) cfg.turnMode = cfg.promptConfig.turnMode = init.turnMode;
@@ -324,7 +326,14 @@ export class LiveWorkspaceStore {
     if (init.beatScope === 'single_beat' || init.beatScope === 'all_from_beat') target.beatScope = init.beatScope;
     if (init.academyCourse) target.academyCourse = init.academyCourse;
     if (init.academyStep) target.academyStep = init.academyStep;
-    if (init.questionId) target.questionId = String(init.questionId);
+    const nextQuestionId = init.questionId ? String(init.questionId) : init.challenge?.id ? String(init.challenge.id) : '';
+    if (nextQuestionId) {
+      if (target.questionId && target.questionId !== nextQuestionId) {
+        if ('allowFullDisclosure' in target) target.allowFullDisclosure = false;
+        else if ('isSetupComplete' in target) target.allowFullDisclosure = false;
+      }
+      target.questionId = nextQuestionId;
+    }
     if (init.sessionId) target.sessionId = init.sessionId;
     return true;
   }

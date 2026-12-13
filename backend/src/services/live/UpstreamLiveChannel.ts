@@ -10,6 +10,7 @@ import { LiveSessionBlueprintBuilder } from './LiveSessionBlueprintBuilder';
 import { dispatchReconnectContextReplay } from './LiveGreetingReplay';
 import { UpstreamChannelOptions, UpstreamMessagePipeline } from './UpstreamMessagePipeline';
 import { inspectUpstreamProxyControlFrame } from './proxyRouteHandler';
+import { flushPendingTelemetrySync } from './liveTelemetrySync';
 import { envConfig } from '../../config/env';
 
 export type { UpstreamChannelOptions };
@@ -329,6 +330,7 @@ export class UpstreamLiveChannel implements UpstreamTransportPort {
     session.isUpstreamReconnecting = false;
     session.reconnectAttempts = 0;
     this.flushPendingFrames();
+    flushPendingTelemetrySync(session);
 
     console.log(`✅ [HOT_HANDOFF] Atomic socket swap complete (mode=${mode}, session=${session.sessionId || 'anon'})`);
     if (clientSocket.readyState === WebSocket.OPEN) {
