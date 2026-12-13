@@ -15,6 +15,7 @@ import {
   doesBoundSessionMatchEntity,
   resolveLiveActiveWorkspaceMeta
 } from './voiceEntityIdentity';
+import { usePracticeVoiceTelemetrySync } from './usePracticeVoiceTelemetrySync';
 
 interface PracticeVoiceContextType {
   isConnected: boolean;
@@ -114,6 +115,13 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
   });
 
   const { connect, disconnect: rawDisconnect, toggleMic, handleInteraction, sendTextMessage, sendCustomFrame, subscribeAudioLevel } = session;
+
+  const isBoundTelemetryMatch = useCallback(() => {
+    const liveEntity = resolveActiveVoiceEntity(useAppStore.getState(), usePracticeTutorStore.getState().activeContext);
+    return doesBoundSessionMatchEntity(boundSessionRef.current.entityKey, boundSessionRef.current.challengeId, liveEntity.entityKey);
+  }, []);
+  const telemetryCustody = useMemo(() => ({ entityKey: currentEntity.entityKey, isBoundMatch: isBoundTelemetryMatch }), [currentEntity.entityKey, isBoundTelemetryMatch]);
+  usePracticeVoiceTelemetrySync(session, telemetryCustody);
 
   const codeSyncDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const cancelPendingCodeSync = useCallback(() => {
@@ -250,6 +258,8 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
         interviewConfig,
         tutorPersona,
         seniorReviewPayload,
+        latestMutationResult: state.latestMutationResult,
+        activePracticeReport: state.activePracticeReport,
         academyBreadcrumbContext: state.academyBreadcrumbContext
       });
       await connectWithEntityCustody(params, targetEntityKey);

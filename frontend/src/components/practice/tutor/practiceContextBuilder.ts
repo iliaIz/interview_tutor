@@ -19,6 +19,10 @@ import type {
 import type { ScenarioEvaluationResult } from '../../../types/transactionLab';
 import { buildWorkspaceManifest } from '../../../utils/workspaceManifest';
 import type { TutorDomain } from './TutorDomain';
+import {
+  extractPracticeEvaluationReport,
+  resolvePracticeMutationSnapshot
+} from './practiceTelemetryMapper';
 
 export interface PracticeFeedbackSummary {
   compilerError?: string;
@@ -98,6 +102,7 @@ export function buildLivePracticeContext(
     latestSandboxResult,
     latestMutationResult,
     latestTxEvaluation,
+    activePracticeReport,
     academyBreadcrumbContext
   } = appState;
 
@@ -112,6 +117,11 @@ export function buildLivePracticeContext(
     latestTxEvaluation
   );
   const wb = selectActiveWhiteboardArtifact(appState);
+  const { survivingMutants, mutationTelemetry } = resolvePracticeMutationSnapshot(
+    txScenario ? null : activePracticeChallenge,
+    txScenario ? null : latestMutationResult
+  );
+  const evaluationReport = txScenario ? undefined : extractPracticeEvaluationReport(activePracticeReport);
 
   return normalizePracticeContext({
     kataId: txScenario?.id || activePracticeChallenge?.id || 'kata',
@@ -145,7 +155,9 @@ export function buildLivePracticeContext(
           .map((s) => `// ${s.className}\n` + s.methods.map((m) => m.codeSnippet).join('\n\n'))
           .join('\n\n')
       : currentFile?.content || '',
-    survivingMutants: activePracticeChallenge?.mutants,
+    survivingMutants,
+    mutationTelemetry,
+    evaluationReport,
     compilerError: feedback.compilerError,
     testFailureMessage: feedback.testFailureMessage,
     activeWhiteboardSnippet:
