@@ -21,10 +21,9 @@ const { resolveTutorRouteContext } = practiceTutorModule;
 console.log('🧪 Starting Spec 58 /api/practice-tutor Route & Resolver Verification Suite...');
 
 const WEAK_STARTER_TEST = `
-@Test
-public void shouldInstantiateCalculator() {
-  TieredFeeCalculator calc = new TieredFeeCalculator();
-  assertThat(calc).isNotNull();
+class Spec58StarterStub {
+  // TODO: implement boundary assertions for calculateFee
+  void placeholder() { }
 }`.trim();
 
 const CANONICAL_GUARD_TEST = `
