@@ -17,6 +17,7 @@ import {
   VoiceEvaluationResult
 } from './types';
 import { HrScorecard } from '@interview-prep/shared';
+import type { TutorEvaluationReportSummary, TutorMutationTelemetry } from '@interview-prep/shared/tutor';
 
 export type { DialogueTurnItem };
 
@@ -78,6 +79,9 @@ export interface LiveAudioSessionParams {
     targetConcepts?: string[];
   };
   seniorReview?: any;
+  survivingMutants?: Array<any>;
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
   hrMode?: 'full_screening_simulation' | 'rapid_fire_micro_drill' | 'tutor_rehearsal' | 'guided_zero_start';
   dossierId?: string;
   jobId?: string;
@@ -111,6 +115,7 @@ export type AudioLevelSubscriber = (listener: (db: number) => void) => () => voi
 
 export interface UseLiveVoiceSessionReturn {
   state: VoiceEngineState;
+  voiceState: VoiceEngineState;
   statusMessage: string;
   dialogueTurns: DialogueTurnItem[];
   activeScorecard: HrScorecard | VoiceEvaluationResult | null;
@@ -261,6 +266,7 @@ export function useLiveVoiceSession(options: UseLiveVoiceSessionOptions = {}): U
 
   return {
     state,
+    voiceState: state,
     statusMessage,
     lastError,
     isError: state === 'ERROR',

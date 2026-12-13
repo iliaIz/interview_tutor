@@ -16,9 +16,24 @@ export interface ResolvedTutorRouteContext {
   isPolymorphic: boolean;
   isPracticeArena: boolean;
   rawEntityId: string;
+  challengeTrack?: string;
   context: TutorActiveContext;
   pruned: PrunedTutorResult;
   stream: boolean;
+}
+
+function sanitizeEvaluationReport(raw: unknown): TutorActiveContext['evaluationReport'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const report = raw as Record<string, any>;
+  return {
+    ...report,
+    ...(report.astViolations !== undefined
+      ? { astViolations: Array.isArray(report.astViolations) ? report.astViolations : [] }
+      : {}),
+    ...(report.concurrencyFindings !== undefined
+      ? { concurrencyFindings: Array.isArray(report.concurrencyFindings) ? report.concurrencyFindings : [] }
+      : {})
+  };
 }
 
 export function resolveTutorRouteContext(rawBody: Record<string, any> | undefined): ResolvedTutorRouteContext {
@@ -52,6 +67,13 @@ export function resolveTutorRouteContext(rawBody: Record<string, any> | undefine
     ? { ...(body.workspaceManifest || {}), xmlManifest: pruned.prunedXmlManifest }
     : body.workspaceManifest;
 
+  const challengeTrack =
+    typeof body.track === 'string' && body.track.trim()
+      ? body.track.trim()
+      : typeof body.challengeTrack === 'string' && body.challengeTrack.trim()
+      ? body.challengeTrack.trim()
+      : undefined;
+
   const context: TutorActiveContext = {
     arena,
     entityId: rawEntityId || 'practice-kata',
@@ -67,7 +89,12 @@ export function resolveTutorRouteContext(rawBody: Record<string, any> | undefine
     selectedCodeSnippet: body.selectedCodeSnippet,
     cursorLine: body.cursorLine,
     cursorColumn: body.cursorColumn,
-    survivingMutants: body.survivingMutants,
+    survivingMutants: Array.isArray(body.survivingMutants) ? body.survivingMutants : undefined,
+    evaluationReport: sanitizeEvaluationReport(body.evaluationReport),
+    mutationTelemetry:
+      body.mutationTelemetry && typeof body.mutationTelemetry === 'object' && !Array.isArray(body.mutationTelemetry)
+        ? body.mutationTelemetry
+        : undefined,
     compilerError: body.compilerError,
     runtimeError: body.runtimeError ?? body.testFailureMessage,
     executionDiff: body.executionDiff,
@@ -92,7 +119,16 @@ export function resolveTutorRouteContext(rawBody: Record<string, any> | undefine
     messages: pruned.prunedMessages as TutorActiveContext['messages']
   };
 
-  return { arena, isPolymorphic: isCanonical, isPracticeArena: arena === 'practice', rawEntityId, context, pruned, stream: body.stream !== false };
+  return {
+    arena,
+    isPolymorphic: isCanonical,
+    isPracticeArena: arena === 'practice',
+    rawEntityId,
+    challengeTrack,
+    context,
+    pruned,
+    stream: body.stream !== false
+  };
 }
 
 export function toPracticeTutorContext(
@@ -114,11 +150,15 @@ export function toPracticeTutorContext(
     survivingMutants: context.survivingMutants as PracticeTutorContext['survivingMutants'],
     compilerError: context.compilerError,
     testFailureMessage: context.runtimeError,
+    evaluationReport: overrides.evaluationReport ?? context.evaluationReport,
+    mutationTelemetry: overrides.mutationTelemetry ?? context.mutationTelemetry,
     activeCompassRuleId: overrides.activeCompassRuleId ?? context.activeCompassRuleId,
     activeWhiteboardSnippet: context.activeWhiteboardSnippet,
     hintTier: (overrides.hintTier ?? context.hintTier) as HintTier | undefined,
     workspaceManifest: context.workspaceManifest,
     academyBridgeContext: context.academyBridgeContext,
-    earlierTurnsSummary: pruned.earlierTurnsSummary
+    earlierTurnsSummary: pruned.earlierTurnsSummary,
+    challengeTrack: overrides.challengeTrack ?? resolved.challengeTrack,
+    isTestingTrack: overrides.isTestingTrack
   };
 }

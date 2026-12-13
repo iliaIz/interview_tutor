@@ -1,5 +1,10 @@
 import { loadSqlChallenges } from './sqlChallenges';
 import { llmGateway, LlmExecutionOptions } from '../services/LlmGatewayClient';
+import { LlmStreamToolCall } from '../services/llmStreamToolEvents';
+import {
+  ChallengeGroundTruthService,
+  GroundTruthDisclosureIntent
+} from '../services/practice/ChallengeGroundTruthService';
 import { TreeEditDistanceGuard } from '../services/sandbox/TreeEditDistanceGuard';
 
 /**
@@ -46,6 +51,81 @@ export const TEXT_WHITEBOARD_OPENAI_TOOL = {
     }
   }
 };
+
+export const TEXT_GROUND_TRUTH_OPENAI_TOOL = {
+  type: 'function',
+  function: {
+    name: 'inspect_challenge_ground_truth',
+    description:
+      'Получить эталонное решение (referenceSolutionFiles), список мутантов и политику раскрытия (disclosurePolicy) для текущей каты testing_mutation на сервере. Вызывай с internal_verification для тихой проверки контрактов/стабов или с user_explicitly_requested_solution / post_solve_review при явном запросе ответа либо статусе PASSED.',
+    parameters: {
+      type: 'object',
+      properties: {
+        disclosureIntent: {
+          type: 'string',
+          enum: [
+            'internal_verification',
+            'hint_pattern',
+            'user_explicitly_requested_solution',
+            'post_solve_review'
+          ],
+          description: 'Цель обращения к эталону'
+        },
+        includeMutants: {
+          type: 'boolean',
+          description: 'Включить ли список мутантов каты (по умолчанию true)'
+        }
+      },
+      required: ['disclosureIntent']
+    }
+  }
+};
+
+export interface WhiteboardLoopOptions {
+  targetSolutions: string[];
+  isSocratic: boolean;
+  enableWhiteboardTool: boolean;
+  enableGroundTruthTool?: boolean;
+  arena?: string;
+  challengeId?: string;
+  userId?: string;
+  isTestingTrack?: boolean;
+  turnState?: { allowFullDisclosure: boolean };
+}
+
+const MAX_TOOL_HOPS = 2;
+const VALID_DISCLOSURE_INTENTS = new Set<GroundTruthDisclosureIntent>([
+  'internal_verification',
+  'hint_pattern',
+  'user_explicitly_requested_solution',
+  'post_solve_review'
+]);
+
+function executeGroundTruthToolCall(
+  rawArgsJson: string,
+  challengeId: string,
+  userId: string,
+  turnState: { allowFullDisclosure: boolean }
+): string {
+  let args: any = {};
+  try {
+    args = JSON.parse(rawArgsJson || '{}');
+  } catch {
+    return JSON.stringify({ available: false, reason: 'INVALID_ARGUMENTS' });
+  }
+  const intent: GroundTruthDisclosureIntent = VALID_DISCLOSURE_INTENTS.has(args?.disclosureIntent)
+    ? args.disclosureIntent
+    : 'internal_verification';
+  const includeMutants = args?.includeMutants === false ? false : true;
+  const result = ChallengeGroundTruthService.inspect(challengeId, userId, {
+    disclosureIntent: intent,
+    includeMutants
+  });
+  if (result.available && result.disclosurePolicy === 'ALLOW_FULL_DISCLOSURE') {
+    turnState.allowFullDisclosure = true;
+  }
+  return JSON.stringify(result);
+}
 
 export function getSqlGroundTruthSolutions(entityId: string): string[] {
   if (!entityId) return [];
@@ -104,82 +184,152 @@ export function sanitizeWhiteboardToolCall(
 
 export async function* streamTutorWithWhiteboardTools(
   execOpts: LlmExecutionOptions,
-  opts: { targetSolutions: string[]; isSocratic: boolean; enableWhiteboardTool: boolean; arena?: string }
+  opts: WhiteboardLoopOptions
 ): AsyncIterable<TutorStreamEvent> {
-  if (!opts.enableWhiteboardTool) {
+  const turnState = opts.turnState ?? { allowFullDisclosure: !opts.isSocratic };
+  const userId = opts.userId || 'default_user';
+  const groundTruthSupported =
+    opts.arena === 'practice' &&
+    Boolean(opts.challengeId) &&
+    (opts.enableGroundTruthTool ??
+      ChallengeGroundTruthService.inspect(opts.challengeId!, userId, {
+        disclosureIntent: 'internal_verification',
+        includeMutants: false
+      }).available);
+
+  const activeTools: any[] = [];
+  if (opts.enableWhiteboardTool) activeTools.push(TEXT_WHITEBOARD_OPENAI_TOOL);
+  if (groundTruthSupported) activeTools.push(TEXT_GROUND_TRUTH_OPENAI_TOOL);
+
+  if (activeTools.length === 0) {
     for await (const delta of llmGateway.streamChat(execOpts)) {
       yield { type: 'delta', delta };
     }
     return;
   }
 
-  const pass1Opts: LlmExecutionOptions = {
-    ...execOpts,
-    tools: [TEXT_WHITEBOARD_OPENAI_TOOL],
-    toolChoice: 'auto'
-  };
+  const messages: NonNullable<LlmExecutionOptions['messages']> = execOpts.messages
+    ? [...execOpts.messages]
+    : [
+        ...(execOpts.systemPrompt ? [{ role: 'system' as const, content: execOpts.systemPrompt }] : []),
+        ...(execOpts.userPrompt ? [{ role: 'user' as const, content: execOpts.userPrompt }] : [])
+      ];
 
-  let emittedText = false;
-  let capturedCalls: Array<{ id: string; name: string; argumentsJson: string }> = [];
+  let emittedAnyText = false;
+  let needsFinalProsePass = false;
 
-  try {
-    for await (const ev of llmGateway.streamChatEvents(pass1Opts)) {
-      if (ev.type === 'delta') {
-        emittedText = true;
-        yield { type: 'delta', delta: ev.delta };
-      } else if (ev.type === 'tool_calls') {
-        capturedCalls = Array.isArray(ev.calls) ? ev.calls : [];
+  for (let hop = 0; hop < MAX_TOOL_HOPS; hop++) {
+    const hopOpts: LlmExecutionOptions = {
+      ...execOpts,
+      messages,
+      tools: activeTools,
+      toolChoice: 'auto'
+    };
+
+    let hopEmittedText = false;
+    let hopText = '';
+    let capturedCalls: LlmStreamToolCall[] = [];
+
+    try {
+      for await (const ev of llmGateway.streamChatEvents(hopOpts)) {
+        if (ev.type === 'delta') {
+          emittedAnyText = true;
+          hopEmittedText = true;
+          hopText += ev.delta;
+          yield { type: 'delta', delta: ev.delta };
+        } else if (ev.type === 'tool_calls') {
+          capturedCalls = Array.isArray(ev.calls) ? ev.calls : [];
+        }
       }
+    } catch (err: any) {
+      const msg = String(err?.message || '').toLowerCase();
+      // Graceful fallback if upstream proxy/model rejects tools parameter before emitting any chunk
+      if (hop === 0 && !emittedAnyText && msg.includes('http 400') && msg.includes('tool')) {
+        for await (const delta of llmGateway.streamChat(execOpts)) {
+          yield { type: 'delta', delta };
+        }
+        return;
+      }
+      throw err;
     }
-  } catch (err: any) {
-    const msg = String(err?.message || '').toLowerCase();
-    // Graceful fallback if upstream proxy/model rejects tools parameter before emitting any chunk
-    if (!emittedText && msg.includes('http 400') && msg.includes('tool')) {
-      for await (const delta of llmGateway.streamChat(execOpts)) {
-        yield { type: 'delta', delta };
-      }
+
+    if (capturedCalls.length === 0) {
       return;
     }
-    throw err;
-  }
 
-  const wbCalls = capturedCalls.filter((c) => c.name === 'update_whiteboard');
-  for (const call of wbCalls) {
-    const payload = sanitizeWhiteboardToolCall(call.argumentsJson, opts.targetSolutions, opts.isSocratic, opts.arena);
-    if (payload) {
-      yield { type: 'whiteboard', payload };
+    const toolOutputs = new Map<string, string>();
+    // Execute ground-truth inspection calls first so turnState.allowFullDisclosure updates atomically before whiteboard checks
+    for (const call of capturedCalls) {
+      if (call.name !== 'inspect_challenge_ground_truth') continue;
+      const content =
+        groundTruthSupported && opts.challengeId
+          ? executeGroundTruthToolCall(call.argumentsJson, opts.challengeId, userId, turnState)
+          : JSON.stringify({ available: false, reason: 'NOT_TESTING_MUTATION' });
+      toolOutputs.set(call.id, content);
+    }
+
+    for (const call of capturedCalls) {
+      if (call.name === 'inspect_challenge_ground_truth') continue;
+      if (call.name === 'update_whiteboard' && opts.enableWhiteboardTool) {
+        const payload = sanitizeWhiteboardToolCall(
+          call.argumentsJson,
+          opts.targetSolutions,
+          !turnState.allowFullDisclosure,
+          opts.arena
+        );
+        if (payload) {
+          yield { type: 'whiteboard', payload };
+        }
+        toolOutputs.set(
+          call.id,
+          JSON.stringify({
+            status: payload ? 'SUCCESS' : 'INVALID_ARGUMENTS',
+            message: payload
+              ? 'Доска ИИ обновлена на экране кандидата. Кратко поясни показанный фрагмент без дублирования всего кода в тексте.'
+              : 'Некорректные аргументы для update_whiteboard.'
+          })
+        );
+      } else {
+        toolOutputs.set(
+          call.id,
+          JSON.stringify({
+            status: 'UNSUPPORTED',
+            message: `Инструмент ${call.name} недоступен в текстовом режиме.`
+          })
+        );
+      }
+    }
+
+    messages.push({
+      role: 'assistant',
+      content: hopText.length > 0 ? hopText : null,
+      tool_calls: capturedCalls.map((c) => ({
+        id: c.id,
+        type: 'function',
+        function: { name: c.name, arguments: c.argumentsJson }
+      }))
+    });
+    for (const call of capturedCalls) {
+      messages.push({
+        role: 'tool' as const,
+        tool_call_id: call.id,
+        content: toolOutputs.get(call.id) || '{}'
+      });
+    }
+
+    const hasGroundTruthCall = capturedCalls.some((c) => c.name === 'inspect_challenge_ground_truth');
+    if (hopEmittedText && !hasGroundTruthCall) {
+      return;
+    }
+    if (hop === MAX_TOOL_HOPS - 1) {
+      needsFinalProsePass = true;
     }
   }
 
-  // If the model emitted only tool_calls with no conversational text yet, perform 1 clean follow-up stream pass
-  if (!emittedText && capturedCalls.length > 0 && execOpts.messages) {
-    const toolMessages = capturedCalls.map((c) => ({
-      role: 'tool' as const,
-      tool_call_id: c.id,
-      content: JSON.stringify({
-        status: c.name === 'update_whiteboard' ? 'SUCCESS' : 'UNSUPPORTED',
-        message:
-          c.name === 'update_whiteboard'
-            ? 'Доска ИИ обновлена на экране кандидата. Кратко поясни показанный фрагмент без дублирования всего кода в тексте.'
-            : `Инструмент ${c.name} недоступен в текстовом режиме.`
-      })
-    }));
-
+  if (needsFinalProsePass) {
     const followUpOpts: LlmExecutionOptions = {
       ...execOpts,
-      messages: [
-        ...execOpts.messages,
-        {
-          role: 'assistant',
-          content: null,
-          tool_calls: capturedCalls.map((c) => ({
-            id: c.id,
-            type: 'function',
-            function: { name: c.name, arguments: c.argumentsJson }
-          }))
-        },
-        ...toolMessages
-      ]
+      messages
     };
     delete followUpOpts.tools;
     delete followUpOpts.toolChoice;

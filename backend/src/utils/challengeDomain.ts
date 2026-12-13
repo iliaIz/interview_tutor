@@ -39,6 +39,10 @@ export function getChallengeDomain(query: ChallengeDomainQuery): ChallengeDomain
     return 'sql';
   }
 
+  if (track.includes('testing')) {
+    return 'testing';
+  }
+
   if (category.includes('machine coding') || category.includes('lld') || track.includes('lld')) {
     return 'lld';
   }
@@ -57,6 +61,10 @@ export function getChallengeDomain(query: ChallengeDomainQuery): ChallengeDomain
 
   if (category.includes('java21') || category.includes('java 21') || track.includes('java21')) {
     return 'java21';
+  }
+
+  if (category.includes('testing')) {
+    return 'testing';
   }
 
   // 2. Secondary heuristic resolution on combined title / slug metadata

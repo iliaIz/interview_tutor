@@ -30,7 +30,8 @@ export const INITIAL_GATES: Record<EvaluationGateType, GateState> = {
 };
 
 /**
- * Strict pass invariant: compiles cleanly, zero failing tests, zero Loom pinning/races, and score >= 70.
+ * Strict pass invariant: compiles cleanly, zero failing tests, zero Loom pinning/races,
+ * zero AST/SOLID violations, mutation gate passed, and score >= 70.
  */
 export function resolveEvaluationPassStatus(result: EvaluationResult | null | undefined): boolean {
   if (!result) return false;
@@ -39,7 +40,19 @@ export function resolveEvaluationPassStatus(result: EvaluationResult | null | un
   const failCount = result.virtualExecutionResult?.failCount ?? 0;
   const hasCarrierThreadPinning = result.concurrencyAnalysis?.hasCarrierThreadPinning ?? false;
   const hasRaceConditions = result.concurrencyAnalysis?.hasRaceConditions ?? false;
-  return isCompilable && failCount === 0 && !hasCarrierThreadPinning && !hasRaceConditions && score >= 70;
+  const hasAstViolations = Boolean(result.astViolations && result.astViolations.length > 0);
+  const isSolidNonCompliant = result.architecturalCompliance?.isSolidCompliant === false;
+  const mutationFailed = result.mutationGatePassed === false;
+  return (
+    isCompilable &&
+    failCount === 0 &&
+    !hasCarrierThreadPinning &&
+    !hasRaceConditions &&
+    !hasAstViolations &&
+    !isSolidNonCompliant &&
+    !mutationFailed &&
+    score >= 70
+  );
 }
 
 /**
@@ -54,18 +67,71 @@ export function formatEvaluationTestRatio(result: EvaluationResult | null | unde
 }
 
 export function buildEvaluationReport(payload: any, gates: Record<EvaluationGateType, GateState>): EvaluationResult {
-  if (payload?.evaluation?.scoreBreakdown) {
-    return payload.evaluation;
-  }
   const testResults = payload?.testResults || gates.JVM_UNIT_TESTS.payload?.testResults;
-  const astViolations = payload?.astViolations || gates.AST_INVARIANTS.payload?.astViolations || [];
+  const astViolations =
+    payload?.evaluation?.astViolations ||
+    payload?.astViolations ||
+    gates.AST_INVARIANTS.payload?.astViolations ||
+    [];
   const aiFeedback = payload?.aiFeedback || gates.AI_EVALUATION.payload?.aiFeedback;
-  const error = payload?.error || gates.JVM_UNIT_TESTS.payload?.error || gates.AST_INVARIANTS.payload?.error;
+  const error =
+    payload?.error ||
+    gates.JVM_UNIT_TESTS.payload?.error ||
+    gates.AST_INVARIANTS.payload?.error ||
+    gates.MUTATION_TESTS.payload?.error;
+
+  const astFailed = gates.AST_INVARIANTS?.status === 'FAILED' || astViolations.length > 0;
+  const mutationFailed =
+    gates.MUTATION_TESTS?.status === 'FAILED' || payload?.evaluation?.mutationGatePassed === false;
 
   const passed = testResults?.passed ?? 0;
   const failed = testResults?.failed ?? 0;
   const total = testResults?.total ?? (passed + failed);
-  const score = aiFeedback?.score ?? (failed === 0 && passed > 0 ? 75 : 0);
+  const fallbackScore =
+    aiFeedback?.score ??
+    (astFailed || mutationFailed
+      ? (typeof payload?.score === 'number' ? payload.score : 0)
+      : (typeof payload?.score === 'number' ? payload.score : (failed === 0 && passed > 0 ? 75 : 0)));
+
+  const isSolidCompliant = astViolations.length === 0 && !astFailed;
+  const mutationGatePassed = mutationFailed ? false : payload?.evaluation?.mutationGatePassed;
+
+  if (payload?.evaluation?.scoreBreakdown) {
+    const ev = payload.evaluation;
+    const overall = ev.scoreBreakdown.overallScore ?? fallbackScore;
+    return {
+      compilationStatus: ev.compilationStatus ?? { isCompilable: failed === 0 || passed > 0, syntaxErrors: [] },
+      virtualExecutionResult: ev.virtualExecutionResult ?? { passCount: passed, failCount: failed, testCases: [] },
+      concurrencyAnalysis: ev.concurrencyAnalysis ?? {
+        hasRaceConditions: false,
+        hasJmmVisibilityIssues: false,
+        hasCarrierThreadPinning: false,
+        findings: []
+      },
+      architecturalCompliance: ev.architecturalCompliance
+        ? {
+            ...ev.architecturalCompliance,
+            isSolidCompliant: ev.architecturalCompliance.isSolidCompliant !== false && isSolidCompliant
+          }
+        : {
+            isSolidCompliant,
+            springBootBestPracticesViolations: aiFeedback?.missingPoints || [],
+            modernJava21IdiomAdoption: aiFeedback?.positivePoints || []
+          },
+      scoreBreakdown: {
+        correctnessScore: ev.scoreBreakdown.correctnessScore ?? (total > 0 ? Math.round((passed / total) * 100) : 0),
+        concurrencyScore: ev.scoreBreakdown.concurrencyScore ?? (astViolations.length === 0 ? 80 : overall),
+        architectureScore: ev.scoreBreakdown.architectureScore ?? overall,
+        modernIdiomsScore: ev.scoreBreakdown.modernIdiomsScore ?? 80,
+        overallScore: overall,
+        summaryReview: ev.scoreBreakdown.summaryReview ?? (aiFeedback?.critique || error || 'Оценка решения завершена.')
+      },
+      evaluationTimestamp: ev.evaluationTimestamp ?? new Date().toISOString(),
+      astSignalsSummary: ev.astSignalsSummary ?? astViolations.map((v: any) => v.message || v.rule),
+      ...(astViolations.length > 0 ? { astViolations } : {}),
+      ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {})
+    };
+  }
 
   return {
     compilationStatus: {
@@ -84,19 +150,21 @@ export function buildEvaluationReport(payload: any, gates: Record<EvaluationGate
       findings: []
     },
     architecturalCompliance: {
-      isSolidCompliant: astViolations.length === 0,
+      isSolidCompliant,
       springBootBestPracticesViolations: aiFeedback?.missingPoints || [],
       modernJava21IdiomAdoption: aiFeedback?.positivePoints || []
     },
     scoreBreakdown: {
       correctnessScore: total > 0 ? Math.round((passed / total) * 100) : 0,
       concurrencyScore: 80,
-      architectureScore: score,
+      architectureScore: fallbackScore,
       modernIdiomsScore: 80,
-      overallScore: score,
+      overallScore: fallbackScore,
       summaryReview: aiFeedback?.critique || error || 'Оценка решения завершена.'
     },
     evaluationTimestamp: new Date().toISOString(),
-    astSignalsSummary: astViolations.map((v: any) => v.message || v.rule)
+    astSignalsSummary: astViolations.map((v: any) => v.message || v.rule),
+    ...(astViolations.length > 0 ? { astViolations } : {}),
+    ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {})
   };
 }

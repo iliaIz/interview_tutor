@@ -7,6 +7,7 @@
  * Golden Rules Grounding, and Centralized Epistemic Vigilance (Anti-Sycophancy & Triage).
  */
 
+import { TutorEvaluationReportSummary, TutorMutationTelemetry } from '@interview-prep/shared';
 import { ANTI_SYCOPHANCY_DIRECTIVES } from './core/antiSycophancy';
 import { JAVA21_PLATFORM_INVARIANTS } from './core/platformInvariants';
 import { TESTING_COMPASS_RULES, CompassRule } from './tutor/testingCompassRules';
@@ -59,6 +60,8 @@ export interface PracticeTutorContext {
   }>;
   compilerError?: string;
   testFailureMessage?: string;
+  evaluationReport?: TutorEvaluationReportSummary;
+  mutationTelemetry?: TutorMutationTelemetry;
   activeCompassRuleId?: string;
   activeWhiteboardSnippet?: {
     title: string;
@@ -77,6 +80,114 @@ export interface PracticeTutorContext {
     targetConcepts?: string[];
   };
   earlierTurnsSummary?: string;
+  challengeTrack?: string;
+  isTestingTrack?: boolean;
+}
+
+function truncateText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.length > maxLen ? `${value.slice(0, maxLen)}…` : value;
+}
+
+function formatMutantsList(rawMutants: NonNullable<PracticeTutorContext['survivingMutants']>): string {
+  const valid = rawMutants.filter((m): m is NonNullable<typeof m> => Boolean(m && typeof m === 'object'));
+  const capped = valid.slice(0, 12);
+  const items = capped.map(
+    (m, idx) => `
+[Мутант #${idx + 1}] ID: ${m.id ?? ''} (${m.name ?? ''})
+Описание: ${truncateText(m.description, 200)}
+Файл: ${m.file ?? ''} (строка ${m.line ?? '?'})
+Мутированный фрагмент:
+${truncateText(m.mutatedContent, 240)}
+`
+  );
+  if (valid.length > capped.length) {
+    items.push(`... и ещё ${valid.length - capped.length} мутант(ов).`);
+  }
+  return items.join('\n');
+}
+
+function buildMutantsTelemetrySection(
+  survivingMutants?: PracticeTutorContext['survivingMutants'],
+  mutationTelemetry?: TutorMutationTelemetry
+): string {
+  const mutants = Array.isArray(survivingMutants)
+    ? survivingMutants.filter((m): m is NonNullable<typeof m> => Boolean(m && typeof m === 'object'))
+    : [];
+  const telemetry = mutationTelemetry && typeof mutationTelemetry === 'object' ? mutationTelemetry : undefined;
+
+  if (telemetry?.hasRun === false) {
+    const totalNote =
+      typeof telemetry.totalMutants === 'number'
+        ? `\nВсего целевых мутантов: ${telemetry.totalMutants}${
+            typeof telemetry.requiredScore === 'number' ? ` (порог: ${telemetry.requiredScore}%)` : ''
+          }.`
+        : '';
+    const listPart = mutants.length > 0 ? `\n${formatMutantsList(mutants)}` : '';
+    return `\nЦЕЛЕВЫЕ МУТАНТЫ (ЕЩЁ НЕ ЗАПУСКАЛИСЬ):${totalNote}${listPart}`;
+  }
+  if (
+    telemetry?.hasRun === true &&
+    telemetry.survivedCount === 0 &&
+    (telemetry.stillbornCount ?? 0) === 0 &&
+    telemetry.baselinePassed !== false
+  ) {
+    const counts =
+      typeof telemetry.killedCount === 'number' && typeof telemetry.totalMutants === 'number'
+        ? ` Убито: ${telemetry.killedCount}/${telemetry.totalMutants}.`
+        : '';
+    return `\nМУТАЦИОННЫЙ ГЕЙТ: 100% мутантов убиты (0 выживших).${counts}`;
+  }
+  if (mutants.length > 0) {
+    const stats =
+      telemetry?.hasRun === true
+        ? `\nМетрики: mutationScore=${telemetry.mutationScore ?? '?'}% (порог ${telemetry.requiredScore ?? '?'}%), убито=${telemetry.killedCount ?? '?'}, выжило=${telemetry.survivedCount ?? mutants.length}, stillborn=${telemetry.stillbornCount ?? 0}`
+        : '';
+    return `\nВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):${stats}\n${formatMutantsList(mutants)}`;
+  }
+  if (telemetry?.hasRun === true) {
+    return `\nМУТАЦИОННЫЙ ГЕЙТ: baselinePassed=${String(telemetry.baselinePassed ?? false)}, mutationScore=${telemetry.mutationScore ?? 0}% (порог ${telemetry.requiredScore ?? 80}%), убито=${telemetry.killedCount ?? 0}, выжило=${telemetry.survivedCount ?? 0}, stillborn=${telemetry.stillbornCount ?? 0}.`;
+  }
+  return '';
+}
+
+function buildEvaluationReportSection(report?: TutorEvaluationReportSummary): string {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return '';
+  const lines: string[] = ['ОТЧЁТ ОЦЕНКИ (EVALUATION GATES):'];
+  if (report.status || report.overallScore !== undefined) {
+    lines.push(
+      `- Gate 4 Статус: ${report.status ?? 'N/A'}${report.overallScore !== undefined ? `, overallScore: ${report.overallScore}/100` : ''}`
+    );
+  }
+  const summaryReview = truncateText(report.summaryReview, 600);
+  if (summaryReview) lines.push(`- Gate 4 Резюме (summaryReview): ${summaryReview}`);
+
+  const astViolations = Array.isArray(report.astViolations)
+    ? report.astViolations.filter((v): v is NonNullable<typeof v> => Boolean(v && typeof v === 'object'))
+    : [];
+  if (astViolations.length > 0) {
+    const cappedAst = astViolations.slice(0, 10);
+    lines.push(`- Gate 2 AST-нарушения (${astViolations.length}):`);
+    for (const v of cappedAst) {
+      lines.push(`  * [${v.rule ?? 'AST'}]${v.line !== undefined ? ` (строка ${v.line})` : ''}: ${truncateText(v.message, 300)}`);
+    }
+    if (astViolations.length > cappedAst.length) {
+      lines.push(`  * ... и ещё ${astViolations.length - cappedAst.length} нарушений.`);
+    }
+  }
+
+  const concurrencyFindings = Array.isArray(report.concurrencyFindings)
+    ? report.concurrencyFindings.filter((f): f is string => typeof f === 'string' && f.length > 0)
+    : [];
+  if (concurrencyFindings.length > 0) {
+    const cappedFindings = concurrencyFindings.slice(0, 8);
+    lines.push(`- Замечания по конкурентности (concurrencyFindings):`);
+    for (const f of cappedFindings) lines.push(`  * ${truncateText(f, 300)}`);
+    if (concurrencyFindings.length > cappedFindings.length) {
+      lines.push(`  * ... и ещё ${concurrencyFindings.length - cappedFindings.length} замечаний.`);
+    }
+  }
+  return lines.length > 1 ? `\n${lines.join('\n')}` : '';
 }
 
 export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): string {
@@ -92,6 +203,8 @@ export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): s
     survivingMutants,
     compilerError,
     testFailureMessage,
+    evaluationReport,
+    mutationTelemetry,
     activeCompassRuleId,
     activeWhiteboardSnippet,
     hintTier,
@@ -100,43 +213,53 @@ export function buildPracticeTutorSystemPrompt(context: PracticeTutorContext): s
 
   const cat = normalizeCategorySlug(kataCategory);
   const tit = normalizeCategorySlug(kataTitle);
+  const track = normalizeCategorySlug(context.challengeTrack);
+  const isTestingTrack =
+    Boolean(context.isTestingTrack) ||
+    track.includes('testing') ||
+    cat === 'testing mutation' ||
+    cat.includes('testing');
 
   const isLld =
-    cat.includes('lld') ||
-    cat.includes('machine coding') ||
-    tit.includes('rate limiter') ||
-    tit.includes('matching engine') ||
-    tit.includes('parking lot') ||
-    tit.includes('cache') ||
-    tit.includes('sliding window');
+    !isTestingTrack &&
+    (cat.includes('lld') ||
+      cat.includes('machine coding') ||
+      tit.includes('rate limiter') ||
+      tit.includes('matching engine') ||
+      tit.includes('parking lot') ||
+      tit.includes('cache') ||
+      tit.includes('sliding window'));
 
-  const isTx = cat.includes('transaction');
+  const isTx = !isTestingTrack && cat.includes('transaction');
 
   const isConcurrency =
-    cat.includes('concurrency') ||
-    cat.includes('deadlock') ||
-    cat.includes('loom') ||
-    tit.includes('thread') ||
-    tit.includes('atomic') ||
-    tit.includes('lock') ||
-    tit.includes('disruptor');
+    !isTestingTrack &&
+    (cat.includes('concurrency') ||
+      cat.includes('deadlock') ||
+      cat.includes('loom') ||
+      tit.includes('thread') ||
+      tit.includes('atomic') ||
+      tit.includes('lock') ||
+      tit.includes('disruptor'));
 
   const isRefactoring =
-    cat.includes('refactoring') ||
-    cat.includes('legacy') ||
-    cat.includes('seam') ||
-    tit.includes('gilded') ||
-    tit.includes('trip service');
+    !isTestingTrack &&
+    (cat.includes('refactoring') ||
+      cat.includes('legacy') ||
+      cat.includes('seam') ||
+      tit.includes('gilded') ||
+      tit.includes('trip service'));
 
   const isJava21 =
-    cat.includes('java21') ||
-    cat.includes('java 21') ||
-    tit.includes('pattern') ||
-    tit.includes('record') ||
-    tit.includes('sealed');
+    !isTestingTrack &&
+    (cat.includes('java21') ||
+      cat.includes('java 21') ||
+      tit.includes('pattern') ||
+      tit.includes('record') ||
+      tit.includes('sealed'));
 
   // 1. Persona Directives (Domain-Adaptive with Epistemic Rigor via SRP Module)
-  const domainFlags = { isLld, isTx, isConcurrency, isRefactoring, isJava21 };
+  const domainFlags = { isLld, isTx, isConcurrency, isRefactoring, isJava21, isTestingTrack };
   const personaDirectives = buildPracticeTutorPersonaDirectives(persona, domainFlags);
 
   // 2. Hint Ladder Directive (Domain-Adaptive Socratic Guidance)
@@ -182,23 +305,9 @@ ${rule.actionableChecklist.map((c) => `- ${c}`).join('\n')}
 Укажи, где в его коде нарушается это правило и как конкретно его применить прямо сейчас.`;
   }
 
-  // 4. Mutants / Defects Context (if applicable)
-  let mutantsContext = '';
-  if (survivingMutants && survivingMutants.length > 0) {
-    mutantsContext = `
-ВЫЖИВШИЕ МУТАНТЫ (НЕУБИТЫЕ ТЕСТАМИ):
-${survivingMutants
-  .map(
-    (m, idx) => `
-[Мутант #${idx + 1}] ID: ${m.id} (${m.name})
-Описание: ${m.description || ''}
-Файл: ${m.file} (строка ${m.line})
-Мутированный фрагмент:
-${m.mutatedContent || ''}
-`
-  )
-  .join('\n')}`;
-  }
+  // 4. Mutants / Defects & Evaluation Gate Context (if applicable)
+  const mutantsContext = buildMutantsTelemetrySection(survivingMutants, mutationTelemetry);
+  const evaluationReportContext = buildEvaluationReportSection(evaluationReport);
 
   let roleSummary = `Ты — интеллектуальный наставник и парный программист (AI Pair-Programming Co-Pilot) по написанию юнит-тестов и мутационному тестированию в экосистеме Java 21 LTS, Spring Boot, JUnit 5, AssertJ и Mockito.`;
   if (isLld) {
@@ -263,6 +372,7 @@ ${wrapUntrustedContext('active_file_code', activeFileContent)}${
 СТАТУС ВЫПОЛНЕНИЯ:
 ${compilerError ? `❌ ОШИБКА КОМПИЛЯЦИИ:\n${compilerError}\n` : ''}
 ${testFailureMessage ? `❌ ОШИБКА ТЕСТА / ПРОВЕРКИ:\n${testFailureMessage}\n` : ''}
+${evaluationReportContext}
 ${mutantsContext}
 
 ОБЩИЕ ПРАВИЛА ОТВЕТА (ФИНАЛЬНЫЙ ЭПИСТЕМИЧЕСКИЙ ЗАМОК):

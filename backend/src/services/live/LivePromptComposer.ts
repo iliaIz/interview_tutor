@@ -14,7 +14,9 @@ import {
   HrQuestionChunk,
   HrSessionMode,
   HrPersonaId,
-  HrBeatScope
+  HrBeatScope,
+  TutorEvaluationReportSummary,
+  TutorMutationTelemetry
 } from '@interview-prep/shared';
 import { InterviewPersonaId, TargetGrade, getPersonaPromptDirectives } from '../../prompts/personas';
 import { CandidateGap } from '../vectorMemoryService';
@@ -111,13 +113,16 @@ export interface LivePromptInput {
   workspaceManifest?: any;
   academyBridgeContext?: any;
   seniorReview?: any;
+  survivingMutants?: any[];
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
 }
 
 const ARENA_ALLOWED_TOOLS: Record<string, string> = {
   interview: 'update_whiteboard, read_file, report_identified_smell, submit_interview_evaluation (ТОЛЬКО после устного ответа кандидата; ЗАПРЕЩЕНО на Turn 0)',
   system_design: 'update_whiteboard, read_file, report_identified_smell, inject_chaos_failure, record_candidate_observation, submit_hiring_committee_verdict (ЗАПРЕЩЕНО на Turn 0)',
   bug_hunt: 'update_whiteboard, read_file, report_identified_smell, mark_bug_solved',
-  practice_pair: 'update_whiteboard, read_file, report_identified_smell',
+  practice_pair: 'update_whiteboard, read_file, report_identified_smell, inspect_challenge_ground_truth',
   sql_pair: 'update_whiteboard, read_file, report_identified_smell',
   tutor: 'update_whiteboard, read_file, report_identified_smell',
   hr_tutor_guided: 'update_whiteboard, read_file, advance_hr_learning_step (ЗАПРЕЩЕНО на Turn 0)',
@@ -180,7 +185,7 @@ function buildHrSessionPrompt(input: LivePromptInput, hrContext?: PreResolvedHrC
 }
 
 function buildTutorBranchPrompt(input: LivePromptInput, isFemale: boolean, genderRule: string, epistemic: string): string {
-  const { customPromptOverride, tutorMode, questionText = '', referenceAnswer = '', topic = 'Java & Spring', bugTitle, bugExplanation, codeSnippet, fixedCode, unitTest, incidentContext, challengeCategory = '', challengeTrack = '', persona, activeCodeArtifact, workspaceManifest, academyBridgeContext, seniorReview } = input;
+  const { customPromptOverride, tutorMode, questionText = '', referenceAnswer = '', topic = 'Java & Spring', bugTitle, bugExplanation, codeSnippet, fixedCode, unitTest, incidentContext, challengeCategory = '', challengeTrack = '', persona, activeCodeArtifact, workspaceManifest, academyBridgeContext, seniorReview, survivingMutants, mutationTelemetry, evaluationReport } = input;
   const hints = input.hints ?? input.parsedHints;
   const toolDirectives = buildLiveToolCapabilityDirectives(input.sessionType || 'tutor', tutorMode);
   let body = '';
@@ -207,10 +212,10 @@ function buildTutorBranchPrompt(input: LivePromptInput, isFemale: boolean, gende
       whiteboardInstruction: genderRule,
       epistemic
     });
-  } else if (tutorMode === 'practice_pair') {
+  } else if (tutorMode === 'practice_pair' || input.sessionType === 'practice_pair') {
     const rawDomain = getChallengeDomain({ category: challengeCategory, track: challengeTrack, slug: bugTitle });
     const domain = rawDomain === 'sql' ? 'transactions' : rawDomain;
-    body = buildLivePairPrompt({ domain, persona: typeof persona === 'string' ? persona : 'middle_scaffold', isFemale, userGender: input.userGender, bugTitle, questionText, bugExplanation, referenceAnswer, codeSnippet, activeCodeArtifact: activeCodeArtifact ?? undefined, workspaceManifest, academyBridgeContext, seniorReview });
+    body = buildLivePairPrompt({ domain, persona: typeof persona === 'string' ? persona : 'middle_scaffold', isFemale, userGender: input.userGender, bugTitle, questionText, bugExplanation, referenceAnswer, codeSnippet, activeCodeArtifact: activeCodeArtifact ?? undefined, workspaceManifest, academyBridgeContext, seniorReview, survivingMutants, mutationTelemetry, evaluationReport });
   } else if (tutorMode === 'free_chat') {
     const inc = incidentContext ? `\nПРОДАКШЕН-ИНЦИДЕНТ:\n- Система: ${incidentContext.systemName || ''}\n- Симптомы: ${incidentContext.incidentSymptoms || ''}\n` : '';
     const fix = fixedCode ? `\nЭТАЛОННЫЙ ФИКС:\n\`\`\`\n${fixedCode}\n\`\`\`\n` : '';
@@ -281,7 +286,7 @@ export function composeLiveSystemPrompt(
   });
   const genderRule = `${getAiGenderDirective(isFemale)}\n\n${getCandidateGenderDirective(userGender)}\n\n${turnModeInstruction}\n\n${whiteboardInstruction}${activeArtifactSection}${sessionType === 'tutor' ? `\n\n${TUTOR_ZERO_GRADING_INSTRUCTION}` : ''}`;
 
-  if (sessionType === 'tutor' || input.tutorMode === 'practice_pair' || input.tutorMode === 'sql_pair' || input.tutorMode === 'bug_hunt' || input.tutorMode === 'free_chat') {
+  if (sessionType === 'tutor' || sessionType === 'practice_pair' || input.tutorMode === 'practice_pair' || input.tutorMode === 'sql_pair' || input.tutorMode === 'bug_hunt' || input.tutorMode === 'free_chat') {
     return buildTutorBranchPrompt(input, isFemale, genderRule, epistemic);
   }
 

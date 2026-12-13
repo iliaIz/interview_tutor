@@ -2,6 +2,8 @@ const assert = require('assert');
 const {
   Value,
   TutorActiveContextSchema,
+  TutorEvaluationReportSummarySchema,
+  TutorMutationTelemetrySchema,
   normalizeSqlArenaContext,
   normalizeCompanyContext,
   normalizePracticeContext,
@@ -156,6 +158,25 @@ console.log('🧪 Starting Polymorphic Tutor Normalizers Test Suite...');
     survivingMutants: [
       { id: 'm1', name: 'BoundaryMutator', description: 'mod97 >= 1', file: 'IbanValidator.java', line: 42, mutatedContent: 'return mod97 >= 1;' }
     ],
+    evaluationReport: {
+      status: 'FAILED',
+      overallScore: 62,
+      summaryReview: 'Gate 2 AST violation: missing exact assertion on remainder.',
+      astViolations: [
+        { rule: 'weak_assertion', line: 18, message: 'Use exact BigDecimal/int comparison instead of isNotNull()' }
+      ],
+      concurrencyFindings: ['No carrier thread pinning detected']
+    },
+    mutationTelemetry: {
+      hasRun: true,
+      baselinePassed: true,
+      mutationScore: 50,
+      requiredScore: 100,
+      killedCount: 1,
+      survivedCount: 1,
+      stillbornCount: 0,
+      totalMutants: 2
+    },
     activeCompassRuleId: 'MUTANT_ADVERSARY',
     activeWhiteboardSnippet: { title: 'ISO 13616 Trace', code: 'int rem = 0;', language: 'java' },
     workspaceManifest: {
@@ -187,9 +208,16 @@ console.log('🧪 Starting Polymorphic Tutor Normalizers Test Suite...');
   assert.strictEqual(richContext.academyBridgeContext.moduleTitle, 'Modular Arithmetic');
   assert.strictEqual(richContext.hintTier, 2);
   assert.strictEqual(richContext.kataInstructions, mockPracticePayload.kataInstructions);
+  assert.deepStrictEqual(richContext.evaluationReport, richPracticePayload.evaluationReport, 'evaluationReport must forward losslessly');
+  assert.deepStrictEqual(richContext.mutationTelemetry, richPracticePayload.mutationTelemetry, 'mutationTelemetry must forward losslessly');
+  assert.ok(Value.Check(TutorEvaluationReportSummarySchema, richContext.evaluationReport), 'evaluationReport must pass TutorEvaluationReportSummarySchema');
+  assert.ok(Value.Check(TutorMutationTelemetrySchema, richContext.mutationTelemetry), 'mutationTelemetry must pass TutorMutationTelemetrySchema');
+  assert.ok(Value.Check(TutorMutationTelemetrySchema, { hasRun: false }), 'Pre-run mutationTelemetry { hasRun: false } must pass');
+  assert.ok(!Value.Check(TutorMutationTelemetrySchema, {}), 'mutationTelemetry missing hasRun must fail');
+  assert.ok(!Value.Check(TutorEvaluationReportSummarySchema, { status: 'UNKNOWN' }), 'Invalid evaluationReport status must fail');
   assert.ok(Value.Check(TutorActiveContextSchema, richContext), 'Rich Practice context must pass TutorActiveContextSchema');
 
-  console.log('✅ normalizePracticeContext: PASSED (legacy minimal + full Spec 58 fields)');
+  console.log('✅ normalizePracticeContext: PASSED (legacy minimal + full Spec 58 & Spec 69 telemetry fields)');
 }
 
 // 4. Test System Design Context Normalizer + Schema check across arenas

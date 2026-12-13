@@ -1,5 +1,9 @@
 import http from 'http';
-import type { HrQuestionRubricItem } from '@interview-prep/shared';
+import type {
+  HrQuestionRubricItem,
+  TutorEvaluationReportSummary,
+  TutorMutationTelemetry
+} from '@interview-prep/shared';
 import { TargetGrade } from '../../prompts/personas';
 import { StrictnessLevel } from '../../prompts/core/antiSycophancy';
 import { CandidateGap, findRelevantCandidateGaps, getUserProfile } from '../vectorMemoryService';
@@ -86,6 +90,9 @@ export interface LiveSessionResolvedConfig extends LiveSessionPromptConfig {
   codeRevisionsSummary: any;
   academyBridgeContext?: any;
   seniorReview?: any;
+  survivingMutants?: any[];
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
   questionIndex: number;
   totalQuestions: number;
   isRetry: boolean;
@@ -200,6 +207,9 @@ export interface LiveSessionBlueprintParams {
   academyStep?: string;
   academyBridgeContext?: any;
   seniorReview?: any;
+  survivingMutants?: any[];
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
   voice?: string;
   voiceName?: string;
   userGender?: 'female' | 'male' | 'neutral';

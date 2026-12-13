@@ -26,12 +26,15 @@ interface FileAuditResult {
 }
 
 function getGitBranchBase(): string {
-  try {
-    execSync('git rev-parse --verify main', { stdio: 'ignore' });
-    return 'main';
-  } catch {
-    return 'HEAD~1';
+  for (const ref of ['origin/main', 'main']) {
+    try {
+      execSync(`git rev-parse --verify ${ref}`, { stdio: 'ignore' });
+      return ref;
+    } catch {
+      // try next fallback
+    }
   }
+  return 'HEAD~1';
 }
 
 function getChangedFiles(baseBranch: string): { newFiles: Set<string>; modifiedFiles: Set<string> } {

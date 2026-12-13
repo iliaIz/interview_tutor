@@ -8,6 +8,23 @@ import {
 import { ToolExecutionContext, ToolExecutionResult } from './LiveToolExecutor';
 import { TreeEditDistanceGuard } from '../sandbox/TreeEditDistanceGuard';
 import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
+import {
+  ChallengeGroundTruthService,
+  type GroundTruthDisclosureIntent
+} from '../practice/ChallengeGroundTruthService';
+
+const VALID_DISCLOSURE_INTENTS = new Set<GroundTruthDisclosureIntent>([
+  'internal_verification',
+  'hint_pattern',
+  'user_explicitly_requested_solution',
+  'post_solve_review'
+]);
+
+const GROUND_TRUTH_UNAVAILABLE_MESSAGES: Record<string, string> = {
+  NOT_FOUND: 'Ката не найдена в базе данных.',
+  NOT_TESTING_MUTATION: 'Инструмент inspect_challenge_ground_truth доступен только для трека testing_mutation.',
+  NO_REFERENCE_SOLUTION: 'Для этой каты не зарегистрировано эталонное решение (referenceSolutionFiles).'
+};
 
 /**
  * liveWorkspaceHandlers.ts
@@ -39,6 +56,46 @@ export function handleUpdateWhiteboard(
           result: {
             status: 'BLOCKED_SPOILER',
             error: 'Полный готовый эталонный SQL-запрос запрещено выводить на доску. Покажите Mermaid ERD-диаграмму связей или каркас SQL с пропусками /* TODO: ... */.'
+          },
+          scheduling: 'WHEN_IDLE'
+        };
+      }
+    }
+  }
+
+  if (
+    !isClear &&
+    ctx?.session &&
+    (ctx.session.tutorMode === 'practice_pair' || (ctx.session.sessionType as string) === 'practice_pair') &&
+    String(language).toLowerCase() !== 'mermaid' &&
+    String(code).trim().length > 0
+  ) {
+    let allowDisclosure = Boolean(ctx.session.allowFullDisclosure);
+    const challengeId = ctx.session.questionId || '';
+    if (!allowDisclosure && challengeId && ctx.persistencePort?.inspectChallengeGroundTruth) {
+      const userId = normalizeUserId(ctx.session.userId);
+      const statusCheck = ctx.persistencePort.inspectChallengeGroundTruth(challengeId, userId, {
+        disclosureIntent: 'internal_verification',
+        includeMutants: false
+      });
+      if (statusCheck.available && statusCheck.challengeStatus === 'PASSED') {
+        allowDisclosure = true;
+        ctx.session.allowFullDisclosure = true;
+      }
+    }
+    if (!allowDisclosure && challengeId) {
+      const targetSolutions = ctx.persistencePort?.getChallengeTargetSolutions
+        ? ctx.persistencePort.getChallengeTargetSolutions(challengeId)
+        : ChallengeGroundTruthService.getTargetSolutions(challengeId);
+      const check = TreeEditDistanceGuard.guardRawSnippet(String(code), targetSolutions, {
+        leakThreshold: 0.40,
+        isSocraticEnforced: true
+      });
+      if (check.leakDetected) {
+        return {
+          result: {
+            status: 'BLOCKED_SPOILER',
+            error: 'Полное эталонное решение запрещено выводить на доску до явного запроса кандидата или статуса PASSED. Покажите Mermaid-схему или каркас с подсказками /* TODO: ... */.'
           },
           scheduling: 'WHEN_IDLE'
         };
@@ -245,6 +302,56 @@ export function handleReportIdentifiedSmell(
       justification,
       timestamp: Date.now()
     },
+    scheduling: 'WHEN_IDLE'
+  };
+}
+
+export function handleInspectChallengeGroundTruth(
+  args: Record<string, any>,
+  ctx: ToolExecutionContext
+): ToolExecutionResult {
+  if (ctx.session.tutorMode !== 'practice_pair' && (ctx.session.sessionType as string) !== 'practice_pair') {
+    return {
+      result: {
+        available: false,
+        reason: 'UNSUPPORTED_ARENA',
+        message: 'inspect_challenge_ground_truth доступен только в режиме practice_pair.'
+      },
+      scheduling: 'WHEN_IDLE'
+    };
+  }
+  const challengeId = ctx.session.questionId || '';
+  const userId = normalizeUserId(ctx.session.userId);
+  const rawIntent = String(args?.disclosureIntent || '');
+  const disclosureIntent: GroundTruthDisclosureIntent = VALID_DISCLOSURE_INTENTS.has(
+    rawIntent as GroundTruthDisclosureIntent
+  )
+    ? (rawIntent as GroundTruthDisclosureIntent)
+    : 'internal_verification';
+  const includeMutants = args?.includeMutants !== false;
+
+  const inspectArgs = { disclosureIntent, includeMutants };
+  const res = ctx.persistencePort?.inspectChallengeGroundTruth
+    ? ctx.persistencePort.inspectChallengeGroundTruth(challengeId, userId, inspectArgs)
+    : ChallengeGroundTruthService.inspect(challengeId, userId, inspectArgs);
+
+  if (!res.available) {
+    return {
+      result: {
+        available: false,
+        reason: res.reason,
+        message: GROUND_TRUTH_UNAVAILABLE_MESSAGES[res.reason] || 'Эталонное решение недоступно.'
+      },
+      scheduling: 'WHEN_IDLE'
+    };
+  }
+
+  if (res.disclosurePolicy === 'ALLOW_FULL_DISCLOSURE') {
+    ctx.session.allowFullDisclosure = true;
+  }
+
+  return {
+    result: res,
     scheduling: 'WHEN_IDLE'
   };
 }

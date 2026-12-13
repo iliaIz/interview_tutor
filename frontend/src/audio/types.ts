@@ -3,6 +3,7 @@
  * Canonical TypeScript types for Headless NativeLiveVoiceEngine (SOTA Late 2026).
  */
 
+import type { TutorEvaluationReportSummary, TutorMutationTelemetry } from '@interview-prep/shared/tutor';
 import type { MicrophoneMetrics } from './MicrophoneCapture';
 import type { VoiceInternalState } from './LiveVoiceStateMachine';
 
@@ -73,6 +74,9 @@ export interface LiveSessionCommonFields {
   activeCodeArtifact?: CodeArtifactPayload;
   academyBridgeContext?: AcademyBridgeContextPayload;
   seniorReview?: any;
+  survivingMutants?: Array<any>;
+  mutationTelemetry?: TutorMutationTelemetry;
+  evaluationReport?: TutorEvaluationReportSummary;
   hrMode?: string;
   dossierId?: string;
   jobId?: string;

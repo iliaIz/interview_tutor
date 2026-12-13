@@ -16,6 +16,7 @@ import {
   applyWorkspaceFileUpdate,
   switchActiveWorkspaceFile
 } from './liveWorkspaceManifestUtils';
+import { applyRuntimeTelemetryUpdate, hydrateTelemetryFromInit } from './liveTelemetrySync';
 
 export type { FilePathMatchResult };
 export {
@@ -250,8 +251,10 @@ export class LiveWorkspaceStore {
     if (!init || typeof init !== 'object') return false;
 
     const cfg = 'promptConfig' in target ? (target as LiveSessionResolvedConfig) : null;
-    if (init.sessionType) target.sessionType = init.sessionType;
-    if (init.tutorMode) target.tutorMode = init.tutorMode;
+    if (!('isSetupComplete' in target && target.isSetupComplete)) {
+      if (init.sessionType) target.sessionType = init.sessionType;
+      if (init.tutorMode) target.tutorMode = init.tutorMode;
+    }
     if (init.voice && cfg) cfg.voiceName = cfg.promptConfig.voiceName = sanitizeVoiceName(init.voice, cfg.voiceName);
     if (VALID_GENDERS.has(init.userGender) && cfg) cfg.userGender = cfg.promptConfig.userGender = init.userGender;
     if ((init.turnMode === 'manual' || init.turnMode === 'auto') && cfg) cfg.turnMode = cfg.promptConfig.turnMode = init.turnMode;
@@ -308,6 +311,7 @@ export class LiveWorkspaceStore {
     if (init.activeCodeArtifact) target.activeCodeArtifact = init.activeCodeArtifact;
     if (init.academyBridgeContext) target.academyBridgeContext = init.academyBridgeContext;
     if (init.seniorReview) target.seniorReview = init.seniorReview;
+    hydrateTelemetryFromInit(target, init);
     if (typeof init.questionIndex === 'number') target.questionIndex = init.questionIndex;
     if (typeof init.totalQuestions === 'number') target.totalQuestions = init.totalQuestions;
     if (typeof init.isRetry === 'boolean') target.isRetry = init.isRetry;
@@ -322,7 +326,14 @@ export class LiveWorkspaceStore {
     if (init.beatScope === 'single_beat' || init.beatScope === 'all_from_beat') target.beatScope = init.beatScope;
     if (init.academyCourse) target.academyCourse = init.academyCourse;
     if (init.academyStep) target.academyStep = init.academyStep;
-    if (init.questionId) target.questionId = String(init.questionId);
+    const nextQuestionId = init.questionId ? String(init.questionId) : init.challenge?.id ? String(init.challenge.id) : '';
+    if (nextQuestionId) {
+      if (target.questionId && target.questionId !== nextQuestionId) {
+        if ('allowFullDisclosure' in target) target.allowFullDisclosure = false;
+        else if ('isSetupComplete' in target) target.allowFullDisclosure = false;
+      }
+      target.questionId = nextQuestionId;
+    }
     if (init.sessionId) target.sessionId = init.sessionId;
     return true;
   }
@@ -337,8 +348,7 @@ export class LiveWorkspaceStore {
     if (parsed.type === 'workspace_file_update') { applyWorkspaceFileUpdate(session, parsed.path, parsed.content); return true; }
     if (parsed.type === 'workspace_active_file_changed') { switchActiveWorkspaceFile(session, parsed.path); return true; }
     if (parsed.type === 'screen_context_sync') return true;
-    if (parsed.type === 'sandbox_result_update') { session.latestSandboxSummary = parsed.summary; return true; }
-    if (parsed.type === 'mutation_result_update') { session.latestMutationSummary = parsed.summary; return true; }
+    if (applyRuntimeTelemetryUpdate(session, parsed)) return true;
     if (parsed.type === 'tx_evaluation_update') { session.latestTxSummary = parsed.summary; return true; }
     return false;
   }

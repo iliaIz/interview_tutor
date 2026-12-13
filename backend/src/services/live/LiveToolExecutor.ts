@@ -9,7 +9,8 @@ import { ProxySession, UpstreamTransportPort } from './liveSessionTypes';
 import { ToolAudioMutex } from './ToolAudioMutex';
 import { LiveWorkspaceStore, resolveWorkspaceFileMatch } from './LiveWorkspaceStore';
 import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
-import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell } from './liveWorkspaceHandlers';
+import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell, handleInspectChallengeGroundTruth } from './liveWorkspaceHandlers';
+import { ChallengeGroundTruthService, InspectGroundTruthArgs, InspectGroundTruthResult } from '../practice/ChallengeGroundTruthService';
 import { handleSubmitInterviewEvaluation } from './liveEvaluationToolDispatcher';
 import { handleInjectChaosFailure, handleRecordCandidateObservation, handleSubmitHiringCommitteeVerdict } from './liveSystemDesignToolDispatcher';
 import { handleAdvanceHrPhase, handleAdvanceHrLearningStep, handleEmitHrRoundEvaluation, handleSubmitHrEvaluation } from './liveHrToolDispatcher';
@@ -49,6 +50,8 @@ export interface ToolPersistencePort {
   saveSystemDesignSubmission(input: SystemDesignSubmissionInput): void;
   updateBugSolved(input: UpdateBugSolvedInput): Promise<{ knowledgeUpdate?: unknown } | void>;
   readChallengeFileFromStore(challengeId: string, filePath: string): Promise<{ path: string; content: string } | null>;
+  inspectChallengeGroundTruth?(challengeId: string, userId: string, args: InspectGroundTruthArgs): InspectGroundTruthResult;
+  getChallengeTargetSolutions?(challengeId: string): string[];
 }
 
 export function createDefaultToolPersistencePort(deps: {
@@ -57,6 +60,7 @@ export function createDefaultToolPersistencePort(deps: {
   memoryAggregate?: Pick<CandidateMemoryAggregate, 'applyKnowledgeDecay'>;
 } = {}): ToolPersistencePort {
   const database = deps.database ?? db;
+  const groundTruthService = new ChallengeGroundTruthService(database);
   const memory = deps.memoryAggregate ?? CandidateMemoryAggregate.getInstance();
   const evalSvc = deps.evaluationService ?? (
     deps.database
@@ -134,6 +138,12 @@ export function createDefaultToolPersistencePort(deps: {
       } catch {
         return null;
       }
+    },
+    inspectChallengeGroundTruth(challengeId, userId, args) {
+      return groundTruthService.inspect(challengeId, userId, args);
+    },
+    getChallengeTargetSolutions(challengeId) {
+      return groundTruthService.getTargetSolutions(challengeId);
     }
   };
 }
@@ -173,6 +183,7 @@ const TOOL_DEFINITIONS: LiveToolDefinition[] = [
     dedupResponseResult: { status: 'SUCCESS', message: 'Интерактивная доска уже обновлена.', directive: 'Кратко (в 1-2 предложениях) поясни кандидату голосом показанный фрагмент. Не вызывай повторных инструментов.' }
   },
   { name: 'read_file', handler: handleReadFile, scheduling: 'WHEN_IDLE' },
+  { name: 'inspect_challenge_ground_truth', handler: handleInspectChallengeGroundTruth, scheduling: 'WHEN_IDLE' },
   { name: 'mark_bug_solved', handler: handleMarkBugSolved, scheduling: 'SILENT' },
   { name: 'report_identified_smell', handler: handleReportIdentifiedSmell, scheduling: 'WHEN_IDLE' },
   { name: 'submit_interview_evaluation', handler: handleSubmitInterviewEvaluation, scheduling: 'WHEN_IDLE', isGatedOnTurn0: true, turn0ErrorMessage: DEFAULT_TURN0_ERROR },
@@ -228,7 +239,14 @@ export class LiveToolExecutor {
     const persistencePort = ports?.persistencePort ?? options.persistencePort ?? getDefaultToolPersistencePort();
     const mutex = session.toolAudioMutex ?? (session.toolAudioMutex = new ToolAudioMutex());
 
-    const entries = functionCalls.map((call, i) => ({ call, lockId: call.id || `tool_${Date.now()}_${i}` }));
+    const entries = functionCalls
+      .map((call, i) => ({ call, idx: i, lockId: call.id || `tool_${Date.now()}_${i}` }))
+      .sort((a, b) => {
+        const diff =
+          (a.call.name === 'inspect_challenge_ground_truth' ? 0 : 1) -
+          (b.call.name === 'inspect_challenge_ground_truth' ? 0 : 1);
+        return diff !== 0 ? diff : a.idx - b.idx;
+      });
     for (const { lockId } of entries) mutex.acquire(lockId);
     LiveToolExecutor.syncPendingState(session);
     session.lastActivityAt = Date.now();
@@ -268,6 +286,12 @@ export class LiveToolExecutor {
             continue;
           }
 
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
+
+          let dedupKey: string | null = null;
           if (def.dedupWindowMs && def.dedupWindowMs > 0) {
             const callKey = JSON.stringify(call.args || {});
             const now = Date.now();
@@ -285,12 +309,21 @@ export class LiveToolExecutor {
               this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: def.dedupResponseResult || { status: 'SUCCESS', deduplicated: true } }, dupScheduling);
               continue;
             }
-            session.toolDedupCache[call.name] = { hash: callKey, timestamp: now };
-            session.lastToolCallHash = callKey;
-            session.lastToolCallTime = now;
+            dedupKey = callKey;
           }
 
           const outcome = await def.handler(call.args || {}, { callId: call.id, toolName: call.name, session, parsedHints, liveCoaching, persistencePort });
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
+          if (dedupKey !== null && !outcome.error && outcome.result?.status !== 'BLOCKED_SPOILER') {
+            const now = Date.now();
+            if (!session.toolDedupCache) session.toolDedupCache = {};
+            session.toolDedupCache[call.name] = { hash: dedupKey, timestamp: now };
+            session.lastToolCallHash = dedupKey;
+            session.lastToolCallTime = now;
+          }
           const scheduling = call.name === 'update_whiteboard'
             ? resolveWhiteboardScheduling(call.args?.action, session.currentTurnAudioBytes || 0)
             : (outcome.scheduling || def.scheduling || 'WHEN_IDLE');
@@ -305,6 +338,10 @@ export class LiveToolExecutor {
           this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: resultPayload, error: outcome.error }, scheduling);
           if (outcome.clientEvent) this.sendClientEvent(clientSocket, outcome.clientEvent);
         } catch (toolErr) {
+          if (call.id && session.cancelledToolCallIds?.has(call.id)) {
+            session.cancelledToolCallIds.delete(call.id);
+            continue;
+          }
           const msg = toolErr instanceof Error ? toolErr.message : 'Internal error';
           console.error(`❌ Error executing tool ${call.name}:`, toolErr);
           this.sendGeminiToolResponse(upstreamTarget, call.id, call.name, { result: { error: `Tool execution failed: ${msg}` } }, 'WHEN_IDLE');
@@ -320,13 +357,27 @@ export class LiveToolExecutor {
       }
       this.sendClientEvent(clientSocket, { type: 'tool_execution_complete', tools: functionCalls.map((fc) => fc.name) });
     } finally {
-      for (const { lockId } of entries) mutex.release(lockId);
+      for (const { call, lockId } of entries) {
+        mutex.release(lockId);
+        if (call.id) session.cancelledToolCallIds?.delete(call.id);
+      }
       LiveToolExecutor.syncPendingState(session);
     }
   }
 
   public static handleCancellation(session: ProxySession, ids: string[]): void {
     console.log('🚫 [TOOL_CALL_CANCELLED] Upstream Gemini cancelled tool calls:', ids);
+    if (Array.isArray(ids) && ids.length > 0) {
+      const set = session.cancelledToolCallIds ?? (session.cancelledToolCallIds = new Set<string>());
+      for (const id of ids) {
+        if (!id) continue;
+        if (set.size >= 64) {
+          const oldest = set.values().next().value;
+          if (oldest !== undefined) set.delete(oldest);
+        }
+        set.add(id);
+      }
+    }
     session.toolAudioMutex?.cancel(ids);
     LiveToolExecutor.syncPendingState(session);
   }

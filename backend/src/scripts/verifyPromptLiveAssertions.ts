@@ -151,7 +151,25 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
   const bugToolsDir = buildLiveToolCapabilityDirectives('bug_hunt');
   assert(bugToolsDir.includes('mark_bug_solved') && !bugToolsDir.includes('submit_interview_evaluation'), 'buildLiveToolCapabilityDirectives(bug_hunt) lists mark_bug_solved accurately');
   const pairToolsDir = buildLiveToolCapabilityDirectives('practice_pair');
-  assert(pairToolsDir.includes('update_whiteboard') && pairToolsDir.includes('read_file') && !pairToolsDir.includes('submit_interview_evaluation') && !pairToolsDir.includes('mark_bug_solved'), 'buildLiveToolCapabilityDirectives(practice_pair) lists pair workspace tools accurately');
+  assert(
+    pairToolsDir.includes('update_whiteboard') &&
+      pairToolsDir.includes('read_file') &&
+      pairToolsDir.includes('inspect_challenge_ground_truth') &&
+      !pairToolsDir.includes('submit_interview_evaluation') &&
+      !pairToolsDir.includes('mark_bug_solved'),
+    'buildLiveToolCapabilityDirectives(practice_pair) lists pair workspace tools including inspect_challenge_ground_truth'
+  );
+  const pairTools = getLiveToolDeclarations('tutor', 'practice_pair');
+  assert(
+    pairTools.some((t) => t.name === 'inspect_challenge_ground_truth' && t.behavior === 'NON_BLOCKING'),
+    'getLiveToolDeclarations(tutor, practice_pair) declares NON_BLOCKING inspect_challenge_ground_truth'
+  );
+  assert(
+    !getLiveToolDeclarations('interview').some((t) => t.name === 'inspect_challenge_ground_truth') &&
+      !getLiveToolDeclarations('tutor', 'sql_pair').some((t) => t.name === 'inspect_challenge_ground_truth') &&
+      !getLiveToolDeclarations('tutor', 'bug_hunt').some((t) => t.name === 'inspect_challenge_ground_truth'),
+    'inspect_challenge_ground_truth is strictly excluded from interview, sql_pair, and bug_hunt'
+  );
 
   const deepDivePrompt = composeLiveSystemPrompt({
     sessionType: 'tutor',
