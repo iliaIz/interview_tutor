@@ -6,10 +6,12 @@ import { useInterviewConfig } from '../../../hooks/useInterviewConfig';
 import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
 import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
 import type { BugChallenge } from '../../BugChallengeCard';
-import { buildPracticeSessionParams } from './practiceSessionParamsBuilder';
 import { buildBugHuntSessionParams } from './bugHuntSessionParamsBuilder';
-import { buildSqlSessionParams } from './sqlSessionParamsBuilder';
-import { buildCompanySessionParams } from './companySessionParamsBuilder';
+import { resolvePracticeVoiceConnectTarget } from './practiceVoiceLauncher';
+import {
+  handleVoiceWhiteboardArrival,
+  regenerateWhiteboardWithVoice
+} from './voiceWhiteboardCoordinator';
 import {
   resolveActiveVoiceEntity,
   doesBoundSessionMatchEntity,
@@ -38,6 +40,7 @@ interface PracticeVoiceContextType {
   startPracticeSession: () => Promise<void>;
   startPracticeSessionWithReview: (focusedFinding?: any) => Promise<void>;
   launchBugHuntSession: (challengeOverride?: BugChallenge | null, roleOverride?: TutorRole) => Promise<void>;
+  regenerateWhiteboardWithoutSpoiler: () => void;
   syncEditorCode?: (
     code: string,
     fileName?: string,
@@ -96,7 +99,7 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
   const session = useLiveVoiceSession({
     onError: (err) => console.error('Practice voice error:', err),
     onWhiteboardUpdate: (payload) => {
-      useAppStore.getState().setWhiteboardState(payload);
+      handleVoiceWhiteboardArrival(payload);
     },
     onBugSolved: () => {
       const bugId = useAppStore.getState().activeBugHuntChallenge?.id;
@@ -213,63 +216,26 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
   const launchPracticeSession = useCallback(async (seniorReviewPayload?: any) => {
     try {
       const state = useAppStore.getState();
-      const activeCtx = usePracticeTutorStore.getState().activeContext;
-      const focus = useSelectionFocusStore.getState().activeFocus;
       if (state.currentStudioTab === 'incidents') {
         if (state.activeBugHuntChallenge) {
           await launchBugHuntSession(state.activeBugHuntChallenge);
         }
         return;
       }
-      if (state.currentStudioTab === 'companies' && state.activeCompanySubTab === 'sql_arena') {
-        if (activeCtx?.arena !== 'sql_arena' || !activeCtx.entityId) return;
-        const params = buildSqlSessionParams({
-          activeContext: activeCtx,
-          interviewConfig,
-          tutorPersona,
-          activeArtifact: selectActiveWhiteboardArtifact(state),
-          codeRevisions: state.codeRevisions || [],
-          selectedCodeSnippet: focus?.text || null,
-          cursorLine: focus?.startLine || null
-        });
-        await connectWithEntityCustody(params, `sql_arena:${activeCtx.entityId}`);
-        return;
-      }
-      if (state.currentStudioTab === 'companies' || activeCtx?.arena === 'companies') {
-        if (activeCtx?.arena !== 'companies' || !activeCtx.entityId) return;
-        const params = buildCompanySessionParams({
-          activeContext: activeCtx,
-          interviewConfig,
-          tutorPersona,
-          activeArtifact: selectActiveWhiteboardArtifact(state),
-          codeRevisions: state.codeRevisions || []
-        });
-        await connectWithEntityCustody(params, `companies:${activeCtx.entityId}`);
-        return;
-      }
-      const challengeEntity = activePracticeChallenge || state.activePracticeChallenge;
-      const txScenarioId = activeTransactionLabScenarioId || state.activeTransactionLabScenarioId;
-      if (!challengeEntity && !txScenarioId) return;
-      const files = state.practiceWorkspaceFiles.length > 0 ? state.practiceWorkspaceFiles : practiceWorkspaceFiles;
-      const activeIndex = typeof state.activeWorkspaceFileIndex === 'number' ? state.activeWorkspaceFileIndex : activeWorkspaceFileIndex;
-      const targetEntityKey = txScenarioId
-        ? `practice_tx:${txScenarioId}`
-        : `practice:${challengeEntity!.id || challengeEntity!.slug}`;
-      const params = buildPracticeSessionParams({
-        activePracticeChallenge: challengeEntity,
-        files,
-        activeFileIndex: activeIndex,
-        activeTransactionLabScenarioId: txScenarioId,
-        activeArtifact: selectActiveWhiteboardArtifact(state),
-        codeRevisions: state.codeRevisions || [],
+      const target = resolvePracticeVoiceConnectTarget({
+        appState: state,
+        activeContext: usePracticeTutorStore.getState().activeContext,
+        focus: useSelectionFocusStore.getState().activeFocus,
         interviewConfig,
         tutorPersona,
-        seniorReviewPayload,
-        latestMutationResult: state.latestMutationResult,
-        activePracticeReport: state.activePracticeReport,
-        academyBreadcrumbContext: state.academyBreadcrumbContext
+        fallbackPracticeChallenge: activePracticeChallenge,
+        fallbackFiles: practiceWorkspaceFiles,
+        fallbackFileIndex: activeWorkspaceFileIndex,
+        fallbackTxScenarioId: activeTransactionLabScenarioId,
+        seniorReviewPayload
       });
-      await connectWithEntityCustody(params, targetEntityKey);
+      if (!target) return;
+      await connectWithEntityCustody(target.params, target.entityKey);
     } catch (err) {
       console.error('Failed to start Live Tutor session:', err);
     }
@@ -283,6 +249,23 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     connectWithEntityCustody,
     launchBugHuntSession
   ]);
+
+  const regenerateWhiteboardWithoutSpoiler = useCallback(() => {
+    const state = useAppStore.getState();
+    const artifact = selectActiveWhiteboardArtifact(state);
+    regenerateWhiteboardWithVoice({
+      isConnected: session.isConnected,
+      isAiSpeaking: session.isAiSpeaking,
+      isPauseHolding: session.isPauseHolding,
+      handleInteraction,
+      sendTextMessage,
+      artifactTitle: artifact?.title ?? state.activeWhiteboardState?.title,
+      language: artifact?.language ?? state.activeWhiteboardState?.language,
+      similarityPercent:
+        artifact?.spoilerShield?.similarityPercent ??
+        state.activeWhiteboardState?.spoilerShield?.similarityPercent
+    });
+  }, [session.isConnected, session.isAiSpeaking, session.isPauseHolding, handleInteraction, sendTextMessage]);
 
   const startPracticeSession = useCallback(async () => launchPracticeSession(undefined), [launchPracticeSession]);
 
@@ -381,6 +364,7 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
         startPracticeSession,
         startPracticeSessionWithReview,
         launchBugHuntSession,
+        regenerateWhiteboardWithoutSpoiler,
         syncEditorCode,
         injectActiveFocusGroundingFrame
       }}
@@ -389,6 +373,9 @@ export const PracticeVoiceProvider: React.FC<{ children: React.ReactNode }> = ({
     </PracticeVoiceContext.Provider>
   );
 };
+
+export const useOptionalPracticeVoice = (): PracticeVoiceContextType | null =>
+  useContext(PracticeVoiceContext);
 
 export const usePracticeVoice = (): PracticeVoiceContextType => {
   const ctx = useContext(PracticeVoiceContext);

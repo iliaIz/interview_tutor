@@ -288,6 +288,7 @@ export function createPracticeTutorStore(transport: TutorTransportPort = DEFAULT
             },
             onWhiteboard: (wb) => {
               useAppStore.getState().setWhiteboardState(wb);
+              if (wb?.action !== 'clear' && get().rightDockTab !== 'whiteboard') useAppStore.getState().setHasUnreadWhiteboard(true);
             },
             onDone: (meta) => {
               doneMeta = meta;
