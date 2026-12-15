@@ -270,4 +270,4 @@ Handles candidate Java 21 workspace submission evaluation, orchestrating the In-
 
 ---
 
-> **Relocated:** Testing & Mutation Arena entries (2.21+) now live in [`11_testing_and_mutation_arena.md`](./11_testing_and_mutation_arena.md).
+> **Relocated:** Testing & Mutation Arena entries (2.21+) now live in [`11_testing_and_mutation_arena.md`](./11_testing_and_mutation_arena.md); SQL Arena entries live in [`10_company_prep_and_sql_arena.md`](./10_company_prep_and_sql_arena.md).

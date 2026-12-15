@@ -18,6 +18,7 @@ import { REFACTORING_COMPASS_RULES } from './tutor/refactoringCompassRules';
 import { buildHintLadderDirective } from './tutor/hintLadderDirectives';
 import { buildPracticeTutorPersonaDirectives } from './tutor/practiceTutorPersonaDirectives';
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from './core/sandboxDirectives';
+import { ISOMORPHIC_ANALOGY_DIRECTIVE } from './core/isomorphicAnalogyDirectives';
 import { normalizeCategorySlug } from '../utils/challengeDomain';
 
 // Re-export for 100% backward compatibility across backend routes
@@ -330,6 +331,8 @@ ${PROMPT_INJECTION_DEFENSE_DIRECTIVE}
 ${ANTI_SYCOPHANCY_DIRECTIVES}
 
 ${JAVA21_PLATFORM_INVARIANTS}
+
+${ISOMORPHIC_ANALOGY_DIRECTIVE}
 
 ${personaDirectives}
 

@@ -7,6 +7,11 @@ export * from './schemas/codingChallenge';
 export { DEFAULT_REQUIRED_MUTATION_SCORE } from './schemas/codingChallenge';
 export * from './schemas/telemetry';
 export * from './schemas/voiceEvents';
+export type {
+  WhiteboardSpoilerShieldMeta,
+  WhiteboardUpdatePayload,
+  WhiteboardPayload
+} from './schemas/voiceEvents';
 export * from './schemas/hrSimulator';
 export * from './schemas/sqlChallenge';
 export * from './schemas/companyProfile';

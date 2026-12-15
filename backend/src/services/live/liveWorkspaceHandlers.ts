@@ -1,3 +1,4 @@
+import type { WhiteboardUpdatePayload } from '@interview-prep/shared';
 import { normalizeUserId } from '../evaluation/QuestionEvaluationRepository';
 import {
   applyWorkspaceFileUpdate,
@@ -6,8 +7,7 @@ import {
   resolveWorkspaceFileMatch
 } from './LiveWorkspaceStore';
 import { ToolExecutionContext, ToolExecutionResult } from './LiveToolExecutor';
-import { TreeEditDistanceGuard } from '../sandbox/TreeEditDistanceGuard';
-import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
+import { evaluateLiveWhiteboardSpoiler } from './whiteboardSpoilerGuard';
 import {
   ChallengeGroundTruthService,
   type GroundTruthDisclosureIntent
@@ -43,95 +43,39 @@ export function handleUpdateWhiteboard(
   const highlightLines = Array.isArray(args.highlightLines) ? args.highlightLines : [];
   const explanation = args.explanation || '';
   const isClear = action === 'clear';
+  const guardEval = evaluateLiveWhiteboardSpoiler(
+    { action: String(action), language: String(language), code: String(code) },
+    ctx?.session,
+    ctx?.persistencePort
+  );
 
-  if (!isClear && ctx?.session?.tutorMode === 'sql_pair' && String(language).toLowerCase() !== 'mermaid') {
-    const sqlChallenge = findSqlChallengeById(ctx.session.questionId || '');
-    if (sqlChallenge?.expectedQuery) {
-      const check = TreeEditDistanceGuard.guardRawSnippet(code, [sqlChallenge.expectedQuery], {
-        leakThreshold: 0.72,
-        isSocraticEnforced: true
-      });
-      if (check.leakDetected) {
-        return {
-          result: {
-            status: 'BLOCKED_SPOILER',
-            error: 'Полный готовый эталонный SQL-запрос запрещено выводить на доску. Покажите Mermaid ERD-диаграмму связей или каркас SQL с пропусками /* TODO: ... */.'
-          },
-          scheduling: 'WHEN_IDLE'
-        };
-      }
-    }
-  }
-
-  if (
-    !isClear &&
-    ctx?.session &&
-    (ctx.session.tutorMode === 'practice_pair' || (ctx.session.sessionType as string) === 'practice_pair') &&
-    String(language).toLowerCase() !== 'mermaid' &&
-    String(code).trim().length > 0
-  ) {
-    let allowDisclosure = Boolean(ctx.session.allowFullDisclosure);
-    const challengeId = ctx.session.questionId || '';
-    if (!allowDisclosure && challengeId && ctx.persistencePort?.inspectChallengeGroundTruth) {
-      const userId = normalizeUserId(ctx.session.userId);
-      const statusCheck = ctx.persistencePort.inspectChallengeGroundTruth(challengeId, userId, {
-        disclosureIntent: 'internal_verification',
-        includeMutants: false
-      });
-      if (statusCheck.available && statusCheck.challengeStatus === 'PASSED') {
-        allowDisclosure = true;
-        ctx.session.allowFullDisclosure = true;
-      }
-    }
-    if (!allowDisclosure && challengeId) {
-      const targetSolutions = ctx.persistencePort?.getChallengeTargetSolutions
-        ? ctx.persistencePort.getChallengeTargetSolutions(challengeId)
-        : ChallengeGroundTruthService.getTargetSolutions(challengeId);
-      const check = TreeEditDistanceGuard.guardRawSnippet(String(code), targetSolutions, {
-        leakThreshold: 0.40,
-        isSocraticEnforced: true
-      });
-      if (check.leakDetected) {
-        return {
-          result: {
-            status: 'BLOCKED_SPOILER',
-            error: 'Полное эталонное решение запрещено выводить на доску до явного запроса кандидата или статуса PASSED. Покажите Mermaid-схему или каркас с подсказками /* TODO: ... */.'
-          },
-          scheduling: 'WHEN_IDLE'
-        };
-      }
-    }
-  }
+  const payload: WhiteboardUpdatePayload = {
+    action,
+    title,
+    language,
+    code,
+    highlightLines,
+    explanation,
+    updatedAt: Date.now(),
+    ...(guardEval.spoilerShield ? { spoilerShield: guardEval.spoilerShield } : {})
+  };
 
   console.log(
-    `🎨 Gemini Live emitted Whiteboard update: [${action}] "${title}" (lang: ${language}, lines: ${highlightLines.length})`
+    `🎨 Gemini Live emitted Whiteboard update: [${action}] "${title}" (lang: ${language}, lines: ${highlightLines.length}, shielded: ${guardEval.flagged})`
   );
 
   return {
-    result: isClear
-      ? {
-          status: 'SUCCESS',
-          message: 'Интерактивная доска обновлена на экране кандидата.'
-        }
-      : {
-          status: 'SUCCESS',
-          message: 'Интерактивная доска обновлена на экране кандидата.',
-          directive:
-            'Сразу голосом на русском языке (в 2-3 предложениях) объясни кандидату логику показанного фрагмента и ответь на его вопрос. Не произноси сервисных фраз вроде «я вывела код на доску».'
-        },
+    result: {
+      status: guardEval.status,
+      ...(guardEval.flagged ? { similarityPercent: guardEval.similarityPercent } : {}),
+      message: guardEval.message,
+      ...(guardEval.directive ? { directive: guardEval.directive } : {})
+    },
     clientEvent: {
       type: 'whiteboard_update',
-      payload: {
-        action,
-        title,
-        language,
-        code,
-        highlightLines,
-        explanation,
-        updatedAt: Date.now()
-      }
+      payload
     },
-    scheduling: isClear ? 'SILENT' : 'WHEN_IDLE'
+    scheduling: guardEval.flagged ? 'WHEN_IDLE' : isClear ? 'SILENT' : 'WHEN_IDLE'
   };
 }
 
@@ -243,6 +187,9 @@ export async function handleMarkBugSolved(
     : 'relapse';
 
   console.log(`🎯 Bug challenge marked as solved: ${feedback}`);
+  if (isSolved) {
+    session.allowFullDisclosure = true;
+  }
 
   let decayResult: any = null;
   if (session.questionId && ctx.persistencePort) {

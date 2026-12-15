@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import { CodeViewer } from './CodeViewer';
 import { CodeArtifactTimeline } from './CodeArtifactTimeline';
+import { WhiteboardSpoilerOverlay } from './WhiteboardSpoilerOverlay';
+import { useOptionalPracticeVoice } from './practice/tutor/PracticeVoiceContext';
+import { regenerateWhiteboardWithoutSpoilerFallback } from './practice/tutor/voiceWhiteboardCoordinator';
 import {
   WhiteboardState,
   useAppStore,
@@ -56,7 +59,9 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
   const activeRevisionId = useAppStore((s) => s.activeRevisionId);
   const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
   const checkoutRevisionToIde = useAppStore((s) => s.checkoutRevisionToIde);
+  const revealWhiteboardRevision = useAppStore((s) => s.revealWhiteboardRevision);
   const toggleTutorDrawer = usePracticeTutorStore((s) => s.toggleOpen);
+  const voiceCtx = useOptionalPracticeVoice();
 
   const activeArtifact = React.useMemo(
     () => selectActiveWhiteboardArtifact({ codeRevisions, activeRevisionId, activeWhiteboardState }),
@@ -105,6 +110,22 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
 
   const hasCode = Boolean(typeof activeCode === 'string' && activeCode.trim().length > 0);
   const hasRevisions = Boolean(Array.isArray(codeRevisions) && codeRevisions.length > 0);
+  const fallbackSpoilerShield = activeArtifact?.spoilerShield ?? state?.spoilerShield;
+  const isFallbackSpoilerBlurred = Boolean(
+    !hasRevisions && hasCode && fallbackSpoilerShield?.flagged && !fallbackSpoilerShield.revealedByUser
+  );
+
+  const handleRegenerateWithoutSpoiler = React.useCallback(() => {
+    if (voiceCtx?.regenerateWhiteboardWithoutSpoiler) {
+      voiceCtx.regenerateWhiteboardWithoutSpoiler();
+      return;
+    }
+    regenerateWhiteboardWithoutSpoilerFallback({
+      artifactTitle: activeTitle,
+      language: activeLanguage,
+      similarityPercent: fallbackSpoilerShield?.similarityPercent
+    });
+  }, [voiceCtx, activeTitle, activeLanguage, fallbackSpoilerShield?.similarityPercent]);
 
   const actionLabel =
     activeAction === 'patch'
@@ -282,9 +303,25 @@ export const WhiteboardPanelContent: React.FC<WhiteboardPanelContentProps> = ({
             onCheckoutToIde={handleCheckoutToIde}
             isIdeConnected={ideStatus === 'connected'}
             compactHeader={mode === 'dock'}
+            onRegenerateWithoutSpoiler={handleRegenerateWithoutSpoiler}
           />
         ) : hasCode ? (
-          <CodeViewer code={activeCode} language={activeLanguage} compactHeader={mode === 'dock'} />
+          <div className={isFallbackSpoilerBlurred ? 'relative min-h-[210px]' : 'relative'}>
+            <div
+              className={isFallbackSpoilerBlurred ? 'blur-sm select-none pointer-events-none' : ''}
+              aria-hidden={isFallbackSpoilerBlurred}
+            >
+              <CodeViewer code={activeCode} language={activeLanguage} compactHeader={mode === 'dock'} />
+            </div>
+            {isFallbackSpoilerBlurred && (
+              <WhiteboardSpoilerOverlay
+                similarityPercent={fallbackSpoilerShield?.similarityPercent ?? 0}
+                reason={fallbackSpoilerShield?.reason}
+                onReveal={() => revealWhiteboardRevision(activeArtifact?.id || '__active__')}
+                onRegenerate={handleRegenerateWithoutSpoiler}
+              />
+            )}
+          </div>
         ) : (
           <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 rounded-2xl bg-slate-900/50 border border-dashed border-slate-700">
             <div className="w-11 h-11 rounded-2xl bg-purple-950/60 border border-purple-500/30 flex items-center justify-center text-purple-300 mb-3">

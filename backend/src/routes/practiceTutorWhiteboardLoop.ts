@@ -1,3 +1,4 @@
+import type { WhiteboardPayload } from '@interview-prep/shared';
 import { loadSqlChallenges } from './sqlChallenges';
 import { llmGateway, LlmExecutionOptions } from '../services/LlmGatewayClient';
 import { LlmStreamToolCall } from '../services/llmStreamToolEvents';
@@ -5,23 +6,18 @@ import {
   ChallengeGroundTruthService,
   GroundTruthDisclosureIntent
 } from '../services/practice/ChallengeGroundTruthService';
-import { TreeEditDistanceGuard } from '../services/sandbox/TreeEditDistanceGuard';
+import {
+  evaluateWhiteboardSpoiler,
+  WHITEBOARD_SPOILER_SHIELD_DIRECTIVE
+} from '../services/live/whiteboardSpoilerGuard';
 
 /**
  * practiceTutorWhiteboardLoop.ts
- * Text-mode SSE `update_whiteboard` tool loop + SQL ground-truth loader (Spec 63 T3).
+ * Text-mode SSE `update_whiteboard` tool loop + SQL ground-truth loader (Spec 63 T3 / Spec 70 T2).
  * Ensures Socratic text chat and Live voice share identical Whiteboard artifact capabilities.
  */
 
-export interface WhiteboardPayload {
-  action: 'write' | 'patch' | 'highlight' | 'clear';
-  title?: string;
-  language?: string;
-  code?: string;
-  explanation?: string;
-  highlightLines?: number[];
-  updatedAt?: number;
-}
+export type { WhiteboardPayload };
 
 export type TutorStreamEvent =
   | { type: 'delta'; delta: string }
@@ -83,6 +79,7 @@ export const TEXT_GROUND_TRUTH_OPENAI_TOOL = {
 
 export interface WhiteboardLoopOptions {
   targetSolutions: string[];
+  starterSources?: string[];
   isSocratic: boolean;
   enableWhiteboardTool: boolean;
   enableGroundTruthTool?: boolean;
@@ -127,22 +124,32 @@ function executeGroundTruthToolCall(
   return JSON.stringify(result);
 }
 
-export function getSqlGroundTruthSolutions(entityId: string): string[] {
-  if (!entityId) return [];
+export function getSqlGroundTruthContext(entityId: string): { targetSolutions: string[]; starterSources: string[] } {
+  if (!entityId) return { targetSolutions: [], starterSources: [] };
   try {
     const all = loadSqlChallenges();
     const match = all.find((c) => c.id === entityId || c.slug === entityId);
-    return match?.expectedQuery ? [match.expectedQuery] : [];
+    if (!match) return { targetSolutions: [], starterSources: [] };
+    return {
+      targetSolutions: match.expectedQuery ? [match.expectedQuery] : [],
+      starterSources: [match.initialEditorSql, match.schemaSql, match.seedSql]
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    };
   } catch {
-    return [];
+    return { targetSolutions: [], starterSources: [] };
   }
+}
+
+export function getSqlGroundTruthSolutions(entityId: string): string[] {
+  return getSqlGroundTruthContext(entityId).targetSolutions;
 }
 
 export function sanitizeWhiteboardToolCall(
   rawArgsJson: string,
   targetSolutions: string[],
   isSocratic: boolean,
-  arena?: string
+  arena?: string,
+  starterSources: string[] = []
 ): WhiteboardPayload | null {
   let args: any;
   try {
@@ -154,22 +161,18 @@ export function sanitizeWhiteboardToolCall(
   const language = typeof args.language === 'string' && args.language.trim() ? args.language.trim() : arena === 'sql_arena' ? 'sql' : 'java';
   const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : action === 'clear' ? 'Доска очищена' : 'Разбор на Доске ИИ';
   const highlightLines = Array.isArray(args.highlightLines) ? args.highlightLines.filter((n: any) => Number.isFinite(Number(n))).map(Number) : [];
-  let code = typeof args.code === 'string' ? args.code : '';
-  let explanation = typeof args.explanation === 'string' ? args.explanation : '';
+  const code = typeof args.code === 'string' ? args.code : '';
+  const explanation = typeof args.explanation === 'string' ? args.explanation : '';
 
-  if (action !== 'clear' && code.trim().length > 0 && language !== 'mermaid') {
-    const leak = TreeEditDistanceGuard.guardRawSnippet(code, targetSolutions, {
-      leakThreshold: 0.40,
-      isSocraticEnforced: isSocratic
-    });
-    if (leak.leakDetected) {
-      code =
-        language === 'sql'
-          ? '-- 💡 [Socratic Guard]: Готовое решение скрыто на Доске ИИ.\n-- Опишите JOIN / CTE / фильтр самостоятельно по схеме таблиц.'
-          : '// 💡 [Socratic Guard]: Прямое решение скрыто для тренировки самостоятельного мышления.';
-      explanation = explanation || 'Фрагмент сокращён анти-спойлер фильтром.';
-    }
-  }
+  const guardEval = evaluateWhiteboardSpoiler({
+    action,
+    language,
+    code,
+    targetSolutions,
+    starterSources,
+    leakThreshold: arena === 'sql_arena' ? 0.72 : 0.40,
+    allowDisclosure: !isSocratic
+  });
 
   return {
     action,
@@ -178,7 +181,8 @@ export function sanitizeWhiteboardToolCall(
     code,
     explanation,
     highlightLines,
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    ...(guardEval.spoilerShield ? { spoilerShield: guardEval.spoilerShield } : {})
   };
 }
 
@@ -268,6 +272,7 @@ export async function* streamTutorWithWhiteboardTools(
       toolOutputs.set(call.id, content);
     }
 
+    let hasShieldedWhiteboard = false;
     for (const call of capturedCalls) {
       if (call.name === 'inspect_challenge_ground_truth') continue;
       if (call.name === 'update_whiteboard' && opts.enableWhiteboardTool) {
@@ -275,19 +280,31 @@ export async function* streamTutorWithWhiteboardTools(
           call.argumentsJson,
           opts.targetSolutions,
           !turnState.allowFullDisclosure,
-          opts.arena
+          opts.arena,
+          opts.starterSources ?? []
         );
         if (payload) {
           yield { type: 'whiteboard', payload };
         }
+        const shield = payload?.spoilerShield?.flagged ? payload.spoilerShield : null;
+        if (shield) hasShieldedWhiteboard = true;
         toolOutputs.set(
           call.id,
-          JSON.stringify({
-            status: payload ? 'SUCCESS' : 'INVALID_ARGUMENTS',
-            message: payload
-              ? 'Доска ИИ обновлена на экране кандидата. Кратко поясни показанный фрагмент без дублирования всего кода в тексте.'
-              : 'Некорректные аргументы для update_whiteboard.'
-          })
+          JSON.stringify(
+            !payload
+              ? { status: 'INVALID_ARGUMENTS', message: 'Некорректные аргументы для update_whiteboard.' }
+              : shield
+                ? {
+                    status: 'DELIVERED_BEHIND_SPOILER_SHIELD',
+                    similarityPercent: shield.similarityPercent,
+                    message: 'Фрагмент доставлен кандидату под размытым спойлер-щитом (Spoiler Shield).',
+                    directive: WHITEBOARD_SPOILER_SHIELD_DIRECTIVE
+                  }
+                : {
+                    status: 'SUCCESS',
+                    message: 'Доска ИИ обновлена на экране кандидата. Кратко поясни показанный фрагмент без дублирования всего кода в тексте.'
+                  }
+          )
         );
       } else {
         toolOutputs.set(
@@ -318,7 +335,7 @@ export async function* streamTutorWithWhiteboardTools(
     }
 
     const hasGroundTruthCall = capturedCalls.some((c) => c.name === 'inspect_challenge_ground_truth');
-    if (hopEmittedText && !hasGroundTruthCall) {
+    if (hopEmittedText && !hasGroundTruthCall && !hasShieldedWhiteboard) {
       return;
     }
     if (hop === MAX_TOOL_HOPS - 1) {

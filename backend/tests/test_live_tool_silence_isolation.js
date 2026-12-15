@@ -6,6 +6,8 @@
  * 3. Verified isolation against false "Я тебя не расслышала" voice prompts.
  */
 
+process.env.DB_PATH = ':memory:';
+
 const http = require('http');
 const assert = require('assert');
 const { WebSocketServer, WebSocket } = require('ws');
@@ -541,8 +543,106 @@ async function runTests() {
     await upstream.close();
   }
 
+  // TEST 6: Spec 70 T2 - Shielded update_whiteboard with >= 24000 audio bytes forces WHEN_IDLE, preserves directive & skips dedup cache
+  {
+    console.log('[Test 6] Spec 70 T2: Shielded update_whiteboard with >= 24000 audio bytes keeps WHEN_IDLE & directive');
+    const clientPair = await createSocketPair();
+    const upstream = await createMockUpstream();
+    const { findSqlChallengeById } = require('../dist/services/companies/sqlChallengeCatalog');
+    const sqlAlfa = findSqlChallengeById('sql-alfa-01');
+
+    const session = {
+      clientSocket: clientPair.serverSide,
+      isSetupComplete: true,
+      frameQueue: [],
+      sessionId: 'test_wb_shield_when_idle',
+      questionId: 'sql-alfa-01',
+      tutorMode: 'sql_pair',
+      sessionStartedAt: Date.now(),
+      lastActivityAt: Date.now(),
+      hasCandidateResponded: true,
+      currentTurnIndex: 1,
+      currentTurnAudioBytes: 30000 // >= 24000 bytes already spoken in turn!
+    };
+
+    const clientReceived = [];
+    clientPair.clientSide.on('message', (raw) => {
+      try { clientReceived.push(JSON.parse(raw.toString('utf8'))); } catch {}
+    });
+
+    const router = createUpstreamLiveChannel({
+      session,
+      setupMessage: { setup: { model: 'models/gemini-live-v3' } },
+      upstreamWsUrl: `ws://127.0.0.1:${upstream.port}`,
+      clientSocket: clientPair.serverSide,
+      terminate: () => {},
+      sessionId: 'test_wb_shield_when_idle',
+      questionId: 'sql-alfa-01',
+      sessionType: 'tutor',
+      tutorMode: 'sql_pair',
+      bugTitle: '',
+      questionText: 'SQL Alfa 01',
+      topic: 'PostgreSQL',
+      voiceName: 'Kore',
+      isRetry: false,
+      isResumed: false,
+      initialUserMessage: '',
+      totalQuestions: 1,
+      questionIndex: 0,
+      parsedHints: [],
+      liveCoaching: false,
+      liveModel: 'gemini-live-v3'
+    });
+
+    router.connect();
+    const upstreamSocket = await upstream.waitForConnection();
+
+    const upstreamReceived = [];
+    upstreamSocket.on('message', (raw) => {
+      try { upstreamReceived.push(JSON.parse(raw.toString('utf8'))); } catch {}
+    });
+
+    upstreamSocket.send(JSON.stringify({ setupComplete: true }));
+    await new Promise((r) => setTimeout(r, 60));
+
+    upstreamSocket.send(JSON.stringify({
+      toolCall: {
+        functionCalls: [
+          {
+            id: 'wb_shield_audio_high',
+            name: 'update_whiteboard',
+            args: { action: 'write', title: 'SQL Spoiler', language: 'sql', code: sqlAlfa.expectedQuery }
+          }
+        ]
+      }
+    }));
+    await new Promise((r) => setTimeout(r, 80));
+
+    const resp = upstreamReceived.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_shield_audio_high');
+    const fnResp = resp?.toolResponse?.functionResponses?.[0];
+    assert(fnResp, 'Upstream should receive toolResponse for shielded update_whiteboard');
+    assert.strictEqual(fnResp.scheduling, 'WHEN_IDLE', 'Shielded update_whiteboard MUST keep WHEN_IDLE even when audio >= 24000');
+    assert.strictEqual(fnResp.response?.result?.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+    assert.ok(fnResp.response?.result?.directive, 'Shielded update_whiteboard MUST preserve directive even when audio >= 24000');
+    assert.strictEqual(clientReceived.some((m) => m.type === 'tool_awaiting_speech'), false, 'audio >= 24000 does not emit tool_awaiting_speech');
+
+    const wbEv = clientReceived.find((m) => m.type === 'whiteboard_update');
+    assert(wbEv, 'Client MUST receive whiteboard_update even when shielded');
+    assert.strictEqual(wbEv.payload.code, sqlAlfa.expectedQuery);
+    assert.strictEqual(wbEv.payload.spoilerShield?.flagged, true);
+    assert.ok((wbEv.payload.spoilerShield?.similarityPercent ?? 0) >= 72);
+    assert.strictEqual(session.toolDedupCache?.update_whiteboard, undefined, 'Shielded result MUST NOT populate toolDedupCache');
+
+    console.log('  ✅ Test 6 Passed: Shielded update_whiteboard preserves WHEN_IDLE, directive, Spoiler Shield & skips dedup cache.\n');
+    passed++;
+
+    router.close();
+    await closeSocketPair(clientPair);
+    await upstream.close();
+  }
+
   console.log(`========================================================================`);
-  console.log(`🎉 ALL ${passed}/5 TOOL-CALL & SILENCE CLARIFICATION TESTS PASSED!`);
+  console.log(`🎉 ALL ${passed}/6 TOOL-CALL & SILENCE CLARIFICATION TESTS PASSED!`);
   console.log(`========================================================================\n`);
   process.exit(0);
 }

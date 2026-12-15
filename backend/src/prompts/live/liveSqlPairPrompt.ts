@@ -2,6 +2,7 @@ import { VOICE_ANTI_SYCOPHANCY_DIRECTIVES } from '../core/antiSycophancy';
 import { getAiGenderDirective, getCandidateGenderDirective } from '../core/genderDirectives';
 import { LANGUAGE_LOCK_INVARIANT } from '../core/languageDirectives';
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from '../core/sandboxDirectives';
+import { SQL_ISOMORPHIC_ANALOGY_DIRECTIVE } from '../core/isomorphicAnalogyDirectives';
 
 export interface LiveSqlPairPromptInput {
   persona: string;
@@ -84,6 +85,8 @@ ${getSqlPersonaVoiceDirective(persona)}
    - Используй \`language: 'sql'\` для показа схемы колонок, примеров табличных значений, или каркаса с пропусками \`/* TODO: ... */\`.
    - После вызова инструмента обязательно кратко (2-3 предложения, без чтения SQL по буквам) прокомментируй суть голосом и задай следующий вопрос.
 3. КРИТИЧЕСКИЙ АНТИ-СПОЙЛЕР ЗАПРЕТ: НИКОГДА не выводи через \`update_whiteboard\` (и не диктуй голосом) полный готовый рабочий SQL-запрос решения! Разрешены только схемы, ERD, скелеты с TODO и точечный разбор строки с ошибкой кандидата.
+
+${SQL_ISOMORPHIC_ANALOGY_DIRECTIVE}
 ${whiteboardInstruction ? `\n${whiteboardInstruction}\n` : ''}
 === 3. СПЕЦИФИКАЦИЯ ТЕКУЩЕЙ POSTGRESQL ЗАДАЧИ (GROUND TRUTH) ===
 ЗАДАЧА: "${bugTitle || 'PostgreSQL 16 Challenge'}"

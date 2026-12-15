@@ -15,6 +15,8 @@ import {
   Download
 } from 'lucide-react';
 import { CodeViewer } from './CodeViewer';
+import { WhiteboardSpoilerOverlay } from './WhiteboardSpoilerOverlay';
+import { regenerateWhiteboardWithoutSpoilerFallback } from './practice/tutor/voiceWhiteboardCoordinator';
 
 export type VersionVisualRole = 'active_and_synced' | 'active_only' | 'synced_background' | 'neutral';
 
@@ -39,6 +41,7 @@ export interface CodeArtifactTimelineProps {
   onCheckoutToIde?: (rev: CodeArtifactRevision) => void;
   isIdeConnected?: boolean;
   compactHeader?: boolean;
+  onRegenerateWithoutSpoiler?: () => void;
 }
 
 export const CodeArtifactTimeline: React.FC<CodeArtifactTimelineProps> = ({
@@ -47,13 +50,15 @@ export const CodeArtifactTimeline: React.FC<CodeArtifactTimelineProps> = ({
   showDiffToggle = true,
   onCheckoutToIde,
   isIdeConnected = false,
-  compactHeader = false
+  compactHeader = false,
+  onRegenerateWithoutSpoiler
 }) => {
   const {
     codeRevisions,
     activeRevisionId,
     activeIdeRevisionId,
-    setActiveRevision
+    setActiveRevision,
+    revealWhiteboardRevision
   } = useAppStore();
 
   const [viewMode, setViewMode] = useState<'code' | 'diff'>('code');
@@ -267,35 +272,60 @@ export const CodeArtifactTimeline: React.FC<CodeArtifactTimelineProps> = ({
       )}
 
       {/* Code / Diff Body View */}
-      {activeRev && (
-        <div>
-          {viewMode === 'diff' && prevRev ? (
-            <CodeViewer
-              code={unifiedDiff}
-              language={activeRev.language}
-              isDiff={true}
-              title={`Дифф: v${prevRev.index} ➔ v${activeRev.index} (${activeRev.title})`}
-              showLineNumbers={true}
-              compactHeader={compactHeader}
-              revisionIndex={activeRev.index}
-              revisionTitle={activeRev.title}
-              revisionId={activeRev.id}
-            />
-          ) : (
-            <CodeViewer
-              code={activeRev.code}
-              language={activeRev.language}
-              isDiff={false}
-              title={`Версия ${activeRev.index}: ${activeRev.title}`}
-              showLineNumbers={true}
-              compactHeader={compactHeader}
-              revisionIndex={activeRev.index}
-              revisionTitle={activeRev.title}
-              revisionId={activeRev.id}
-            />
-          )}
-        </div>
-      )}
+      {activeRev && (() => {
+        const isSpoilerBlurred = Boolean(
+          activeRev.spoilerShield?.flagged && !activeRev.spoilerShield.revealedByUser
+        );
+        const handleRegen = onRegenerateWithoutSpoiler ?? (() =>
+          regenerateWhiteboardWithoutSpoilerFallback({
+            artifactTitle: activeRev.title,
+            language: activeRev.language,
+            similarityPercent: activeRev.spoilerShield?.similarityPercent
+          })
+        );
+        return (
+          <div className={isSpoilerBlurred ? 'relative min-h-[210px]' : 'relative'}>
+            <div
+              className={isSpoilerBlurred ? 'blur-sm select-none pointer-events-none' : ''}
+              aria-hidden={isSpoilerBlurred}
+            >
+              {viewMode === 'diff' && prevRev ? (
+                <CodeViewer
+                  code={unifiedDiff}
+                  language={activeRev.language}
+                  isDiff={true}
+                  title={`Дифф: v${prevRev.index} ➔ v${activeRev.index} (${activeRev.title})`}
+                  showLineNumbers={true}
+                  compactHeader={compactHeader}
+                  revisionIndex={activeRev.index}
+                  revisionTitle={activeRev.title}
+                  revisionId={activeRev.id}
+                />
+              ) : (
+                <CodeViewer
+                  code={activeRev.code}
+                  language={activeRev.language}
+                  isDiff={false}
+                  title={`Версия ${activeRev.index}: ${activeRev.title}`}
+                  showLineNumbers={true}
+                  compactHeader={compactHeader}
+                  revisionIndex={activeRev.index}
+                  revisionTitle={activeRev.title}
+                  revisionId={activeRev.id}
+                />
+              )}
+            </div>
+            {isSpoilerBlurred && (
+              <WhiteboardSpoilerOverlay
+                similarityPercent={activeRev.spoilerShield?.similarityPercent ?? 0}
+                reason={activeRev.spoilerShield?.reason}
+                onReveal={() => revealWhiteboardRevision(activeRev.id)}
+                onRegenerate={handleRegen}
+              />
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -13,7 +13,7 @@ import { registerTenantResetListener } from './useAuthStore';
 import { UiSlice, StudioTab, ActiveAudioJob, ToastNotification, SystemHealth, RecapTarget, createUiSlice } from './slices/uiSlice';
 import { QuestionsSlice, Question, TopicProgress, CheatSheetBookmark, QuestionEvaluationSummary, TopicAccessMeta, ActiveBatchSession, createQuestionsSlice } from './slices/questionsSlice';
 import { AcademySlice, AcademyBreadcrumbContext, createAcademySlice } from './slices/academySlice';
-import { WhiteboardSlice, WhiteboardState, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
+import { WhiteboardSlice, WhiteboardState, WhiteboardSpoilerShieldMeta, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
 import { PracticeSlice, createPracticeSlice } from './slices/practiceSlice';
 import { CompanySlice, CompanySubTab, createCompanySlice } from './slices/companySlice';
 
@@ -32,6 +32,7 @@ export type {
   ActiveBatchSession,
   AcademyBreadcrumbContext,
   WhiteboardState,
+  WhiteboardSpoilerShieldMeta,
   CodeArtifactRevision,
   ActiveWhiteboardArtifact,
   PracticeSlice,
@@ -57,7 +58,6 @@ type PersistedAppState = Pick<
   | 'evaluationsMap'
   | 'cheatSheetBookmarks'
   | 'topicAccessMap'
-  | 'codeRevisions'
   | 'currentBatch'
   | 'currentQuestionIndex'
   | 'activeBatchSession'
@@ -94,7 +94,6 @@ export const useAppStore = create<AppState>()(
         evaluationsMap: state.evaluationsMap,
         cheatSheetBookmarks: state.cheatSheetBookmarks,
         topicAccessMap: state.topicAccessMap,
-        codeRevisions: state.codeRevisions,
         currentBatch: state.currentBatch,
         currentQuestionIndex: state.currentQuestionIndex,
         activeBatchSession: state.activeBatchSession
@@ -105,18 +104,12 @@ export const useAppStore = create<AppState>()(
           : {};
         delete incoming.shuffleMap;
         delete incoming.batchSizeMap;
+        delete incoming.codeRevisions;
         return { ...currentState, ...incoming } as AppState;
       },
       onRehydrateStorage: () => (state) => {
         if (state) {
           state.topicsProgress = {};
-          if (!Array.isArray(state.codeRevisions)) {
-            state.codeRevisions = [];
-          } else {
-            state.codeRevisions = state.codeRevisions.filter(
-              (r) => r && typeof r.id === 'string' && typeof r.code === 'string'
-            );
-          }
           if (Array.isArray(state.currentBatch) && state.currentBatch.length > 0) {
             const maxIdx = state.currentBatch.length - 1;
             if (typeof state.currentQuestionIndex !== 'number' || state.currentQuestionIndex < 0) {
@@ -156,6 +149,12 @@ registerTenantResetListener(() => {
     cheatSheetBookmarks: [],
     topicAccessMap: {},
     codeRevisions: [],
+    activeRevisionId: null,
+    activeIdeRevisionId: null,
+    activeWhiteboardState: null,
+    activeWhiteboardUserId: null,
+    activeWhiteboardEntityKey: null,
+    hasUnreadWhiteboard: false,
     currentBatch: [],
     currentQuestionIndex: 0,
     activeBatchSession: null,

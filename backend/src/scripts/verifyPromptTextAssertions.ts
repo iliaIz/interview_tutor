@@ -55,6 +55,7 @@ export function runPromptTextAssertions(assert: PromptAssertFn): void {
       assert(prompt.includes('EPISTEMIC BENEVOLENCE AXIOM'), `Tutor prompt for [${d.category} - ${p}] contains EPISTEMIC BENEVOLENCE AXIOM`);
       assert(prompt.includes('MANDATORY TRUTH DEMARCATION'), `Tutor prompt for [${d.category} - ${p}] contains MANDATORY TRUTH DEMARCATION`);
       assert(prompt.includes('ФИНАЛЬНЫЙ ЭПИСТЕМИЧЕСКИЙ ЗАМОК'), `Tutor prompt for [${d.category} - ${p}] contains Final Epistemic Recency Lock`);
+      assert(prompt.includes('com.example.shop.orders') && prompt.includes('DELIVERED_BEHIND_SPOILER_SHIELD'), `Tutor prompt for [${d.category} - ${p}] includes Spec 70 isomorphic analogy & Spoiler Shield honesty directives`);
     }
   }
 

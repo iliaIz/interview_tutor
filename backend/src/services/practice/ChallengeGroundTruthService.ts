@@ -3,10 +3,12 @@ import { DEFAULT_REQUIRED_MUTATION_SCORE, type CodingChallenge } from '@intervie
 import { db } from '../db';
 import { ChallengeCatalogLoader } from '../db/ChallengeCatalogLoader';
 
+import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
+
 /**
  * ChallengeGroundTruthService.ts
- * Unified server-side ground-truth retrieval & intent-aware disclosure policy engine (Spec 69 T1 / #263).
- * Cognitive bounding limit: <= 220 lines (Rule 8 compliant).
+ * Unified server-side ground-truth & starter-baseline retrieval (Spec 69 T1 / Spec 70 T1).
+ * Cognitive bounding limit: <= 280 lines (Rule 8 compliant).
  */
 
 export type GroundTruthDisclosureIntent =
@@ -56,6 +58,16 @@ function safeParseManifest(raw: string | null | undefined): CodingChallenge | nu
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? (parsed as CodingChallenge) : null;
   } catch { return null; }
+}
+
+function extractStarterContents(manifest: CodingChallenge | null): string[] {
+  if (!manifest || !Array.isArray(manifest.workspaceFiles)) return [];
+  const contents: string[] = [];
+  for (const entry of manifest.workspaceFiles) {
+    if (!entry || typeof entry.content !== 'string' || entry.content.trim().length === 0) continue;
+    contents.push(entry.content);
+  }
+  return Array.from(new Set(contents));
 }
 
 function extractReferenceSolutionFiles(manifest: CodingChallenge | null): GroundTruthReferenceFile[] {
@@ -134,8 +146,11 @@ export class ChallengeGroundTruthService {
         const track = (typeof row.track === 'string' && row.track.trim()) || (typeof manifest?.track === 'string' && manifest.track.trim()) || '';
         return { canonicalId: row.id, track, manifest };
       }
-    } catch (err) {
-      console.warn('[ChallengeGroundTruthService] Failed to query coding_challenges:', err);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (!msg.includes('no such table')) {
+        console.warn('[ChallengeGroundTruthService] Failed to query coding_challenges:', err);
+      }
     }
     const fallback = this.getCatalogChallenges().find((c) => c.id === normalized || c.slug === normalized);
     return fallback ? { canonicalId: fallback.id, track: typeof fallback.track === 'string' ? fallback.track.trim() : '', manifest: fallback } : null;
@@ -163,10 +178,60 @@ export class ChallengeGroundTruthService {
     return this.queryLatestSubmissionStatus(canonicalId, uid);
   }
 
-  /** Extracts deduplicated referenceSolutionFiles[].content (strictly excluding workspaceFiles). */
+  private queryBugChallengeRecord(challengeId: string): { codeSnippet: string; fixedCode: string; isSolved: boolean } | null {
+    try {
+      const row = this.database.prepare('SELECT code_snippet, fixed_code, is_solved FROM bug_challenges WHERE id = ? LIMIT 1')
+        .get(challengeId) as { code_snippet?: string | null; fixed_code?: string | null; is_solved?: number | boolean | null } | undefined;
+      if (!row) return null;
+      return {
+        codeSnippet: typeof row.code_snippet === 'string' ? row.code_snippet : '',
+        fixedCode: typeof row.fixed_code === 'string' ? row.fixed_code : '',
+        isSolved: Boolean(row.is_solved)
+      };
+    } catch { return null; }
+  }
+
+  /** Returns whether a Bug Hunt challenge is already marked as solved. */
+  public isBugSolved(challengeId: string): boolean {
+    const normalized = typeof challengeId === 'string' ? challengeId.trim() : '';
+    if (!normalized) return false;
+    return this.queryBugChallengeRecord(normalized)?.isSolved ?? false;
+  }
+
+  private lookupSqlChallenge(challengeId: string): { initialEditorSql: string; expectedQuery: string } | null {
+    try {
+      const sql = findSqlChallengeById(challengeId);
+      if (!sql) return null;
+      return { initialEditorSql: typeof sql.initialEditorSql === 'string' ? sql.initialEditorSql : '', expectedQuery: typeof sql.expectedQuery === 'string' ? sql.expectedQuery : '' };
+    } catch { return null; }
+  }
+
+  /** Extracts deduplicated starter sources (workspaceFiles, bug code_snippet, or SQL initialEditorSql). */
+  public getStarterSources(challengeId: string): string[] {
+    const normalized = typeof challengeId === 'string' ? challengeId.trim() : '';
+    if (!normalized) return [];
+    const record = this.resolveChallengeRecord(normalized);
+    if (record) return extractStarterContents(record.manifest);
+
+    const bug = this.queryBugChallengeRecord(normalized);
+    if (bug) return bug.codeSnippet.trim().length > 0 ? [bug.codeSnippet] : [];
+
+    const sql = this.lookupSqlChallenge(normalized);
+    return sql && sql.initialEditorSql.trim().length > 0 ? [sql.initialEditorSql] : [];
+  }
+
+  /** Extracts deduplicated target solutions (referenceSolutionFiles, bug fixed_code, or SQL expectedQuery). */
   public getTargetSolutions(challengeId: string): string[] {
-    const record = this.resolveChallengeRecord(challengeId);
-    return record ? Array.from(new Set(extractReferenceSolutionFiles(record.manifest).map((f) => f.content))) : [];
+    const normalized = typeof challengeId === 'string' ? challengeId.trim() : '';
+    if (!normalized) return [];
+    const record = this.resolveChallengeRecord(normalized);
+    if (record) return Array.from(new Set(extractReferenceSolutionFiles(record.manifest).map((f) => f.content)));
+
+    const bug = this.queryBugChallengeRecord(normalized);
+    if (bug) return bug.fixedCode.trim().length > 0 ? [bug.fixedCode] : [];
+
+    const sql = this.lookupSqlChallenge(normalized);
+    return sql && sql.expectedQuery.trim().length > 0 ? [sql.expectedQuery] : [];
   }
 
   /** Inspects ground truth for a testing_mutation kata with server-enforced disclosure policy. */
@@ -207,8 +272,16 @@ export class ChallengeGroundTruthService {
     return ChallengeGroundTruthService.forDb(database).getSubmissionStatus(challengeId, userId);
   }
 
+  public static getStarterSources(challengeId: string, database?: Database.Database): string[] {
+    return ChallengeGroundTruthService.forDb(database).getStarterSources(challengeId);
+  }
+
   public static getTargetSolutions(challengeId: string, database?: Database.Database): string[] {
     return ChallengeGroundTruthService.forDb(database).getTargetSolutions(challengeId);
+  }
+
+  public static isBugSolved(challengeId: string, database?: Database.Database): boolean {
+    return ChallengeGroundTruthService.forDb(database).isBugSolved(challengeId);
   }
 
   public static inspect(challengeId: string, userId: string, args: InspectGroundTruthArgs, database?: Database.Database): InspectGroundTruthResult {

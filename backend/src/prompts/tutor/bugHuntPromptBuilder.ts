@@ -1,5 +1,6 @@
 import { TutorActiveContext } from '@interview-prep/shared';
 import { ANTI_SYCOPHANCY_DIRECTIVES } from '../core/antiSycophancy';
+import { ISOMORPHIC_ANALOGY_DIRECTIVE } from '../core/isomorphicAnalogyDirectives';
 import { wrapUntrustedContext } from '../core/sandboxDirectives';
 
 /**
@@ -60,6 +61,8 @@ export function buildBugHuntTutorPrompt(
 - Кейс: ${context.entityTitle} (${context.domain}), Уровень помощи: ${context.assistanceLevel} из 4${companyLine}${bugTypeLine}${instrBlock}${codeBlock}${selectionBlock}${errorBlock}${serverTruthBlock}
 
 ${roleDirectives}
+
+${ISOMORPHIC_ANALOGY_DIRECTIVE}
 
 ${ANTI_SYCOPHANCY_DIRECTIVES}
 

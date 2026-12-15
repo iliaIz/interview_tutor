@@ -236,3 +236,11 @@ This subsystem introduces company-targeted technical assessment pipelines (start
 - **1. What Was Done:** Tagged `useSqlArena` PGlite table cache with owner `{ challengeId, tables }` (`sqlTablesState`) and guarded `refreshDatabaseExplorer` with monotonic `inspectSeqRef` + `activeChallengeIdRef`; gated `useSqlCopilotSync` editor code sync with `activeEntityKey === 'sql_arena:' + id`; wired `TransactionLabArena` `onSelectScenario` to update `useAppStore.openTransactionLab(id)` and reset `clearCodeRevisions`/`clearFocus` in `PracticeArena`.
 - **2. Root Cause & Invariants:** Eliminates synchronous stale `sqlTables` pairing and async out-of-order PGlite table overwrites during rapid SQL challenge switches, and synchronizes Transaction Lab scenario selection with store-driven tutor/voice entity state (`<= 400L` per modified file).
 
+---
+
+### 2.19. Spec 70 (#270–#273): SQL Whiteboard Spoiler Shield Parity & 7-Day Persistent Task Boards
+- **Files Touched:** `backend/src/routes/practiceTutorWhiteboardLoop.ts`, `backend/src/services/live/whiteboardSpoilerGuard.ts`, `frontend/src/components/sql/hooks/useSqlCopilotSync.ts`, `frontend/src/services/taskWhiteboardStorage.ts`
+- **1. What Was Done:** Added `getSqlGroundTruthContext` (`starterSources: [initialEditorSql, schemaSql, seedSql]`) for `sql_arena`/`sql_pair` Spoiler Shield checks (0.72 threshold), preserving original SQL behind `spoilerShield` instead of overwriting with `[Socratic Guard]`, and replaced `clearCodeRevisions()` in `useSqlCopilotSync.ts` with `hydrateTaskWhiteboard(userId, 'sql_arena:' + id)` + unmount view reset.
+- **2. Invariants:** SQL Arena Mermaid ERDs pass unshielded; unrelated SQL domain analogies (`students`/`enrollments`) pass unshielded; switching SQL challenges preserves per-task whiteboards up to 7 days scoped by `userId`.
+
+
