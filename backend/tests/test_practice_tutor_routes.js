@@ -320,7 +320,7 @@ async function run() {
     // 5b. ChallengeCatalogLoader fallback when challengeId is not in SQLite
     mockBehavior = {
       mode: 'text',
-      text: '```java\npublic class DiscountCalculatorTest {\n  private final DiscountCalculator calculator = new DiscountCalculator();\n  @Test\n  public void shouldCalculateStandardDiscount() {\n    BigDecimal price = new BigDecimal("100.00");\n    BigDecimal result = calculator.applyDiscount(price);\n    assertThat(result).isNotNull();\n  }\n}\n```'
+      text: '```java\npublic class DiscountCalculatorTest {\n  private final DiscountCalculator calculator = new DiscountCalculator();\n  @Test\n  public void shouldCalculateStandardDiscount() {\n    BigDecimal price = new BigDecimal("100.00");\n    BigDecimal result = calculator.applyDiscount(price);\n    assertThat(result).isEqualByComparingTo(new BigDecimal("90.00"));\n  }\n}\n```'
     };
     const fallbackHint = await postJson('/hint', { kataId: 'kata_prim_01_scalar_assertions', hintTier: 2 });
     assert.strictEqual(fallbackHint.status, 200);
