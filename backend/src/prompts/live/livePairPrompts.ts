@@ -12,6 +12,7 @@ import { getAiGenderDirective, getCandidateGenderDirective } from '../core/gende
 import { JAVA21_PLATFORM_INVARIANTS } from '../core/platformInvariants';
 import { LANGUAGE_LOCK_INVARIANT } from '../core/languageDirectives';
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from '../core/sandboxDirectives';
+import { ISOMORPHIC_ANALOGY_DIRECTIVE } from '../core/isomorphicAnalogyDirectives';
 import { getLivePairPersonaInstruction } from './livePairPersonaInstructions';
 import { buildPracticeTelemetryPromptSection } from '../../services/live/liveTelemetrySync';
 
@@ -213,6 +214,8 @@ ${personaInstruction}
    - Если кандидат прав частично — в первом же предложении раздели: «Мысль с [X] верна, но [Y] вызовет [сбой]...».
    - Если кандидат высказал ложное предположение — сразу скажи правду без сглаживания: «Нет, в этом случае возникнет...».
 6. ОБЯЗАТЕЛЬНОЕ ГОЛОСОВОЕ СОПРОВОЖДЕНИЕ ТУЛОВ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО ограничиваться молчаливым показом кода! После вызова \`update_whiteboard\` или \`read_file\` дождись ответа инструмента (WHEN_IDLE) и сразу голосом проговори 1-2 предложения с объяснением логики и следующим вопросом кандидату.
+
+${ISOMORPHIC_ANALOGY_DIRECTIVE}
 
 === 3. АВТОРИЗОВАННАЯ СПЕЦИФИКАЦИЯ И ТРЕБОВАНИЯ К ЗАДАЧЕ (GROUND TRUTH) ===
 НАЗВАНИЕ ЗАДАЧИ: "${bugTitle || questionText || 'Практическая задача'}"

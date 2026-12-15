@@ -43,6 +43,8 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
   assert(livePairPrompt.includes('БЕЗУСЛОВНЫЙ ЯЗЫКОВОЙ ИНВАРИАНТ'), 'Live pair prompt contains top-level LANGUAGE_LOCK_INVARIANT');
   assert(livePairPrompt.includes('ZERO LANGUAGE DRIFT'), 'Live pair prompt contains ZERO LANGUAGE DRIFT directive');
   assert(livePairPrompt.includes('CODE-SWITCHING RULES'), 'Live pair prompt contains Code-Switching handling rules');
+  assert(livePairPrompt.includes('com.example.shop.orders'), 'Live pair prompt contains Spec 70 isomorphic domain analogy directive');
+  assert(livePairPrompt.includes('DELIVERED_BEHIND_SPOILER_SHIELD'), 'Live pair prompt contains Spec 70 Spoiler Shield board honesty directive');
 
   // 2. Live Prompt Composer Integration across Tutor & Exam modes
   const practicePairLivePrompt = composeLiveSystemPrompt({
@@ -306,14 +308,16 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
   assert(sqlLivePrompt.includes('POSTGRESQL'), 'sql_pair live prompt sets PostgreSQL architect persona (not Java)');
   assert(sqlLivePrompt.includes('update_whiteboard'), 'sql_pair live prompt permits update_whiteboard');
   assert(sqlLivePrompt.includes('read_file'), 'sql_pair live prompt instructs read_file');
+  assert(sqlLivePrompt.includes('students') && sqlLivePrompt.includes('DELIVERED_BEHIND_SPOILER_SHIELD'), 'sql_pair live prompt includes Spec 70 SQL isomorphic analogy & Spoiler Shield honesty directives');
 
   const mermaidRes = handleUpdateWhiteboard(
     { action: 'write', title: 'ERD', language: 'mermaid', code: 'erDiagram\nclients ||--o{ cards : has' },
     { callId: 'c1', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { tutorMode: 'sql_pair', questionId: 'sql-alfa-01' } as any }
   );
   assert(mermaidRes.clientEvent?.type === 'whiteboard_update', 'Mermaid update_whiteboard emits clientEvent in sql_pair');
+  assert(!mermaidRes.clientEvent?.payload?.spoilerShield, 'Mermaid update_whiteboard does not trigger spoilerShield');
 
-  const blockedSqlRes = handleUpdateWhiteboard(
+  const shieldedSqlRes = handleUpdateWhiteboard(
     {
       action: 'write',
       title: 'Spoiler',
@@ -322,5 +326,28 @@ export function runPromptLiveAssertions(assert: PromptAssertFn): void {
     },
     { callId: 'c2', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { tutorMode: 'sql_pair', questionId: 'sql-alfa-01' } as any }
   );
-  assert(blockedSqlRes.result?.status === 'BLOCKED_SPOILER' && !blockedSqlRes.clientEvent, 'handleUpdateWhiteboard blocks full SQL expectedQuery leak in sql_pair');
+  assert(
+    shieldedSqlRes.result?.status === 'DELIVERED_BEHIND_SPOILER_SHIELD' &&
+      shieldedSqlRes.scheduling === 'WHEN_IDLE' &&
+      shieldedSqlRes.clientEvent?.type === 'whiteboard_update' &&
+      shieldedSqlRes.clientEvent?.payload?.spoilerShield?.flagged === true &&
+      (shieldedSqlRes.clientEvent?.payload?.spoilerShield?.similarityPercent ?? 0) >= 72,
+    'handleUpdateWhiteboard delivers full SQL expectedQuery behind Spoiler Shield with WHEN_IDLE in sql_pair'
+  );
+
+  const analogySqlRes = handleUpdateWhiteboard(
+    {
+      action: 'write',
+      title: 'Unrelated SQL Analogy',
+      language: 'sql',
+      code: 'SELECT s.id, s.title\nFROM students s\nJOIN enrollments e ON e.student_id = s.id\nGROUP BY s.id, s.title\nHAVING COUNT(DISTINCT e.course_id) = 2\nORDER BY s.id;'
+    },
+    { callId: 'c3', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { tutorMode: 'sql_pair', questionId: 'sql-alfa-01' } as any }
+  );
+  assert(
+    analogySqlRes.result?.status === 'SUCCESS' &&
+      analogySqlRes.clientEvent?.type === 'whiteboard_update' &&
+      !analogySqlRes.clientEvent?.payload?.spoilerShield,
+    'handleUpdateWhiteboard passes unrelated-domain SQL analogy unflagged in sql_pair'
+  );
 }

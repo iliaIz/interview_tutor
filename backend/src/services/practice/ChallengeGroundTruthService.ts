@@ -175,13 +175,24 @@ export class ChallengeGroundTruthService {
     return this.queryLatestSubmissionStatus(canonicalId, uid);
   }
 
-  private queryBugChallengeRecord(challengeId: string): { codeSnippet: string; fixedCode: string } | null {
+  private queryBugChallengeRecord(challengeId: string): { codeSnippet: string; fixedCode: string; isSolved: boolean } | null {
     try {
-      const row = this.database.prepare('SELECT code_snippet, fixed_code FROM bug_challenges WHERE id = ? LIMIT 1')
-        .get(challengeId) as { code_snippet?: string | null; fixed_code?: string | null } | undefined;
+      const row = this.database.prepare('SELECT code_snippet, fixed_code, is_solved FROM bug_challenges WHERE id = ? LIMIT 1')
+        .get(challengeId) as { code_snippet?: string | null; fixed_code?: string | null; is_solved?: number | boolean | null } | undefined;
       if (!row) return null;
-      return { codeSnippet: typeof row.code_snippet === 'string' ? row.code_snippet : '', fixedCode: typeof row.fixed_code === 'string' ? row.fixed_code : '' };
+      return {
+        codeSnippet: typeof row.code_snippet === 'string' ? row.code_snippet : '',
+        fixedCode: typeof row.fixed_code === 'string' ? row.fixed_code : '',
+        isSolved: Boolean(row.is_solved)
+      };
     } catch { return null; }
+  }
+
+  /** Returns whether a Bug Hunt challenge is already marked as solved. */
+  public isBugSolved(challengeId: string): boolean {
+    const normalized = typeof challengeId === 'string' ? challengeId.trim() : '';
+    if (!normalized) return false;
+    return this.queryBugChallengeRecord(normalized)?.isSolved ?? false;
   }
 
   private lookupSqlChallenge(challengeId: string): { initialEditorSql: string; expectedQuery: string } | null {
@@ -264,6 +275,10 @@ export class ChallengeGroundTruthService {
 
   public static getTargetSolutions(challengeId: string, database?: Database.Database): string[] {
     return ChallengeGroundTruthService.forDb(database).getTargetSolutions(challengeId);
+  }
+
+  public static isBugSolved(challengeId: string, database?: Database.Database): boolean {
+    return ChallengeGroundTruthService.forDb(database).isBugSolved(challengeId);
   }
 
   public static inspect(challengeId: string, userId: string, args: InspectGroundTruthArgs, database?: Database.Database): InspectGroundTruthResult {

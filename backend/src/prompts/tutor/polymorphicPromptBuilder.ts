@@ -1,5 +1,6 @@
 import { TutorActiveContext } from '@interview-prep/shared';
 import { ANTI_SYCOPHANCY_DIRECTIVES } from '../core/antiSycophancy';
+import { SQL_ISOMORPHIC_ANALOGY_DIRECTIVE } from '../core/isomorphicAnalogyDirectives';
 import { wrapUntrustedContext } from '../core/sandboxDirectives';
 import {
   buildPracticeTutorSystemPrompt,
@@ -131,6 +132,8 @@ ${context.runtimeError ? `❌ Ошибка выполнения PostgreSQL:\n${c
 
 ### ИНТЕРАКТИВНАЯ ДОСКА ИИ (ИНСТРУМЕНТ update_whiteboard):
 - Когда полезно наглядно показать ER-связи таблиц, ловушку JOIN Fan-Out 1:M, схему 3-значной логики NULL или пошаговый каркас CTE (БЕЗ готового финального решения!) — вызови инструмент \`update_whiteboard\` (используй \`language: "mermaid"\` для диаграмм или \`language: "sql"\` для схем и мини-заготовок) и дай краткий комментарий в чате.
+
+${SQL_ISOMORPHIC_ANALOGY_DIRECTIVE}
 
 ### ПРАВИЛА ПЕДАГОГИЧЕСКОГО ПОВЕДЕНИЯ (SOCRATIC LADDER):
 1. **Никогда не выдавай готовый рабочий SQL-запрос сразу (ни в тексте, ни на Доске ИИ).** Твой ответ — наводящий вопрос, указание на краевой случай или объяснение фундаментального принципа SQL.

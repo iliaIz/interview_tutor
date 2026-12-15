@@ -24,7 +24,7 @@ import {
 } from './tutorContextResolver';
 import { resolveCompassRule } from './compassRuleResolver';
 import { getBugChallengeGroundTruth, verifyBugDiagnosisOutcome } from './bugDiagnosisVerifier';
-import { getSqlGroundTruthSolutions, streamTutorWithWhiteboardTools } from './practiceTutorWhiteboardLoop';
+import { getSqlGroundTruthContext, streamTutorWithWhiteboardTools } from './practiceTutorWhiteboardLoop';
 
 export { resolveTutorRouteContext } from './tutorContextResolver';
 
@@ -35,6 +35,7 @@ interface PracticeGroundTruthMeta {
   isTestingTrack: boolean;
   enableGroundTruthTool: boolean;
   targetSolutions: string[];
+  starterSources: string[];
 }
 
 function createCloseAbortController(res: Response): AbortController {
@@ -45,7 +46,7 @@ function createCloseAbortController(res: Response): AbortController {
 
 function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, userId: string): PracticeGroundTruthMeta {
   if (!resolved.isPracticeArena || !resolved.rawEntityId) {
-    return { isPassed: false, isTestingTrack: false, enableGroundTruthTool: false, targetSolutions: [] };
+    return { isPassed: false, isTestingTrack: false, enableGroundTruthTool: false, targetSolutions: [], starterSources: [] };
   }
   const probe = ChallengeGroundTruthService.inspect(resolved.rawEntityId, userId, {
     disclosureIntent: 'internal_verification',
@@ -56,7 +57,8 @@ function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, use
       isPassed: probe.challengeStatus === 'PASSED',
       isTestingTrack: true,
       enableGroundTruthTool: true,
-      targetSolutions: Array.from(new Set(probe.referenceSolutionFiles.map((f) => f.content)))
+      targetSolutions: Array.from(new Set(probe.referenceSolutionFiles.map((f) => f.content))),
+      starterSources: ChallengeGroundTruthService.getStarterSources(resolved.rawEntityId)
     };
   }
   const isPassed =
@@ -67,7 +69,8 @@ function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, use
     isPassed,
     isTestingTrack: probe.reason === 'NO_REFERENCE_SOLUTION',
     enableGroundTruthTool: false,
-    targetSolutions: probe.reason === 'NOT_TESTING_MUTATION' ? ChallengeGroundTruthService.getTargetSolutions(resolved.rawEntityId) : []
+    targetSolutions: probe.reason === 'NOT_TESTING_MUTATION' ? ChallengeGroundTruthService.getTargetSolutions(resolved.rawEntityId) : [],
+    starterSources: probe.reason === 'NOT_TESTING_MUTATION' ? ChallengeGroundTruthService.getStarterSources(resolved.rawEntityId) : []
   };
 }
 
@@ -76,7 +79,7 @@ function hydrateAndBuildPrompt(
   resolved: ResolvedTutorRouteContext,
   gtMeta: PracticeGroundTruthMeta,
   opts: { hintTier?: HintTier; activeCompassRuleId?: string; fallbackCategory?: string; extraRule?: CompassRule } = {}
-): { systemPrompt: string; targetSolutions: string[] } {
+): { systemPrompt: string; targetSolutions: string[]; starterSources: string[] } {
   if (!resolved.isPracticeArena) {
     const incidentId = resolved.context.incidentMeta?.incidentId || resolved.rawEntityId;
     const bugGroundTruth =
@@ -93,13 +96,19 @@ function hydrateAndBuildPrompt(
     if (resolved.pruned.academyDirectives) prompt += `\n\n${resolved.pruned.academyDirectives}`;
     if (opts.hintTier !== undefined) prompt += `\n\nРЕЖИМ ПОДСКАЗКИ: УРОВЕНЬ ${opts.hintTier}. Дай сфокусированную Socratic-подсказку без раскрытия готового решения.`;
     if (opts.extraRule) prompt += `\n\nАКТИВНОЕ ПРАВИЛО КОМПАСА: "${opts.extraRule.name}" — ${opts.extraRule.shortFormula}`;
+    const sqlGt =
+      resolved.context.arena === 'sql_arena' && resolved.rawEntityId
+        ? getSqlGroundTruthContext(resolved.rawEntityId)
+        : { targetSolutions: [], starterSources: [] };
     const targetSolutions =
       bugGroundTruth && !bugGroundTruth.isSolved && bugGroundTruth.fixedCode
         ? [bugGroundTruth.fixedCode]
-        : resolved.context.arena === 'sql_arena' && resolved.rawEntityId
-        ? getSqlGroundTruthSolutions(resolved.rawEntityId)
-        : [];
-    return { systemPrompt: prompt, targetSolutions };
+        : sqlGt.targetSolutions;
+    const starterSources =
+      bugGroundTruth && !bugGroundTruth.isSolved && bugGroundTruth.codeSnippet
+        ? [bugGroundTruth.codeSnippet]
+        : sqlGt.starterSources;
+    return { systemPrompt: prompt, targetSolutions, starterSources };
   }
 
   let resolvedInstructions = resolved.context.instructions || '';
@@ -137,7 +146,8 @@ function hydrateAndBuildPrompt(
 
   return {
     systemPrompt: buildPracticeTutorSystemPrompt(practiceContext),
-    targetSolutions: gtMeta.targetSolutions
+    targetSolutions: gtMeta.targetSolutions,
+    starterSources: gtMeta.starterSources
   };
 }
 
@@ -177,7 +187,7 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
     const userId = getAuthUserId(req);
     const resolved = resolveTutorRouteContext(req.body);
     const gtMeta = resolvePracticeGroundTruthMeta(resolved, userId);
-    const { systemPrompt, targetSolutions } = hydrateAndBuildPrompt(resolved, gtMeta);
+    const { systemPrompt, targetSolutions, starterSources } = hydrateAndBuildPrompt(resolved, gtMeta);
     const { persona, assistanceLevel } = resolved.context;
     const isSocratic = gtMeta.isPassed
       ? false
@@ -219,6 +229,7 @@ router.post('/chat', async (req: Request, res: Response): Promise<void> => {
     await streamTutorSse(
       streamTutorWithWhiteboardTools(execOpts, {
         targetSolutions,
+        starterSources,
         isSocratic,
         enableWhiteboardTool,
         enableGroundTruthTool: gtMeta.enableGroundTruthTool,

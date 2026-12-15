@@ -1,157 +1,40 @@
-import crypto from 'crypto';
-import type Database from 'better-sqlite3';
 import { WebSocket } from 'ws';
-import { db } from '../db';
-import { CandidateMemoryAggregate } from '../memory/CandidateMemoryAggregate';
-import { QuestionEvaluationRepository, normalizeUserId } from '../evaluation/QuestionEvaluationRepository';
-import { QuestionEvaluationRecordInput, QuestionEvaluationService, questionEvaluationService } from '../evaluation/QuestionEvaluationService';
 import { ProxySession, UpstreamTransportPort } from './liveSessionTypes';
 import { ToolAudioMutex } from './ToolAudioMutex';
-import { LiveWorkspaceStore, resolveWorkspaceFileMatch } from './LiveWorkspaceStore';
-import { findSqlChallengeById } from '../companies/sqlChallengeCatalog';
+import { LiveWorkspaceStore } from './LiveWorkspaceStore';
+import {
+  UpdateBugSolvedInput,
+  SystemDesignSubmissionInput,
+  ToolPersistencePort,
+  createDefaultToolPersistencePort,
+  getDefaultToolPersistencePort
+} from './liveToolPersistencePort';
 import { handleUpdateWhiteboard, handleReadFile, handleMarkBugSolved, handleReportIdentifiedSmell, handleInspectChallengeGroundTruth } from './liveWorkspaceHandlers';
-import { ChallengeGroundTruthService, InspectGroundTruthArgs, InspectGroundTruthResult } from '../practice/ChallengeGroundTruthService';
 import { handleSubmitInterviewEvaluation } from './liveEvaluationToolDispatcher';
 import { handleInjectChaosFailure, handleRecordCandidateObservation, handleSubmitHiringCommitteeVerdict } from './liveSystemDesignToolDispatcher';
 import { handleAdvanceHrPhase, handleAdvanceHrLearningStep, handleEmitHrRoundEvaluation, handleSubmitHrEvaluation } from './liveHrToolDispatcher';
 
+export type { UpdateBugSolvedInput, SystemDesignSubmissionInput, ToolPersistencePort };
+export { createDefaultToolPersistencePort };
+
 export type ToolScheduling = 'WHEN_IDLE' | 'SILENT';
 export const WHITEBOARD_SILENT_AUDIO_THRESHOLD_BYTES = 24000;
 
-export function resolveWhiteboardScheduling(action: unknown, currentTurnAudioBytes: number = 0): ToolScheduling {
-  return action === 'clear' || (currentTurnAudioBytes || 0) >= WHITEBOARD_SILENT_AUDIO_THRESHOLD_BYTES ? 'SILENT' : 'WHEN_IDLE';
-}
-
-export interface UpdateBugSolvedInput {
-  challengeId: string;
-  status: 'solved';
-  decayedTopic?: string;
-  userId: string;
-  isSolved?: boolean;
-  score?: number;
-  feedback?: string;
-  keyTakeaways?: string[];
-  assistanceLevel?: 'solo' | 'assisted' | 'relapse';
-  resolvedGapIds?: string[];
-}
-
-export interface SystemDesignSubmissionInput {
-  userId: string;
-  scenarioId: string;
-  diagramMermaid: string;
-  overallScore: number;
-  verdictJson: string;
-  submissionId?: string;
-  notesMarkdown?: string;
-}
-
-export interface ToolPersistencePort {
-  saveEvaluationOutcome(input: QuestionEvaluationRecordInput): Promise<{ evaluationId: string; deltaProgress?: unknown; knowledgeUpdate?: unknown }>;
-  saveSystemDesignSubmission(input: SystemDesignSubmissionInput): void;
-  updateBugSolved(input: UpdateBugSolvedInput): Promise<{ knowledgeUpdate?: unknown } | void>;
-  readChallengeFileFromStore(challengeId: string, filePath: string): Promise<{ path: string; content: string } | null>;
-  inspectChallengeGroundTruth?(challengeId: string, userId: string, args: InspectGroundTruthArgs): InspectGroundTruthResult;
-  getChallengeTargetSolutions?(challengeId: string): string[];
-}
-
-export function createDefaultToolPersistencePort(deps: {
-  database?: Database.Database;
-  evaluationService?: Pick<QuestionEvaluationService, 'recordOutcome'>;
-  memoryAggregate?: Pick<CandidateMemoryAggregate, 'applyKnowledgeDecay'>;
-} = {}): ToolPersistencePort {
-  const database = deps.database ?? db;
-  const groundTruthService = new ChallengeGroundTruthService(database);
-  const memory = deps.memoryAggregate ?? CandidateMemoryAggregate.getInstance();
-  const evalSvc = deps.evaluationService ?? (
-    deps.database
-      ? new QuestionEvaluationService(new QuestionEvaluationRepository(database), { memoryAggregate: memory as any })
-      : questionEvaluationService
-  );
-
-  return {
-    async saveEvaluationOutcome(input) {
-      const outcome = await evalSvc.recordOutcome(input);
-      return {
-        evaluationId: outcome.evalId,
-        deltaProgress: outcome.progress,
-        knowledgeUpdate: outcome.knowledgeUpdate
-      };
-    },
-    saveSystemDesignSubmission(input) {
-      const id = input.submissionId || `sd_hc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-      database.prepare(
-        'INSERT INTO system_design_submissions (id, scenario_id, user_id, architecture_mermaid, notes_markdown, evaluation_json) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(id, input.scenarioId, normalizeUserId(input.userId), input.diagramMermaid, input.notesMarkdown ?? '', input.verdictJson);
-    },
-    async updateBugSolved(input) {
-      const userId = normalizeUserId(input.userId);
-      const isSolved = input.isSolved ?? true;
-      try {
-        database.prepare(`
-          UPDATE bug_challenges
-          SET is_solved = ?, last_score = COALESCE(?, last_score), last_feedback = COALESCE(?, last_feedback),
-              key_takeaways_json = COALESCE(?, key_takeaways_json), updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).run(
-          isSolved ? 1 : 0,
-          input.score ?? null,
-          input.feedback ?? null,
-          input.keyTakeaways ? JSON.stringify(input.keyTakeaways) : null,
-          input.challengeId
-        );
-      } catch (e) {
-        console.warn('Could not update bug challenge status in db:', e);
-      }
-      try {
-        const knowledgeUpdate = await memory.applyKnowledgeDecay({
-          userId,
-          questionId: input.challengeId,
-          topic: input.decayedTopic || 'General',
-          assistanceLevel: input.assistanceLevel || 'solo',
-          resolvedGapIds: input.resolvedGapIds
-        });
-        return { knowledgeUpdate };
-      } catch (decayErr) {
-        console.warn('Bug challenge decay error:', decayErr);
-        return {};
-      }
-    },
-    async readChallengeFileFromStore(challengeId, filePath) {
-      try {
-        const row = database.prepare('SELECT manifest_json FROM coding_challenges WHERE id = ? OR slug = ?').get(challengeId, challengeId) as any;
-        if (row?.manifest_json) {
-          const parsed = JSON.parse(row.manifest_json);
-          if (!Array.isArray(parsed.workspaceFiles)) return null;
-          const workspaceFiles = parsed.workspaceFiles as Array<{ path?: string; content?: string }>;
-          const hit = resolveWorkspaceFileMatch(workspaceFiles, filePath).match;
-          return hit?.path && typeof hit.content === 'string' ? { path: hit.path, content: hit.content } : null;
-        }
-        const sql = findSqlChallengeById(challengeId);
-        if (!sql) return null;
-        const sqlFiles = [
-          { path: 'query.sql', content: sql.initialEditorSql || '-- SELECT ...\n' },
-          { path: 'schema.sql', content: sql.schemaSql || '' },
-          { path: 'seed.sql', content: sql.seedSql || '' }
-        ];
-        const hit = resolveWorkspaceFileMatch(sqlFiles, filePath).match;
-        return hit?.path && typeof hit.content === 'string' ? { path: hit.path, content: hit.content } : null;
-      } catch {
-        return null;
-      }
-    },
-    inspectChallengeGroundTruth(challengeId, userId, args) {
-      return groundTruthService.inspect(challengeId, userId, args);
-    },
-    getChallengeTargetSolutions(challengeId) {
-      return groundTruthService.getTargetSolutions(challengeId);
-    }
-  };
-}
-
-let cachedDefaultPort: ToolPersistencePort | null = null;
-function getDefaultToolPersistencePort(): ToolPersistencePort {
-  if (!cachedDefaultPort) cachedDefaultPort = createDefaultToolPersistencePort();
-  return cachedDefaultPort;
+export function resolveWhiteboardScheduling(
+  action: unknown,
+  currentTurnAudioBytes: number = 0,
+  outcome?: ToolExecutionResult
+): ToolScheduling {
+  if (outcome) {
+    const isCleanSuccess =
+      outcome.result?.status === 'SUCCESS' &&
+      !outcome.error &&
+      Boolean(outcome.clientEvent);
+    if (!isCleanSuccess) return 'WHEN_IDLE';
+  }
+  return action === 'clear' || (currentTurnAudioBytes || 0) >= WHITEBOARD_SILENT_AUDIO_THRESHOLD_BYTES
+    ? 'SILENT'
+    : 'WHEN_IDLE';
 }
 
 export interface GeminiFunctionCall { id: string; name: string; args?: Record<string, any>; }
@@ -317,7 +200,12 @@ export class LiveToolExecutor {
             session.cancelledToolCallIds.delete(call.id);
             continue;
           }
-          if (dedupKey !== null && !outcome.error && outcome.result?.status !== 'BLOCKED_SPOILER') {
+          const outcomeStatus = outcome.result?.status;
+          const isCacheableOutcome =
+            !outcome.error &&
+            outcomeStatus !== 'BLOCKED_SPOILER' &&
+            outcomeStatus !== 'DELIVERED_BEHIND_SPOILER_SHIELD';
+          if (dedupKey !== null && isCacheableOutcome) {
             const now = Date.now();
             if (!session.toolDedupCache) session.toolDedupCache = {};
             session.toolDedupCache[call.name] = { hash: dedupKey, timestamp: now };
@@ -325,7 +213,7 @@ export class LiveToolExecutor {
             session.lastToolCallTime = now;
           }
           const scheduling = call.name === 'update_whiteboard'
-            ? resolveWhiteboardScheduling(call.args?.action, session.currentTurnAudioBytes || 0)
+            ? resolveWhiteboardScheduling(call.args?.action, session.currentTurnAudioBytes || 0, outcome)
             : (outcome.scheduling || def.scheduling || 'WHEN_IDLE');
           let resultPayload = outcome.result;
           if (call.name === 'update_whiteboard' && scheduling === 'SILENT' && resultPayload?.directive) {

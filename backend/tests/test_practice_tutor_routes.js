@@ -456,7 +456,9 @@ async function run() {
       const { normalizeSqlArenaContext } = require('../../shared/dist');
       const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
       let eventStep = 0;
+      const sqlCapturedOpts = [];
       llmGateway.streamChatEvents = async function* (opts) {
+        sqlCapturedOpts.push(opts);
         lastExecOpts = opts;
         eventStep++;
         if (eventStep === 1) {
@@ -511,10 +513,25 @@ async function run() {
         });
         assert.strictEqual(res.status, 200);
         const sseText = await res.text();
-        assert.ok(sseText.includes('"whiteboard"'), 'SSE response must emit whiteboard event from update_whiteboard tool');
+        const sqlFrames = sseText
+          .split('\n\n')
+          .map((c) => c.trim())
+          .filter((c) => c.startsWith('data:'))
+          .map((c) => JSON.parse(c.slice(5).trim()));
+        const sqlWbFrame = sqlFrames.find((f) => f.whiteboard && f.whiteboard.language === 'sql');
+        assert.ok(sqlWbFrame, 'SSE response must emit SQL whiteboard event from update_whiteboard tool');
         assert.ok(sseText.includes('Посмотри на связи таблиц на доске'), 'Continuation turn delta must follow tool-only response');
-        assert.ok(sseText.includes('[Socratic Guard]'), 'Full SQL solution on whiteboard must be redacted in senior_socratic mode');
+        assert.ok(!sqlWbFrame.whiteboard.code.includes('[Socratic Guard]'), 'Spec 70 T2: whiteboard MUST NOT overwrite SQL code with Socratic Guard stub');
+        assert.ok(sqlWbFrame.whiteboard.code.includes('HAVING COUNT(DISTINCT pr.name) = 2'), 'Original SQL code preserved behind Spoiler Shield');
+        assert.strictEqual(sqlWbFrame.whiteboard.spoilerShield?.flagged, true, 'Full SQL solution on whiteboard must attach spoilerShield.flagged=true');
+        assert.ok((sqlWbFrame.whiteboard.spoilerShield?.similarityPercent ?? 0) >= 72);
+        const sqlToolOutputMsg = sqlCapturedOpts[1]?.messages?.find((m) => m.role === 'tool' && m.tool_call_id === 'call_wb_leak');
+        const sqlToolOutput = JSON.parse(sqlToolOutputMsg.content);
+        assert.strictEqual(sqlToolOutput.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+        assert.ok(sqlToolOutput.directive, 'DELIVERED_BEHIND_SPOILER_SHIELD must include recovery directive');
         assert.ok(sseText.includes('erDiagram'), 'Mermaid diagram on whiteboard must pass through without redaction');
+        const mermaidWbFrame = sqlFrames.find((f) => f.whiteboard && f.whiteboard.language === 'mermaid');
+        assert.strictEqual(mermaidWbFrame?.whiteboard?.spoilerShield, undefined, 'Mermaid diagram must NOT have spoilerShield');
         const sysPrompt = lastExecOpts.messages[0].content;
         assert.ok(sysPrompt.includes('alfa_digital') || sysPrompt.includes('Альфа'), 'Prompt must receive bank attribution');
         assert.ok(sysPrompt.includes('clients (4 стр.)'), 'Prompt must receive introspected SQL table metadata');
@@ -610,8 +627,20 @@ async function run() {
         assert.strictEqual(gtParsed.referenceSolutionFiles[0].content, CANONICAL_GUARD_TEST);
         assert.strictEqual(capturedCallsOpts[2].tools, undefined, 'Final prose pass after MAX_TOOL_HOPS must be tool-free');
         assert.ok(sseText.includes('"whiteboard"'), 'SSE must emit whiteboard event');
-        assert.ok(!sseText.includes('shouldCalculateTieredFee'), 'INTERNAL_ONLY whiteboard must redact canonical solution');
-        assert.ok(sseText.includes('[Socratic Guard]'));
+        const wbSseFrame = sseText
+          .split('\n\n')
+          .map((c) => c.trim())
+          .filter((c) => c.startsWith('data:'))
+          .map((c) => JSON.parse(c.slice(5).trim()))
+          .find((f) => f.whiteboard);
+        assert.ok(wbSseFrame?.whiteboard?.code?.includes('shouldCalculateTieredFee'), 'Spec 70 T2: original code kept behind Spoiler Shield');
+        assert.ok(!wbSseFrame.whiteboard.code.includes('[Socratic Guard]'), 'Must NOT overwrite whiteboard code with Socratic Guard stub');
+        assert.strictEqual(wbSseFrame.whiteboard.spoilerShield?.flagged, true, 'INTERNAL_ONLY whiteboard must attach spoilerShield.flagged=true');
+        assert.ok((wbSseFrame.whiteboard.spoilerShield?.similarityPercent ?? 0) >= 40);
+        const wbToolMsg = capturedCallsOpts[2].messages.find((m) => m.role === 'tool' && m.tool_call_id === 'call_wb_socratic');
+        const wbToolParsed = JSON.parse(wbToolMsg.content);
+        assert.strictEqual(wbToolParsed.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+        assert.ok(wbToolParsed.directive);
         assert.ok(sseText.includes('Проверь граничное условие для 1500.00 на доске.'));
         console.log('✅ Spec 69 T2 Multi-hop inspect_challenge_ground_truth -> update_whiteboard -> final prose SSE: PASSED');
       } finally {
@@ -1151,6 +1180,195 @@ async function run() {
       assert.ok(boundedPrompt.includes('и ещё 2 мутант(ов)'));
       assert.ok(!boundedPrompt.includes('S'.repeat(650)));
       console.log('✅ Spec 69 Code Review Fixes (13a-13g): PASSED');
+    }
+
+    // 14. Spec 70 T2: Text SSE progressive Spoiler Shield across practice, incidents (Bug Hunt), and sql_arena analogies
+    {
+      const origStreamChatEvents = llmGateway.streamChatEvents.bind(llmGateway);
+      const parseFrames = (raw) =>
+        raw
+          .split('\n\n')
+          .map((c) => c.trim())
+          .filter((c) => c.startsWith('data:'))
+          .map((c) => JSON.parse(c.slice(5).trim()));
+
+      db.prepare(
+        `INSERT INTO bug_challenges (id, topic_id, topic_name, preset, difficulty, category_badge, title, subtopic, language, code_snippet, bug_explanation, fixed_code, hints_json, is_solved)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+      ).run(
+        'bug_spec70_unsolved',
+        'concurrency',
+        'Concurrency & JMM',
+        'race_condition',
+        'Senior',
+        '⚡ Concurrency',
+        'Spec 70 Unsolved Bug',
+        'ConcurrentHashMap atomicity',
+        'java',
+        'if (!map.containsKey(key)) { map.put(key, expensiveInit(key)); }',
+        'Check-then-act race',
+        'public Value getOrCreate(String key) {\n  return map.computeIfAbsent(key, k -> expensiveInit(k));\n}',
+        JSON.stringify(['Use atomic map operation'])
+      );
+
+      try {
+        // 14a. Practice SSE with unrelated-domain analogy & TODO skeleton passes unflagged with SUCCESS
+        let step = 0;
+        let practiceHop2 = null;
+        llmGateway.streamChatEvents = async function* (opts) {
+          step++;
+          if (step === 1) {
+            yield {
+              type: 'tool_calls',
+              calls: [
+                {
+                  id: 'call_ana_practice',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'Shop Analogy',
+                    language: 'java',
+                    code: 'package com.example.shop.orders;\nclass OrderFeeAnalogyTest {\n  @Test void shouldApplyMemberRate() {\n    OrderCalculator calc = new OrderCalculator();\n    BigDecimal res = calc.computeDiscount(new BigDecimal("250.00"));\n    assertThat(res).isEqualByComparingTo(new BigDecimal("25.00"));\n  }\n}'
+                  })
+                },
+                {
+                  id: 'call_todo_practice',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'TODO Skeleton',
+                    language: 'java',
+                    code: `${WEAK_STARTER_TEST}\n// TODO: check boundary 1000.00`
+                  })
+                }
+              ]
+            };
+            return;
+          }
+          practiceHop2 = opts;
+          yield { type: 'delta', delta: 'Используй структуру по аналогии с магазином.' };
+        };
+        const pRes = await postJson('/chat', {
+          ...normalizePracticeContext({
+            kataId: 'kata_spec58_guard',
+            kataTitle: 'Spec 58 Fee Guard Kata',
+            kataCategory: 'testing_mutation',
+            activeFilePath: 'src/test/java/Spec58GuardTest.java',
+            activeFileContent: WEAK_STARTER_TEST,
+            persona: 'senior_socratic',
+            assistanceLevel: 3
+          }),
+          messages: [{ role: 'user', content: 'Покажи аналогию' }],
+          stream: true
+        });
+        const pFrames = parseFrames(await pRes.text()).filter((f) => f.whiteboard);
+        assert.strictEqual(pFrames.length, 2);
+        assert.strictEqual(pFrames[0].whiteboard.spoilerShield, undefined, 'Unrelated analogy must not be flagged');
+        assert.strictEqual(pFrames[1].whiteboard.spoilerShield, undefined, 'TODO skeleton with starter subtraction must not be flagged');
+        assert.strictEqual(JSON.parse(practiceHop2.messages.find((m) => m.tool_call_id === 'call_ana_practice').content).status, 'SUCCESS');
+        assert.strictEqual(JSON.parse(practiceHop2.messages.find((m) => m.tool_call_id === 'call_todo_practice').content).status, 'SUCCESS');
+
+        // 14b. Incidents (Bug Hunt) SSE: fixedCode flagged with Spoiler Shield, starter codeSnippet passes with SUCCESS
+        let incStep = 0;
+        let incHop2 = null;
+        llmGateway.streamChatEvents = async function* (opts) {
+          incStep++;
+          if (incStep === 1) {
+            yield {
+              type: 'tool_calls',
+              calls: [
+                {
+                  id: 'call_bug_fix_leak',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'Fixed Bug',
+                    language: 'java',
+                    code: 'public Value getOrCreate(String key) {\n  return map.computeIfAbsent(key, k -> expensiveInit(k));\n}'
+                  })
+                },
+                {
+                  id: 'call_bug_starter_ok',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'Buggy Code',
+                    language: 'java',
+                    code: 'if (!map.containsKey(key)) { map.put(key, expensiveInit(key)); }'
+                  })
+                }
+              ]
+            };
+            return;
+          }
+          incHop2 = opts;
+          yield { type: 'delta', delta: 'Обрати внимание на атомарность в исходном коде.' };
+        };
+        const incRes = await postJson('/chat', {
+          ...normalizeIncidentsContext({
+            bugId: 'bug_spec70_unsolved',
+            title: 'Spec 70 Unsolved Bug',
+            topic: 'concurrency',
+            buggyCode: 'if (!map.containsKey(key)) { map.put(key, expensiveInit(key)); }',
+            tutorRole: 'code_review'
+          }),
+          messages: [{ role: 'user', content: 'Разбери баг на доске' }],
+          stream: true
+        });
+        const incWbs = parseFrames(await incRes.text()).filter((f) => f.whiteboard);
+        assert.strictEqual(incWbs.length, 2);
+        assert.strictEqual(incWbs[0].whiteboard.spoilerShield?.flagged, true, 'Bug Hunt fixedCode must trigger Spoiler Shield');
+        assert.ok(!incWbs[0].whiteboard.code.includes('[Socratic Guard]'));
+        assert.strictEqual(incWbs[1].whiteboard.spoilerShield, undefined, 'Bug Hunt starter codeSnippet must pass unshielded');
+        assert.strictEqual(JSON.parse(incHop2.messages.find((m) => m.tool_call_id === 'call_bug_fix_leak').content).status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+        assert.strictEqual(JSON.parse(incHop2.messages.find((m) => m.tool_call_id === 'call_bug_starter_ok').content).status, 'SUCCESS');
+
+        // 14c. SQL Arena SSE with unrelated domain analogy passes unshielded
+        let sqlAnaStep = 0;
+        let sqlAnaHop2 = null;
+        llmGateway.streamChatEvents = async function* (opts) {
+          sqlAnaStep++;
+          if (sqlAnaStep === 1) {
+            yield {
+              type: 'tool_calls',
+              calls: [
+                {
+                  id: 'call_sql_ana',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'Students HAVING Analogy',
+                    language: 'sql',
+                    code: 'SELECT s.id, s.full_name\nFROM students s\nJOIN enrollments e ON e.student_id = s.id\nGROUP BY s.id, s.full_name\nHAVING COUNT(DISTINCT e.course_id) = 2\nORDER BY s.id;'
+                  })
+                }
+              ]
+            };
+            return;
+          }
+          sqlAnaHop2 = opts;
+          yield { type: 'delta', delta: 'Посмотри аналогию со студентами и курсами.' };
+        };
+        const { normalizeSqlArenaContext } = require('../../shared/dist');
+        const sqlAnaRes = await postJson('/chat', {
+          ...normalizeSqlArenaContext({
+            challenge: { id: 'sql-alfa-01', title: 'Alfa SQL', category: 'aggregations' },
+            currentSql: 'SELECT name FROM customer;',
+            persona: 'senior_socratic',
+            assistanceLevel: 2
+          }),
+          messages: [{ role: 'user', content: 'Покажи аналогию GROUP BY + HAVING' }],
+          stream: true
+        });
+        const sqlAnaWbs = parseFrames(await sqlAnaRes.text()).filter((f) => f.whiteboard);
+        assert.strictEqual(sqlAnaWbs.length, 1);
+        assert.strictEqual(sqlAnaWbs[0].whiteboard.spoilerShield, undefined, 'Unrelated SQL analogy must pass without Spoiler Shield');
+        assert.strictEqual(JSON.parse(sqlAnaHop2.messages.find((m) => m.tool_call_id === 'call_sql_ana').content).status, 'SUCCESS');
+
+        console.log('✅ Spec 70 T2 Text SSE progressive Spoiler Shield & analogy parity: PASSED');
+      } finally {
+        llmGateway.streamChatEvents = origStreamChatEvents;
+      }
     }
   } finally {
     llmGateway.completeText = origCompleteText;

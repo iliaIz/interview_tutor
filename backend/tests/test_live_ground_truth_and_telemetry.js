@@ -214,7 +214,7 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
   assert.strictEqual(gt1Resp.mutants.length, 1);
   assert(!unpassedSession.allowFullDisclosure, 'internal_verification must NOT enable allowFullDisclosure');
 
-  // 2b. Whiteboard blocks >=40% AST-similar solution when !allowFullDisclosure
+  // 2b. Whiteboard delivers >=40% AST-similar solution behind Spoiler Shield with WHEN_IDLE when !allowFullDisclosure
   await LiveToolExecutor.executeFunctionCalls({
     functionCalls: [{
       id: 'wb_blocked',
@@ -227,10 +227,18 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
     parsedHints: [],
     liveCoaching: false
   }, { persistencePort: port });
-  const wbBlockedResp = upstream.sent.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_blocked')
-    .toolResponse.functionResponses[0].response.result;
-  assert.strictEqual(wbBlockedResp.status, 'BLOCKED_SPOILER');
-  assert(!clientSocket.sent.some((e) => e.type === 'whiteboard_update'), 'Blocked spoiler MUST NOT emit whiteboard_update');
+  const wbBlockedCall = upstream.sent.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_blocked')
+    .toolResponse.functionResponses[0];
+  const wbBlockedResp = wbBlockedCall.response.result;
+  assert.strictEqual(wbBlockedResp.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+  assert.strictEqual(wbBlockedCall.scheduling, 'WHEN_IDLE');
+  assert.ok(wbBlockedResp.similarityPercent >= 40);
+  assert.ok(wbBlockedResp.directive && wbBlockedResp.directive.includes('Spoiler Shield'));
+  const wbShieldEvent = clientSocket.sent.find((e) => e.type === 'whiteboard_update');
+  assert.ok(wbShieldEvent, 'Shielded spoiler MUST still emit whiteboard_update');
+  assert.strictEqual(wbShieldEvent.payload.code, REF_SOLUTION_CODE, 'Original code must remain intact behind Spoiler Shield');
+  assert.strictEqual(wbShieldEvent.payload.spoilerShield?.flagged, true);
+  assert.ok(wbShieldEvent.payload.spoilerShield?.similarityPercent >= 40);
 
   // 2c. Mermaid and conceptual scaffold remain allowed
   const mermaidRes = handleUpdateWhiteboard(
@@ -318,7 +326,7 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
   assert.strictEqual(batchWbResp.status, 'SUCCESS', 'update_whiteboard succeeds after same-batch allowFullDisclosure');
   assert(clientSocket.sent.some((e) => e.type === 'whiteboard_update'));
 
-  // 2i. BLOCKED_SPOILER MUST NOT poison toolDedupCache for immediate retry within 3s
+  // 2i. DELIVERED_BEHIND_SPOILER_SHIELD MUST NOT poison toolDedupCache for immediate retry within 3s
   const retrySession = { ...unpassedSession, allowFullDisclosure: false, toolDedupCache: {}, lastToolCallHash: undefined, lastToolCallTime: undefined };
   const spoilerArgs = { action: 'write', title: 'Retry Spoiler', language: 'java', code: REF_SOLUTION_CODE };
   upstream.sent.length = 0;
@@ -333,8 +341,9 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
   }, { persistencePort: port });
   assert.strictEqual(
     upstream.sent.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_block_first').toolResponse.functionResponses[0].response.result.status,
-    'BLOCKED_SPOILER'
+    'DELIVERED_BEHIND_SPOILER_SHIELD'
   );
+  assert.strictEqual(retrySession.lastToolCallHash, undefined, 'Shielded result must NOT set lastToolCallHash');
   retrySession.allowFullDisclosure = true;
   await LiveToolExecutor.executeFunctionCalls({
     functionCalls: [{ id: 'wb_retry_ok', name: 'update_whiteboard', args: spoilerArgs }],
@@ -346,8 +355,9 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
   }, { persistencePort: port });
   const retryResp = upstream.sent.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_retry_ok')
     .toolResponse.functionResponses[0].response.result;
-  assert.strictEqual(retryResp.status, 'SUCCESS', 'Retry after BLOCKED_SPOILER within 3s MUST NOT hit stale dedup cache');
-  assert(clientSocket.sent.some((e) => e.type === 'whiteboard_update'));
+  assert.strictEqual(retryResp.status, 'SUCCESS', 'Retry after DELIVERED_BEHIND_SPOILER_SHIELD within 3s MUST NOT hit stale dedup cache');
+  assert.strictEqual(clientSocket.sent.filter((e) => e.type === 'whiteboard_update').length, 2);
+  assert.strictEqual(clientSocket.sent.filter((e) => e.type === 'whiteboard_update')[1].payload.spoilerShield, undefined);
 
   // 2j. handleCancellation mid-async-handler suppresses toolResponse, clientEvent, and awaitingToolSpeech
   let releasePendingRead;
@@ -407,6 +417,101 @@ async function testToolExecutionAndWhiteboardGuard(memDb) {
   assert.strictEqual(custodySession.tutorMode, 'practice_pair', 'tutorMode MUST NOT be downgraded after isSetupComplete');
   assert.strictEqual(custodySession.questionId, 'kata_tst_live_2', 'challenge.id updates session.questionId');
   assert.strictEqual(custodySession.allowFullDisclosure, false, 'Switching challenge resets allowFullDisclosure to false');
+
+  // 2l. Spec 70 T2 cross-arena parity: currentTurnAudioBytes >= 24000, starter/analogy bypass, sql_pair & bug_hunt
+  const highAudioSession = {
+    ...unpassedSession,
+    allowFullDisclosure: false,
+    currentTurnAudioBytes: 30000,
+    toolDedupCache: {},
+    lastToolCallHash: undefined,
+    lastToolCallTime: undefined
+  };
+  upstream.sent.length = 0;
+  clientSocket.sent.length = 0;
+  await LiveToolExecutor.executeFunctionCalls({
+    functionCalls: [{ id: 'wb_hi_audio', name: 'update_whiteboard', args: { action: 'write', title: 'Ref', language: 'java', code: REF_SOLUTION_CODE } }],
+    clientSocket,
+    upstream: upstream.port,
+    session: highAudioSession,
+    parsedHints: [],
+    liveCoaching: false
+  }, { persistencePort: port });
+  const hiAudioCall = upstream.sent.find((m) => m.toolResponse?.functionResponses?.[0]?.id === 'wb_hi_audio').toolResponse.functionResponses[0];
+  assert.strictEqual(hiAudioCall.scheduling, 'WHEN_IDLE', 'Shielded call MUST stay WHEN_IDLE even when currentTurnAudioBytes >= 24000');
+  assert.strictEqual(hiAudioCall.response.result.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+  assert.ok(hiAudioCall.response.result.directive, 'directive MUST remain intact when shielded even with >= 24000 audio bytes');
+  assert.strictEqual(clientSocket.sent.some((e) => e.type === 'tool_awaiting_speech'), false);
+  assert.strictEqual(highAudioSession.toolDedupCache.update_whiteboard, undefined, 'Shielded call MUST NOT enter toolDedupCache');
+
+  const analogyJava = [
+    'package com.example.shop.orders;',
+    'import org.junit.jupiter.api.Test;',
+    'import static org.junit.jupiter.api.Assertions.*;',
+    'class OrderPricerTest {',
+    '  @Test void shouldApplyLoyaltyRule() {',
+    '    OrderPricer pricer = new OrderPricer();',
+    '    assertEquals(90, pricer.computeTotal(100, true));',
+    '    assertThrows(IllegalStateException.class, () -> pricer.computeTotal(-5, false));',
+    '  }',
+    '}'
+  ].join('\n');
+  const analogyRes = handleUpdateWhiteboard(
+    { action: 'write', title: 'Shop Analogy', language: 'java', code: analogyJava },
+    { callId: 'wb_ana_java', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { ...unpassedSession, allowFullDisclosure: false }, persistencePort: port }
+  );
+  assert.strictEqual(analogyRes.result.status, 'SUCCESS', 'Unrelated domain analogy must pass unshielded');
+  assert.strictEqual(analogyRes.clientEvent.payload.spoilerShield, undefined);
+
+  // sql_pair parity
+  const { findSqlChallengeById } = require('../dist/services/companies/sqlChallengeCatalog');
+  const sqlAlfa = findSqlChallengeById('sql-alfa-01');
+  const sqlSession = { ...unpassedSession, tutorMode: 'sql_pair', questionId: 'sql-alfa-01', allowFullDisclosure: false };
+  const sqlFlagged = handleUpdateWhiteboard(
+    { action: 'write', title: 'SQL Spoiler', language: 'sql', code: sqlAlfa.expectedQuery },
+    { callId: 'wb_sql_sp', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: sqlSession, persistencePort: port }
+  );
+  assert.strictEqual(sqlFlagged.result.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+  assert.strictEqual(sqlFlagged.scheduling, 'WHEN_IDLE');
+  assert.strictEqual(sqlFlagged.clientEvent.payload.spoilerShield?.flagged, true);
+  const sqlStarterOk = handleUpdateWhiteboard(
+    { action: 'write', title: 'SQL Starter', language: 'sql', code: sqlAlfa.initialEditorSql },
+    { callId: 'wb_sql_st', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: sqlSession, persistencePort: port }
+  );
+  assert.strictEqual(sqlStarterOk.result.status, 'SUCCESS');
+  assert.strictEqual(sqlStarterOk.clientEvent.payload.spoilerShield, undefined);
+
+  // bug_hunt parity
+  const bugStarter = 'if (!map.containsKey(key)) {\n  map.put(key, expensiveInit(key));\n}';
+  const bugFixed = 'public Value getOrCreate(String key) {\n  return map.computeIfAbsent(key, k -> expensiveInit(k));\n}';
+  memDb.prepare(`
+    INSERT INTO bug_challenges (id, topic_id, topic_name, title, subtopic, code_snippet, bug_explanation, fixed_code, is_solved)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+  `).run('bug_live_70', 'concurrency', 'Concurrency', 'Check-Then-Act', 'Map', bugStarter, 'Non-atomic', bugFixed);
+
+  const bugSession = { ...unpassedSession, tutorMode: 'bug_hunt', questionId: 'bug_live_70', allowFullDisclosure: false };
+  const bugFlagged = handleUpdateWhiteboard(
+    { action: 'write', title: 'Bug Fix', language: 'java', code: bugFixed },
+    { callId: 'wb_bug_sp', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: bugSession, persistencePort: port }
+  );
+  assert.strictEqual(bugFlagged.result.status, 'DELIVERED_BEHIND_SPOILER_SHIELD');
+  assert.strictEqual(bugFlagged.scheduling, 'WHEN_IDLE');
+  assert.strictEqual(bugFlagged.clientEvent.payload.spoilerShield?.flagged, true);
+
+  const bugStarterOk = handleUpdateWhiteboard(
+    { action: 'write', title: 'Buggy Starter', language: 'java', code: bugStarter },
+    { callId: 'wb_bug_st', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: bugSession, persistencePort: port }
+  );
+  assert.strictEqual(bugStarterOk.result.status, 'SUCCESS');
+  assert.strictEqual(bugStarterOk.clientEvent.payload.spoilerShield, undefined);
+
+  memDb.prepare('UPDATE bug_challenges SET is_solved = 1 WHERE id = ?').run('bug_live_70');
+  const bugSolvedOk = handleUpdateWhiteboard(
+    { action: 'write', title: 'Bug Fix After Solve', language: 'java', code: bugFixed },
+    { callId: 'wb_bug_ok', toolName: 'update_whiteboard', parsedHints: [], liveCoaching: false, session: { ...bugSession, allowFullDisclosure: false }, persistencePort: port }
+  );
+  assert.strictEqual(bugSolvedOk.result.status, 'SUCCESS', 'Solved bug_hunt challenge must bypass Spoiler Shield');
+  assert.strictEqual(bugSolvedOk.clientEvent.payload.spoilerShield, undefined);
 
   console.log('  ✅ Test 2 passed\n');
 }
