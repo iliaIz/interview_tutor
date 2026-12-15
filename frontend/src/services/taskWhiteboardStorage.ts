@@ -45,11 +45,32 @@ function isQuotaError(err: unknown): boolean {
   return e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014;
 }
 
+function isValidRevision(raw: unknown): raw is CodeArtifactRevision {
+  if (!isPlainObject(raw)) return false;
+  return (
+    typeof raw.id === 'string' &&
+    raw.id.length > 0 &&
+    typeof raw.code === 'string' &&
+    typeof raw.index === 'number' &&
+    Number.isFinite(raw.index)
+  );
+}
+
+function capRevisions(revs: CodeArtifactRevision[], maxTotal: number = 30): CodeArtifactRevision[] {
+  if (!Array.isArray(revs)) return [];
+  const valid = revs.filter(isValidRevision);
+  if (valid.length <= maxTotal) return valid;
+  const pinned = valid.filter((r) => Boolean(r.isPinned)).slice(-20);
+  const unpinnedBudget = Math.max(0, maxTotal - pinned.length);
+  const unpinned = valid.filter((r) => !r.isPinned).slice(-unpinnedBudget);
+  return [...pinned, ...unpinned].sort((a, b) => a.index - b.index);
+}
+
 function isValidEntry(raw: unknown, expectedKey: string): raw is TaskWhiteboardEntry {
   if (!isPlainObject(raw)) return false;
   if (typeof raw.entityKey !== 'string' || raw.entityKey !== expectedKey || !raw.entityKey.trim()) return false;
   if (typeof raw.lastOpenedAt !== 'number' || !Number.isFinite(raw.lastOpenedAt)) return false;
-  if (!Array.isArray(raw.codeRevisions)) return false;
+  if (!Array.isArray(raw.codeRevisions) || !raw.codeRevisions.every(isValidRevision)) return false;
   if (raw.activeRevisionId !== null && typeof raw.activeRevisionId !== 'string') return false;
   if (raw.activeWhiteboardState !== null && !isPlainObject(raw.activeWhiteboardState)) return false;
   return true;
@@ -96,7 +117,14 @@ function writeMapSafe(
       const oldest = Object.entries(working)
         .filter(([k]) => !protectedEntityKey || k !== protectedEntityKey)
         .sort(([, a], [, b]) => a.lastOpenedAt - b.lastOpenedAt)[0];
-      if (!oldest) return false;
+      if (!oldest) {
+        const active = protectedEntityKey ? working[protectedEntityKey] : undefined;
+        if (active && active.codeRevisions.length > 3) {
+          working[protectedEntityKey!] = { ...active, codeRevisions: active.codeRevisions.slice(-3) };
+          continue;
+        }
+        return false;
+      }
       delete working[oldest[0]];
     }
   }
@@ -183,7 +211,7 @@ export function saveTaskWhiteboardEntry(
   const entry: TaskWhiteboardEntry = {
     entityKey: trimmedKey,
     lastOpenedAt: effectiveNow,
-    codeRevisions: Array.isArray(snapshot.codeRevisions) ? snapshot.codeRevisions : [],
+    codeRevisions: capRevisions(snapshot.codeRevisions),
     activeRevisionId: snapshot.activeRevisionId ?? null,
     activeWhiteboardState: snapshot.activeWhiteboardState ?? null
   };

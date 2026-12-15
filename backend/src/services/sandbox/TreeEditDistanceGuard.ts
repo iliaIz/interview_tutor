@@ -1,4 +1,6 @@
 import {
+  buildStarterSymbolSet,
+  extractDomainContext,
   extractRawTokens,
   hasActionableSolutionDelta,
   isDomainBoundSnippet,
@@ -35,6 +37,7 @@ export interface RawSnippetGuardResult {
 }
 
 const MIN_DELTA_TOKENS = 8;
+const MAX_LEVENSHTEIN_TOKENS = 1600;
 const VERBATIM_ANALOGY_OVERRIDE_THRESHOLD = 0.80;
 
 function toSimilarityPercent(similarity: number): number {
@@ -96,10 +99,14 @@ export class TreeEditDistanceGuard {
     return prev[n];
   }
 
-  private static tokenSimilarity(tokensA: string[], tokensB: string[]): number {
+  private static tokenSimilarity(tokensA: string[], tokensB: string[], minThreshold: number = 0): number {
     if (tokensA.length === 0 || tokensB.length === 0) return 0.0;
-    const maxLen = Math.max(tokensA.length, tokensB.length);
-    const dist = this.tokenLevenshtein(tokensA, tokensB);
+    const boundedA = tokensA.length > MAX_LEVENSHTEIN_TOKENS ? tokensA.slice(0, MAX_LEVENSHTEIN_TOKENS) : tokensA;
+    const boundedB = tokensB.length > MAX_LEVENSHTEIN_TOKENS ? tokensB.slice(0, MAX_LEVENSHTEIN_TOKENS) : tokensB;
+    const minLen = Math.min(boundedA.length, boundedB.length);
+    const maxLen = Math.max(boundedA.length, boundedB.length);
+    if (minThreshold > 0 && minLen / maxLen < minThreshold) return 0.0;
+    const dist = this.tokenLevenshtein(boundedA, boundedB);
     return Math.max(0.0, 1.0 - dist / maxLen);
   }
 
@@ -136,6 +143,8 @@ export class TreeEditDistanceGuard {
     }
 
     const snDeltaNorm = normalizeRawTokens(snDeltaRaw);
+    const snDomainCtx = extractDomainContext(rawSnippet);
+    const starterSyms = buildStarterSymbolSet(starterSources);
     let maxSimilarity = 0;
     let anyDomainBound = false;
 
@@ -145,31 +154,30 @@ export class TreeEditDistanceGuard {
       if (!hasActionableSolutionDelta(snDeltaRaw, tgDeltaRaw)) continue;
 
       const tgDeltaNorm = normalizeRawTokens(tgDeltaRaw);
-      const sim = this.tokenSimilarity(snDeltaNorm, tgDeltaNorm);
+      const sim = this.tokenSimilarity(snDeltaNorm, tgDeltaNorm, threshold);
       if (sim > maxSimilarity) maxSimilarity = sim;
+      if (sim < threshold) continue;
 
-      const domainBound = isDomainBoundSnippet(rawSnippet, target, starterSources);
+      const domainBound = isDomainBoundSnippet(rawSnippet, target, starterSyms, snDomainCtx);
       if (domainBound) anyDomainBound = true;
 
-      if (sim >= threshold) {
-        if (domainBound) {
-          return {
-            leakDetected: true,
-            maxSimilarity,
-            similarityPercent: toSimilarityPercent(maxSimilarity),
-            domainBoundMatch: true
-          };
-        }
-        const verbatimSim = this.tokenSimilarity(snDeltaRaw, tgDeltaRaw);
-        if (verbatimSim >= VERBATIM_ANALOGY_OVERRIDE_THRESHOLD) {
-          const effectiveSim = Math.max(maxSimilarity, verbatimSim);
-          return {
-            leakDetected: true,
-            maxSimilarity: effectiveSim,
-            similarityPercent: toSimilarityPercent(effectiveSim),
-            domainBoundMatch: false
-          };
-        }
+      if (domainBound) {
+        return {
+          leakDetected: true,
+          maxSimilarity,
+          similarityPercent: toSimilarityPercent(maxSimilarity),
+          domainBoundMatch: true
+        };
+      }
+      const verbatimSim = this.tokenSimilarity(snDeltaRaw, tgDeltaRaw, VERBATIM_ANALOGY_OVERRIDE_THRESHOLD);
+      if (verbatimSim >= VERBATIM_ANALOGY_OVERRIDE_THRESHOLD) {
+        const effectiveSim = Math.max(maxSimilarity, verbatimSim);
+        return {
+          leakDetected: true,
+          maxSimilarity: effectiveSim,
+          similarityPercent: toSimilarityPercent(effectiveSim),
+          domainBoundMatch: false
+        };
       }
     }
 
@@ -201,7 +209,7 @@ export class TreeEditDistanceGuard {
       };
     }
 
-    const codeBlockRegex = /```(java|typescript|javascript|sql)?\s*([\s\S]*?)```/gi;
+    const codeBlockRegex = /```(java|typescript|javascript|sql)?[ \t]*(?:\r?\n)?([\s\S]*?)```/gi;
     let leakDetected = false;
     let maxSimilarity = 0.0;
     let matchedSnippetsCount = 0;

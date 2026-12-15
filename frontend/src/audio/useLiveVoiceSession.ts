@@ -7,6 +7,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { NativeLiveVoiceEngine } from './NativeLiveVoiceEngine';
+import type { VoiceInternalState } from './LiveVoiceStateMachine';
 import { useAppStore } from '../store/useAppStore';
 import { useHrSimulatorStore } from '../store/useHrSimulatorStore';
 import { resolveLiveSessionConfig } from './voiceConfigResolver';
@@ -145,6 +146,7 @@ export function useLiveVoiceSession(options: UseLiveVoiceSessionOptions = {}): U
   useEffect(() => { optionsRef.current = options; }, [options]);
 
   const [state, setState] = useState<VoiceEngineState>('IDLE');
+  const [internalState, setInternalState] = useState<VoiceInternalState>('IDLE');
   const [vadActive, setVadActive] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -159,8 +161,9 @@ export function useLiveVoiceSession(options: UseLiveVoiceSessionOptions = {}): U
 
   if (!engineRef.current) {
     engineRef.current = new NativeLiveVoiceEngine({
-      onStateChange: (newState) => {
+      onStateChange: (newState, nextInternalState) => {
         setState(newState);
+        setInternalState(nextInternalState ?? engineRef.current?.getSnapshot().internalState ?? 'IDLE');
         if (newState === 'IDLE' || newState === 'COMPLETED') {
           vadActiveRef.current = false;
           setVadActive(false);
@@ -288,6 +291,6 @@ export function useLiveVoiceSession(options: UseLiveVoiceSessionOptions = {}): U
     isRecording: isListening,
     isMuted,
     isUserSpeaking: vadActive,
-    isPauseHolding: state === 'AI_THINKING' || state === 'COMMITTING'
+    isPauseHolding: internalState === 'AI_THINKING' || internalState === 'COMMITTING'
   };
 }

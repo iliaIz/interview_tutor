@@ -146,8 +146,11 @@ export class ChallengeGroundTruthService {
         const track = (typeof row.track === 'string' && row.track.trim()) || (typeof manifest?.track === 'string' && manifest.track.trim()) || '';
         return { canonicalId: row.id, track, manifest };
       }
-    } catch (err) {
-      console.warn('[ChallengeGroundTruthService] Failed to query coding_challenges:', err);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (!msg.includes('no such table')) {
+        console.warn('[ChallengeGroundTruthService] Failed to query coding_challenges:', err);
+      }
     }
     const fallback = this.getCatalogChallenges().find((c) => c.id === normalized || c.slug === normalized);
     return fallback ? { canonicalId: fallback.id, track: typeof fallback.track === 'string' ? fallback.track.trim() : '', manifest: fallback } : null;

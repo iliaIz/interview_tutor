@@ -155,7 +155,7 @@ export function extractDomainContext(code: string): DomainContext {
   const identifiers = new Set<string>();
   const symbols = new Set<string>();
   for (const match of noComments.matchAll(/\bpackage\s+([a-zA-Z_][\w.]*)\s*;/g)) packages.add(match[1]);
-  for (const match of noComments.matchAll(/"([a-z]+(?:\.[a-z_][a-zA-Z0-9_]*){2,})[^"]*"/g)) packages.add(match[1]);
+  for (const match of noComments.matchAll(/"([a-z]+(?:\.[a-z_][a-zA-Z0-9_]*){2,})[^"\r\n]*"/g)) packages.add(match[1]);
   for (const match of noComments.matchAll(/\b(?:class|interface|record|enum)\s+([A-Z][a-zA-Z0-9_]*)/g)) types.add(match[1]);
   const bodyWithoutImports = noComments.replace(/^\s*(?:package|import)\b[^;]*;/gm, ' ');
   for (const tok of extractRawTokens(bodyWithoutImports)) {
@@ -185,14 +185,26 @@ function packagesOverlap(a: Set<string>, b: Set<string>): boolean {
   return false;
 }
 
-export function isDomainBoundSnippet(rawSnippet: string, targetSolution: string, starterSources: string[]): boolean {
-  const snCtx = extractDomainContext(rawSnippet);
-  const tgCtx = extractDomainContext(targetSolution);
+export function buildStarterSymbolSet(starterSources: string[]): Set<string> {
   const starterSyms = new Set<string>();
   for (const st of starterSources) {
     if (!st || !st.trim()) continue;
     for (const sym of extractDomainContext(st).symbols) starterSyms.add(sym);
   }
+  return starterSyms;
+}
+
+export function isDomainBoundSnippet(
+  rawSnippet: string,
+  targetSolution: string,
+  starterSourcesOrSyms: string[] | Set<string>,
+  precomputedRawCtx?: DomainContext
+): boolean {
+  const snCtx = precomputedRawCtx ?? extractDomainContext(rawSnippet);
+  const tgCtx = extractDomainContext(targetSolution);
+  const starterSyms = starterSourcesOrSyms instanceof Set
+    ? starterSourcesOrSyms
+    : buildStarterSymbolSet(starterSourcesOrSyms);
   const hasSharedNovel = Array.from(snCtx.symbols).some((sym) => tgCtx.symbols.has(sym) && !starterSyms.has(sym));
   const hasSharedIdentifier = Array.from(snCtx.identifiers).some((id) => tgCtx.identifiers.has(id));
   const hasSharedDomain = Array.from(snCtx.symbols).some((sym) => tgCtx.symbols.has(sym));

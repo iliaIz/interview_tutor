@@ -158,7 +158,7 @@ export interface VoiceEvaluationResult {
 }
 
 export interface VoiceEngineCallbacks {
-  onStateChange?: (state: VoiceEngineState) => void;
+  onStateChange?: (state: VoiceEngineState, internalState?: VoiceInternalState) => void;
   onTranscriptDelta?: (role: 'ai' | 'user' | 'system', text: string) => void;
   onDialogueTurnsUpdate?: (turns: DialogueTurnItem[]) => void;
   onAudioLevel?: (rmsDb: number) => void;

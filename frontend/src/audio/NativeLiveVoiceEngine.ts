@@ -37,9 +37,11 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
   private currentAiTurnAccumulator = '';
   private pendingEvaluation: VoiceEvaluationResult | null = null;
   private hasPendingEvaluationDrain = false;
+  private lastTactileBargeInSentEpoch = 0;
+  private suppressStaleInterruptEcho = false;
 
   constructor(private callbacks: VoiceEngineCallbacks = {}, ports: VoiceEnginePorts = {}) {
-    this.fsm = new LiveVoiceStateMachine((pubState) => this.callbacks.onStateChange?.(pubState));
+    this.fsm = new LiveVoiceStateMachine((pubState, internalState) => this.callbacks.onStateChange?.(pubState, internalState));
     this.turnManager = new DialogueTurnManager((turns) => this.callbacks.onDialogueTurnsUpdate?.(turns));
     this.transport = ports.transport ?? createBrowserTransportPort();
     this.audio = ports.audio ?? createBrowserAudioIOPort();
@@ -111,6 +113,8 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     this.pendingEvaluation = null;
     this.hasPendingEvaluationDrain = false;
     this.isAudioMutexLocked = false;
+    this.lastTactileBargeInSentEpoch = 0;
+    this.suppressStaleInterruptEcho = false;
     this.fsm.transition({ type: 'DISCONNECT' });
   }
 
@@ -131,10 +135,15 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     switch (command.type) {
       case 'COMMIT_TURN': this.commitSpokenTurn(); break;
       case 'BARGE_IN': this.handleBargeInInterruption(command.source ?? 'tactile'); break;
-      case 'CENTRAL_ACTION':
-        if (this.getState() === 'AI_SPEAKING') this.handleBargeInInterruption('tactile');
-        else if (this.getState() === 'LISTENING') this.commitSpokenTurn();
+      case 'CENTRAL_ACTION': {
+        const internal = this.fsm.getInternalState();
+        if (this.getState() === 'AI_SPEAKING' || internal === 'COMMITTING' || internal === 'AI_THINKING') {
+          this.handleBargeInInterruption('tactile');
+        } else if (this.getState() === 'LISTENING') {
+          this.commitSpokenTurn();
+        }
         break;
+      }
       case 'SEND_TEXT': this.sendTextMessage(command.text, command.displayText); break;
       case 'SEND_FRAME': if (this.connection?.isOpen()) this.connection.send(JSON.stringify(command.frame)); break;
       case 'SET_MUTED': this.isMuted = command.muted; this.audio.setMuted(command.muted); break;
@@ -169,14 +178,20 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
   private handleBargeInInterruption(source: 'tactile' | 'acoustic' = 'tactile'): void {
     this.audio.interruptPlayout();
     this.isServerTurnComplete = true;
+    this.suppressStaleInterruptEcho = false;
     if (this.connection?.isOpen()) {
       this.connection.send(JSON.stringify({ type: 'barge_in', bargeIn: true, bargeInType: source, source }));
+      if (source === 'tactile') this.lastTactileBargeInSentEpoch = Date.now();
     }
     this.resetTurnCustody({ type: 'BARGE_IN_TRIGGERED', source }, '🎙️ Перебивание активно: говорите в микрофон...');
   }
 
   private sendTextMessage(text: string, displayText?: string): void {
     if (!text.trim()) return;
+    if (this.lastTactileBargeInSentEpoch > 0 && Date.now() - this.lastTactileBargeInSentEpoch < 2000) {
+      this.suppressStaleInterruptEcho = true;
+    }
+    this.lastTactileBargeInSentEpoch = 0;
     this.isServerTurnComplete = false;
     this.turnManager.appendTurn('user', displayText || text);
     this.fsm.transition({ type: 'COMMIT_TRIGGERED' });
@@ -262,6 +277,7 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     if ((turn.hasAudio && turn.audioChunks.length > 0) || turn.hasModelTurn) {
       this.isSessionReady = true;
       this.isServerTurnComplete = false;
+      this.suppressStaleInterruptEcho = false;
       this.supervisor.setAwaitingToolSpeech(false);
       this.supervisor.clearSafetyTimer();
       this.fsm.transition({ type: 'FIRST_AUDIO_RECEIVED' });
@@ -270,6 +286,11 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     }
 
     if (turn.isInterrupted) {
+      if (this.suppressStaleInterruptEcho && this.fsm.getInternalState() === 'COMMITTING') {
+        this.suppressStaleInterruptEcho = false;
+        return;
+      }
+      this.suppressStaleInterruptEcho = false;
       this.audio.interruptPlayout();
       this.isServerTurnComplete = true;
       this.unlockCandidateTurn();
@@ -277,6 +298,7 @@ export class NativeLiveVoiceEngine implements ILiveVoiceEngine {
     }
 
     if (turn.isTurnDone) {
+      this.suppressStaleInterruptEcho = false;
       this.isSessionReady = true;
       if (turn.interactionStatus === 'IN_PROGRESS') return;
       this.isServerTurnComplete = true;

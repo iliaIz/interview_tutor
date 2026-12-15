@@ -46,6 +46,9 @@ export const PracticeArena: React.FC = () => {
 
   React.useEffect(() => {
     hydrateTaskWhiteboard(currentUserId, whiteboardEntityKey);
+  }, [currentUserId, whiteboardEntityKey, hydrateTaskWhiteboard]);
+
+  React.useEffect(() => {
     clearFocus();
     if (activeTransactionLabScenarioId !== null) {
       initChallengeContext('transactions', 'Spring Transactions Lab');
@@ -60,13 +63,10 @@ export const PracticeArena: React.FC = () => {
       setActiveContext(null);
     }
   }, [
-    currentUserId,
-    whiteboardEntityKey,
     activePracticeChallenge?.id,
     activeTransactionLabScenarioId,
     initChallengeContext,
     setActiveContext,
-    hydrateTaskWhiteboard,
     clearFocus
   ]);
 

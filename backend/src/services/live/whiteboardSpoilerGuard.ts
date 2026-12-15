@@ -129,17 +129,26 @@ export function evaluateLiveWhiteboardSpoiler(
     }
   } else if (isPractice) {
     const userId = normalizeUserId(session.userId);
+    let resolvedViaInspect = false;
     if (!allowDisclosure && port?.inspectChallengeGroundTruth) {
       const check = port.inspectChallengeGroundTruth(challengeId, userId, { disclosureIntent: 'internal_verification', includeMutants: false });
-      if (check.available && check.challengeStatus === 'PASSED') allowDisclosure = session.allowFullDisclosure = true;
+      if (check.available) {
+        resolvedViaInspect = true;
+        if (check.challengeStatus === 'PASSED') {
+          allowDisclosure = session.allowFullDisclosure = true;
+        } else {
+          targetSolutions = Array.from(new Set(check.referenceSolutionFiles.map((f) => f.content)));
+          starterSources = port?.getChallengeStarterSources ? port.getChallengeStarterSources(challengeId) : ChallengeGroundTruthService.getStarterSources(challengeId);
+        }
+      }
     }
-    if (!allowDisclosure) {
+    if (!allowDisclosure && !resolvedViaInspect) {
       const status = port?.getChallengeSubmissionStatus
         ? port.getChallengeSubmissionStatus(challengeId, userId)
         : !port ? ChallengeGroundTruthService.getSubmissionStatus(challengeId, userId) : 'NOT_STARTED';
       if (status === 'PASSED') allowDisclosure = session.allowFullDisclosure = true;
     }
-    if (!allowDisclosure) {
+    if (!allowDisclosure && !resolvedViaInspect) {
       targetSolutions = port?.getChallengeTargetSolutions ? port.getChallengeTargetSolutions(challengeId) : ChallengeGroundTruthService.getTargetSolutions(challengeId);
       starterSources = port?.getChallengeStarterSources ? port.getChallengeStarterSources(challengeId) : ChallengeGroundTruthService.getStarterSources(challengeId);
     }

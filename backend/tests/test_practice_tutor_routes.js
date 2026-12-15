@@ -1365,6 +1365,47 @@ async function run() {
         assert.strictEqual(sqlAnaWbs[0].whiteboard.spoilerShield, undefined, 'Unrelated SQL analogy must pass without Spoiler Shield');
         assert.strictEqual(JSON.parse(sqlAnaHop2.messages.find((m) => m.tool_call_id === 'call_sql_ana').content).status, 'SUCCESS');
 
+        // 14d. Anti-spoiler cannot be bypassed on POST /chat via client persona='junior_explainer' & assistanceLevel=1
+        let juniorStep = 0;
+        llmGateway.streamChatEvents = async function* () {
+          juniorStep++;
+          if (juniorStep === 1) {
+            yield {
+              type: 'tool_calls',
+              calls: [
+                {
+                  id: 'call_junior_bypass',
+                  name: 'update_whiteboard',
+                  argumentsJson: JSON.stringify({
+                    action: 'write',
+                    title: 'Bypass Attempt',
+                    language: 'java',
+                    code: 'public Value getOrCreate(String key) {\n  return map.computeIfAbsent(key, k -> expensiveInit(k));\n}'
+                  })
+                }
+              ]
+            };
+            return;
+          }
+          yield { type: 'delta', delta: 'Проверь потокобезопасность.' };
+        };
+        const juniorBypassRes = await postJson('/chat', {
+          ...normalizeIncidentsContext({
+            bugId: 'bug_spec70_unsolved',
+            title: 'Spec 70 Unsolved Bug',
+            topic: 'concurrency',
+            buggyCode: 'if (!map.containsKey(key)) { map.put(key, expensiveInit(key)); }',
+            tutorRole: 'code_review'
+          }),
+          persona: 'junior_explainer',
+          assistanceLevel: 1,
+          messages: [{ role: 'user', content: 'Покажи фикс' }],
+          stream: true
+        });
+        const juniorWbs = parseFrames(await juniorBypassRes.text()).filter((f) => f.whiteboard);
+        assert.strictEqual(juniorWbs.length, 1);
+        assert.strictEqual(juniorWbs[0].whiteboard.spoilerShield?.flagged, true, 'junior_explainer must NOT bypass Spoiler Shield on unsolved Bug Hunt');
+
         console.log('✅ Spec 70 T2 Text SSE progressive Spoiler Shield & analogy parity: PASSED');
       } finally {
         llmGateway.streamChatEvents = origStreamChatEvents;

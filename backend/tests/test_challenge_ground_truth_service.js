@@ -441,6 +441,7 @@ function runSpec70DifferentialMatrixTests() {
   ];
 
   const matrixDb = new Database(':memory:');
+  DatabaseBootstrap.initSchema(matrixDb);
   const matrixSvc = new ChallengeGroundTruthService(matrixDb, () => katas);
   const startedAt = Date.now();
 

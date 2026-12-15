@@ -142,8 +142,9 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
         const lastRev = currentRevs[currentRevs.length - 1];
         const prevFlagged = Boolean(lastRev?.spoilerShield?.flagged);
         const nextFlagged = Boolean(nextSpoilerShield?.flagged);
+        const isReFlagAfterReveal = Boolean(nextFlagged && lastRev?.spoilerShield?.revealedByUser);
 
-        if (!lastRev || lastRev.code !== wb.code || prevFlagged !== nextFlagged) {
+        if (!lastRev || lastRev.code !== wb.code || prevFlagged !== nextFlagged || isReFlagAfterReveal) {
           const nextIndex = (lastRev ? lastRev.index : 0) + 1;
           const revId = `rev_${Date.now().toString(36)}_${nextIndex}`;
           const newRev: CodeArtifactRevision = {
@@ -166,15 +167,13 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
           };
         }
 
-        if (lastRev?.spoilerShield) {
-          return {
-            ...newState,
-            activeWhiteboardState: {
-              ...normalizedWb,
-              spoilerShield: lastRev.spoilerShield
-            }
-          };
-        }
+        return {
+          ...newState,
+          activeRevisionId: lastRev.id,
+          ...(lastRev.spoilerShield
+            ? { activeWhiteboardState: { ...normalizedWb, spoilerShield: lastRev.spoilerShield } }
+            : {})
+        };
       }
       return newState;
     });
@@ -196,9 +195,10 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
       });
 
       if (matchedRev) {
+        const hasActiveMatch = currentRevs.some((r) => r.id === state.activeRevisionId);
         const isActive =
           state.activeRevisionId === revisionId ||
-          (!state.activeRevisionId && currentRevs[currentRevs.length - 1]?.id === revisionId);
+          (!hasActiveMatch && currentRevs[currentRevs.length - 1]?.id === revisionId);
         const nextActiveWb: WhiteboardState | null =
           isActive && state.activeWhiteboardState
             ? { ...state.activeWhiteboardState, spoilerShield: (matchedRev as CodeArtifactRevision).spoilerShield }

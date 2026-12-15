@@ -305,6 +305,31 @@ async function testVoiceSpoilerRegeneration(): Promise<void> {
     assert.strictEqual(newFrames.length, 2, 'Must transmit barge_in followed by clientContent on same WS');
     assert.strictEqual(newFrames[0].type, 'barge_in');
     assert.ok(newFrames[1].clientContent?.turns?.[0]?.parts?.[0]?.text.includes('com.example.shop.orders'));
+    assert.strictEqual(engine.getSnapshot().internalState, 'COMMITTING');
+
+    // Delayed backend barge_in echo ({ serverContent: { interrupted: true } }) MUST NOT prematurely unlock COMMITTING
+    transport.emitServerMessage({ serverContent: { interrupted: true } });
+    assert.strictEqual(
+      engine.getSnapshot().internalState,
+      'COMMITTING',
+      'Stale interrupted echo must not cancel newly committed regen turn'
+    );
+
+    // Pause-holding / COMMITTING recovery via CENTRAL_ACTION must also send barge_in
+    const pauseBefore = transport.sentPayloads.length;
+    regenerateWhiteboardWithVoice({
+      isConnected: true,
+      isAiSpeaking: false,
+      isPauseHolding: true,
+      handleInteraction: () => engine.dispatch({ type: 'CENTRAL_ACTION' }),
+      sendTextMessage: (text, displayText) => engine.dispatch({ type: 'SEND_TEXT', text, displayText }),
+      artifactTitle: 'ArchUnit',
+      language: 'java'
+    });
+    const pauseFrames = transport.sentPayloads.slice(pauseBefore).map((raw) => JSON.parse(raw));
+    assert.strictEqual(pauseFrames.length, 2);
+    assert.strictEqual(pauseFrames[0].type, 'barge_in');
+    assert.ok(pauseFrames[1].clientContent?.turns?.[0]?.parts?.[0]?.text);
     engine.disconnect();
   }
 
@@ -313,10 +338,9 @@ async function testVoiceSpoilerRegeneration(): Promise<void> {
     const fakeTransport = new FakeTutorTransport();
     const tutorStore = createPracticeTutorStore(fakeTransport);
     const activeCtx: TutorActiveContext = normalizePracticeContext({
-      arena: 'practice',
-      entityId: 'rev_06',
-      entityTitle: 'REV-06: ArchUnit Package Slices',
-      domain: 'testing',
+      kataId: 'rev_06',
+      kataTitle: 'REV-06: ArchUnit Package Slices',
+      kataCategory: 'testing',
       persona: 'middle_scaffold',
       assistanceLevel: 2
     });
@@ -607,9 +631,16 @@ function testTaskWhiteboardStorageAndHydration(): void {
       },
       t0
     );
-    // Inject malformed entry into storage to ensure read-time pruning removes it
+    // Inject malformed entry & corrupted revision element into storage to ensure read-time pruning removes them
     const ttlRaw = JSON.parse(store.get(getStorageKey('user_ttl')) || '{}');
     ttlRaw['corrupt:bad'] = { entityKey: 'corrupt:bad', lastOpenedAt: 'NaN' };
+    ttlRaw['corrupt:rev_arr'] = {
+      entityKey: 'corrupt:rev_arr',
+      lastOpenedAt: t0,
+      codeRevisions: [null, { id: 123 }],
+      activeRevisionId: null,
+      activeWhiteboardState: null
+    };
     store.set(getStorageKey('user_ttl'), JSON.stringify(ttlRaw));
 
     // Access Task A at day 5 -> refreshes lastOpenedAt to t0 + 5d
@@ -625,6 +656,7 @@ function testTaskWhiteboardStorageAndHydration(): void {
     const prunedRaw = JSON.parse(store.get(getStorageKey('user_ttl')) || '{}');
     assert.strictEqual(prunedRaw['practice_tx:tx_09'], undefined, 'Expired Task C must be evicted on read');
     assert.strictEqual(prunedRaw['corrupt:bad'], undefined, 'Malformed entry must be pruned on read');
+    assert.strictEqual(prunedRaw['corrupt:rev_arr'], undefined, 'Corrupted codeRevisions element entry must be pruned on read');
     assert.ok(prunedRaw['practice:rev_06'], 'Refreshed Task A must survive');
 
     appStore.hydrateTaskWhiteboard('user_ttl', 'practice:rev_06', tExpired);

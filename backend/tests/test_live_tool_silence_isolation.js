@@ -6,6 +6,8 @@
  * 3. Verified isolation against false "Я тебя не расслышала" voice prompts.
  */
 
+process.env.DB_PATH = ':memory:';
+
 const http = require('http');
 const assert = require('assert');
 const { WebSocketServer, WebSocket } = require('ws');
