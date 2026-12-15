@@ -6,6 +6,11 @@
 
 import { StateCreator } from 'zustand';
 import {
+  hydrateTaskWhiteboardEntry,
+  normalizeTaskWhiteboardUserId,
+  saveTaskWhiteboardEntry
+} from '../../services/taskWhiteboardStorage';
+import {
   buildRevealedSpoilerShield,
   pruneCodeRevisionsWithNonEviction,
   sanitizeIncomingSpoilerShield,
@@ -31,7 +36,14 @@ export interface WhiteboardSlice {
   codeRevisions: CodeArtifactRevision[];
   activeRevisionId: string | null;
   activeIdeRevisionId: string | null;
+  activeWhiteboardUserId: string | null;
+  activeWhiteboardEntityKey: string | null;
 
+  hydrateTaskWhiteboard: (
+    userId: string | null | undefined,
+    entityKey: string | null,
+    now?: number
+  ) => void;
   setWhiteboardState: (wb: WhiteboardState | null) => void;
   setIsWhiteboardOpen: (open: boolean) => void;
   setHasUnreadWhiteboard: (unread: boolean) => void;
@@ -45,16 +57,66 @@ export interface WhiteboardSlice {
   clearCodeRevisions: () => void;
 }
 
-export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> = (set) => ({
-  activeWhiteboardState: null,
-  isWhiteboardOpen: false,
-  hasUnreadWhiteboard: false,
-  codeRevisions: [],
-  activeRevisionId: null,
-  activeIdeRevisionId: null,
+export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> = (set, get) => {
+  const updateAndPersist = (updater: (state: any) => any) => {
+    const prev = get();
+    set(updater);
+    const next = get();
+    if (next !== prev && next.activeWhiteboardEntityKey) {
+      saveTaskWhiteboardEntry(next.activeWhiteboardUserId, next.activeWhiteboardEntityKey, {
+        codeRevisions: next.codeRevisions,
+        activeRevisionId: next.activeRevisionId,
+        activeWhiteboardState: next.activeWhiteboardState
+      });
+    }
+  };
 
-  setWhiteboardState: (wb) => {
-    set((state: any) => {
+  return {
+    activeWhiteboardState: null,
+    isWhiteboardOpen: false,
+    hasUnreadWhiteboard: false,
+    codeRevisions: [],
+    activeRevisionId: null,
+    activeIdeRevisionId: null,
+    activeWhiteboardUserId: null,
+    activeWhiteboardEntityKey: null,
+
+    hydrateTaskWhiteboard: (userId, entityKey, now) => {
+      const trimmedKey = typeof entityKey === 'string' ? entityKey.trim() : '';
+      if (!trimmedKey) {
+        set({
+          codeRevisions: [],
+          activeRevisionId: null,
+          activeIdeRevisionId: null,
+          activeWhiteboardState: null,
+          isWhiteboardOpen: false,
+          hasUnreadWhiteboard: false,
+          activeWhiteboardUserId: null,
+          activeWhiteboardEntityKey: null
+        });
+        return;
+      }
+
+      const normalizedUserId = normalizeTaskWhiteboardUserId(userId);
+      const entry = hydrateTaskWhiteboardEntry(normalizedUserId, trimmedKey, now);
+      const restoredRevisions = Array.isArray(entry?.codeRevisions) ? entry.codeRevisions : [];
+      const restoredWhiteboardState = entry?.activeWhiteboardState ?? null;
+      const restoredActiveRevisionId = entry?.activeRevisionId ?? null;
+
+      set({
+        codeRevisions: restoredRevisions,
+        activeRevisionId: restoredActiveRevisionId,
+        activeIdeRevisionId: null,
+        activeWhiteboardState: restoredWhiteboardState,
+        isWhiteboardOpen: Boolean(restoredWhiteboardState && restoredWhiteboardState.action !== 'clear'),
+        hasUnreadWhiteboard: false,
+        activeWhiteboardUserId: normalizedUserId,
+        activeWhiteboardEntityKey: trimmedKey
+      });
+    },
+
+    setWhiteboardState: (wb) => {
+      updateAndPersist((state: any) => {
       if (!wb) {
         return {
           activeWhiteboardState: null,
@@ -123,7 +185,7 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
   markWhiteboardRead: () => set({ hasUnreadWhiteboard: false }),
 
   revealWhiteboardRevision: (revisionId) => {
-    set((state: any) => {
+    updateAndPersist((state: any) => {
       const currentRevs: CodeArtifactRevision[] = state.codeRevisions || [];
       let matchedRev: CodeArtifactRevision | null = null;
 
@@ -166,7 +228,7 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
 
   addCodeRevision: ({ title, language = 'java', code, author = 'ai' }) => {
     if (!code || !code.trim()) return;
-    set((state: any) => {
+    updateAndPersist((state: any) => {
       const currentRevs = state.codeRevisions || [];
       const lastRev = currentRevs[currentRevs.length - 1];
       if (lastRev && lastRev.code === code) return state;
@@ -191,7 +253,7 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
   },
 
   setActiveRevision: (id) => {
-    set((state: any) => {
+    updateAndPersist((state: any) => {
       const revs = state.codeRevisions || [];
       const targetRev = revs.find((r: any) => r.id === id);
       if (!targetRev) {
@@ -218,7 +280,7 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
 
   updateIdeTrackedContent: (content) => {
     if (typeof content !== 'string') return;
-    set((state: any) => {
+    updateAndPersist((state: any) => {
       const currentRevs = state.codeRevisions || [];
       const trackedId = state.activeIdeRevisionId;
       const existingIdx = trackedId ? currentRevs.findIndex((r: any) => r.id === trackedId) : -1;
@@ -287,7 +349,7 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
   },
 
   checkoutRevisionToIde: (revisionId) => {
-    set((state: any) => {
+    updateAndPersist((state: any) => {
       const revs = state.codeRevisions || [];
       const target = revs.find((r: any) => r.id === revisionId);
       if (!target) return state;
@@ -313,4 +375,5 @@ export const createWhiteboardSlice: StateCreator<any, [], [], WhiteboardSlice> =
     activeWhiteboardState: null,
     hasUnreadWhiteboard: false
   })
-});
+  };
+};

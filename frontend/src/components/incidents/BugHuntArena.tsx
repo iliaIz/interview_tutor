@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, ChevronLeft, ChevronRight, Radio, Sparkles } from 'lucide-react';
 import { normalizeIncidentsContext } from '@interview-prep/shared/tutor';
 import { useAppStore } from '../../store/useAppStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
 import { useSelectionFocusStore } from '../../store/useSelectionFocusStore';
 import { BugChallenge, BugChallengeCard } from '../BugChallengeCard';
@@ -25,9 +26,10 @@ export const BugHuntArena: React.FC = () => {
   const academyBreadcrumbContext = useAppStore((s) => s.academyBreadcrumbContext);
   const returnToAcademyStep = useAppStore((s) => s.returnToAcademyStep);
   const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
-  const clearCodeRevisions = useAppStore((s) => s.clearCodeRevisions);
+  const hydrateTaskWhiteboard = useAppStore((s) => s.hydrateTaskWhiteboard);
   const setActiveBugHuntChallenge = useAppStore((s) => s.setActiveBugHuntChallenge);
   const bugHuntSolvedSignal = useAppStore((s) => s.bugHuntSolvedSignal);
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'anonymous');
 
   const isTutorOpen = usePracticeTutorStore((s) => s.isOpen);
   const isCopilotStealth = usePracticeTutorStore((s) => s.isCopilotStealth);
@@ -86,13 +88,12 @@ export const BugHuntArena: React.FC = () => {
     }
   }, [toggleOpen]);
 
-  // Reset transient dialogue, voice, revisions, and selection focus when switching challenges
+  // Reset transient dialogue, voice, and selection focus when switching challenges
   useEffect(() => {
     const nextId = challenge?.id ?? null;
     if (lastChallengeIdRef.current !== nextId) {
       lastChallengeIdRef.current = nextId;
       if (isVoiceConnectedRef.current) disconnect();
-      clearCodeRevisions();
       clearFocus();
       if (challenge) {
         initChallengeContext('testing', challenge.title, 'incidents');
@@ -102,16 +103,21 @@ export const BugHuntArena: React.FC = () => {
       }
     }
     setActiveBugHuntChallenge(challenge ?? null);
-  }, [challenge, disconnect, clearCodeRevisions, clearFocus, setActiveBugHuntChallenge, initChallengeContext, toggleOpen]);
+  }, [challenge, disconnect, clearFocus, setActiveBugHuntChallenge, initChallengeContext, toggleOpen]);
+
+  // Hydrate tenant-scoped whiteboard board whenever active challenge or tenant changes
+  useEffect(() => {
+    hydrateTaskWhiteboard(currentUserId, challenge?.id ? `incidents:${challenge.id}` : null);
+  }, [currentUserId, challenge?.id, hydrateTaskWhiteboard]);
 
   // Cleanup cross-arena state when leaving BugHuntArena
   useEffect(() => {
     return () => {
       setActiveBugHuntChallenge(null);
-      clearCodeRevisions();
+      hydrateTaskWhiteboard(useAuthStore.getState().currentUser?.id ?? 'anonymous', null);
       clearFocus();
     };
-  }, [setActiveBugHuntChallenge, clearCodeRevisions, clearFocus]);
+  }, [setActiveBugHuntChallenge, hydrateTaskWhiteboard, clearFocus]);
 
   // Keep TutorActiveContext synchronized with active bug, line selection, and AI role
   useEffect(() => {

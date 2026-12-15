@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 import type { SqlChallenge, SqlExecutionResult, TutorSqlTableSummary } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
 import { useAppStore } from '../../../store/useAppStore';
+import { useAuthStore } from '../../../store/useAuthStore';
 import { useSelectionFocusStore } from '../../../store/useSelectionFocusStore';
 import { usePracticeVoice } from '../../practice/tutor/PracticeVoiceContext';
 import { buildSqlTutorContext } from '../sqlContextBuilder';
@@ -36,7 +37,8 @@ export function useSqlCopilotSync({
   const persona = usePracticeTutorStore((s) => s.persona);
   const assistanceLevel = usePracticeTutorStore((s) => s.assistanceLevel);
   const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
-  const clearCodeRevisions = useAppStore((s) => s.clearCodeRevisions);
+  const hydrateTaskWhiteboard = useAppStore((s) => s.hydrateTaskWhiteboard);
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'anonymous');
   const activeFocus = useSelectionFocusStore((s) => s.activeFocus);
   const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
   const { isConnected: isVoiceConnected, activeEntityKey, syncEditorCode } = usePracticeVoice();
@@ -47,21 +49,24 @@ export function useSqlCopilotSync({
   const activeId = activeChallenge?.id || '';
   useEffect(() => {
     if (!activeChallenge) return;
-    clearCodeRevisions();
     clearFocus();
     initChallengeContext('sql', activeChallenge.title, 'sql_arena');
     onChallengeChangedRef.current(activeChallenge);
-  }, [activeId, activeChallenge?.title, clearCodeRevisions, clearFocus, initChallengeContext]);
+  }, [activeId, activeChallenge?.title, clearFocus, initChallengeContext]);
+
+  useEffect(() => {
+    hydrateTaskWhiteboard(currentUserId, activeId ? `sql_arena:${activeId}` : null);
+  }, [currentUserId, activeId, hydrateTaskWhiteboard]);
 
   useEffect(() => {
     return () => {
-      clearCodeRevisions();
+      hydrateTaskWhiteboard(useAuthStore.getState().currentUser?.id ?? 'anonymous', null);
       clearFocus();
       if (usePracticeTutorStore.getState().activeContext?.arena === 'sql_arena') {
         setActiveContext(null);
       }
     };
-  }, [clearCodeRevisions, clearFocus, setActiveContext]);
+  }, [hydrateTaskWhiteboard, clearFocus, setActiveContext]);
 
   useEffect(() => {
     if (!activeChallenge) return;

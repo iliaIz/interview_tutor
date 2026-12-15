@@ -160,6 +160,8 @@ registerTenantResetListener(() => {
     activeRevisionId: null,
     activeIdeRevisionId: null,
     activeWhiteboardState: null,
+    activeWhiteboardUserId: null,
+    activeWhiteboardEntityKey: null,
     hasUnreadWhiteboard: false,
     currentBatch: [],
     currentQuestionIndex: 0,

@@ -14,6 +14,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { normalizePracticeContext, type TutorActiveContext } from '@interview-prep/shared/tutor';
 import { useAppStore, selectActiveWhiteboardArtifact } from '../src/store/useAppStore';
+import {
+  getStorageKey,
+  hydrateTaskWhiteboardEntry,
+  loadTaskWhiteboardMap,
+  MAX_TASK_WHITEBOARDS,
+  saveTaskWhiteboardEntry,
+  TASK_WHITEBOARD_TTL_MS
+} from '../src/services/taskWhiteboardStorage';
 import { createPracticeTutorStore, usePracticeTutorStore } from '../src/store/usePracticeTutorStore';
 import type { TutorTransportPort, TutorStreamChatRequest } from '../src/store/tutorTransport';
 import {
@@ -439,12 +447,247 @@ function testVoiceAutoTabAndSingleOwner(): void {
   console.log('  ✅ Passed: voice auto-tab focus, unread dot, and single setWhiteboardState owner verified');
 }
 
+function installLocalStorageShim(): {
+  store: Map<string, string>;
+  restore: () => void;
+} {
+  const prevDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = new Map<string, string>();
+  const shim: Storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => {
+      store.clear();
+    },
+    key: (i: number) => Array.from(store.keys())[i] ?? null,
+    get length() {
+      return store.size;
+    }
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: shim,
+    configurable: true,
+    writable: true
+  });
+  return {
+    store,
+    restore: () => {
+      if (prevDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', prevDescriptor);
+      } else {
+        delete (globalThis as any).localStorage;
+      }
+    }
+  };
+}
+
+// ============================================================================
+// T4 Section 4: Per-Task Persistent Boards, Tenant Isolation, 7d TTL & 50-LRU
+// ============================================================================
+function testTaskWhiteboardStorageAndHydration(): void {
+  console.log('\n[T4.1] Per-Task Persistent Boards, Tenant Isolation, 7d TTL & 50-Entry LRU Cap');
+  const { store, restore } = installLocalStorageShim();
+
+  try {
+    const appStore = useAppStore.getState();
+    const baseNow = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    // 1. Task A -> Task B -> Task A switching restores each board + spoilerShield.revealedByUser
+    appStore.hydrateTaskWhiteboard('user_1', 'practice:rev_06', baseNow);
+    appStore.setWhiteboardState({
+      action: 'write',
+      title: 'Task A ArchUnit',
+      language: 'java',
+      code: 'classes().that().resideInAPackage("..orders..")',
+      spoilerShield: { flagged: true, similarityPercent: 78, reason: 'Spoiler A' }
+    });
+    const revA1 = useAppStore.getState().codeRevisions[0];
+    assert.ok(revA1, 'Task A revision must exist');
+    appStore.revealWhiteboardRevision(revA1.id);
+    assert.strictEqual(useAppStore.getState().activeWhiteboardState?.spoilerShield?.revealedByUser, true);
+
+    appStore.hydrateTaskWhiteboard('user_1', 'incidents:bug_42', baseNow + 1000);
+    assert.strictEqual(useAppStore.getState().codeRevisions.length, 0);
+    assert.strictEqual(useAppStore.getState().activeWhiteboardState, null);
+    assert.strictEqual(useAppStore.getState().isWhiteboardOpen, false);
+
+    appStore.setWhiteboardState({
+      action: 'write',
+      title: 'Task B NPE Fix',
+      language: 'java',
+      code: 'Objects.requireNonNull(order);',
+      spoilerShield: { flagged: true, similarityPercent: 84, reason: 'Spoiler B' }
+    });
+    const revB1 = useAppStore.getState().codeRevisions[0];
+    assert.notStrictEqual(revB1.spoilerShield?.revealedByUser, true);
+
+    // Switch back to Task A within 7d
+    appStore.hydrateTaskWhiteboard('user_1', 'practice:rev_06', baseNow + 2 * DAY_MS);
+    const restoredA = useAppStore.getState();
+    assert.strictEqual(restoredA.codeRevisions.length, 1);
+    assert.strictEqual(restoredA.codeRevisions[0].id, revA1.id);
+    assert.strictEqual(restoredA.activeRevisionId, revA1.id);
+    assert.strictEqual(restoredA.activeWhiteboardState?.title, 'Task A ArchUnit');
+    assert.strictEqual(restoredA.codeRevisions[0].spoilerShield?.revealedByUser, true);
+    assert.strictEqual(restoredA.activeWhiteboardState?.spoilerShield?.revealedByUser, true);
+    assert.strictEqual(restoredA.isWhiteboardOpen, true);
+
+    // Switch back to Task B within 7d -> remains blurred
+    appStore.hydrateTaskWhiteboard('user_1', 'incidents:bug_42', baseNow + 2 * DAY_MS + 500);
+    const restoredB = useAppStore.getState();
+    assert.strictEqual(restoredB.codeRevisions.length, 1);
+    assert.strictEqual(restoredB.codeRevisions[0].id, revB1.id);
+    assert.notStrictEqual(restoredB.codeRevisions[0].spoilerShield?.revealedByUser, true);
+    assert.notStrictEqual(restoredB.activeWhiteboardState?.spoilerShield?.revealedByUser, true);
+
+    // 2. Leaving a task (entityKey = null) clears in-memory state WITHOUT wiping localStorage
+    appStore.hydrateTaskWhiteboard('user_1', null);
+    const clearedMem = useAppStore.getState();
+    assert.strictEqual(clearedMem.codeRevisions.length, 0);
+    assert.strictEqual(clearedMem.activeRevisionId, null);
+    assert.strictEqual(clearedMem.activeWhiteboardState, null);
+    assert.strictEqual(clearedMem.isWhiteboardOpen, false);
+    assert.strictEqual(clearedMem.activeWhiteboardEntityKey, null);
+
+    const persistedUser1 = JSON.parse(store.get(getStorageKey('user_1')) || '{}');
+    assert.ok(persistedUser1['practice:rev_06'], 'Task A must remain persisted after leaving task');
+    assert.ok(persistedUser1['incidents:bug_42'], 'Task B must remain persisted after leaving task');
+
+    // 3. Cross-tenant userId isolation (user_1 vs user_2 vs anonymous vs default_user)
+    assert.strictEqual(getStorageKey(null), 'interview_tutor.task_whiteboard.v1:anonymous');
+    assert.strictEqual(getStorageKey(undefined), 'interview_tutor.task_whiteboard.v1:anonymous');
+    assert.strictEqual(getStorageKey('   '), 'interview_tutor.task_whiteboard.v1:anonymous');
+    assert.strictEqual(getStorageKey('default_user'), 'interview_tutor.task_whiteboard.v1:default_user');
+    assert.strictEqual(getStorageKey('user_1'), 'interview_tutor.task_whiteboard.v1:user_1');
+    assert.strictEqual(getStorageKey('user_2'), 'interview_tutor.task_whiteboard.v1:user_2');
+
+    for (const tenant of ['user_1', 'user_2', 'anonymous', 'default_user']) {
+      appStore.hydrateTaskWhiteboard(tenant, 'sql_arena:sql_01', baseNow);
+      appStore.setWhiteboardState({
+        action: 'write',
+        title: `SQL_${tenant}`,
+        language: 'sql',
+        code: `SELECT '${tenant}';`
+      });
+    }
+    for (const tenant of ['user_1', 'user_2', 'anonymous', 'default_user']) {
+      appStore.hydrateTaskWhiteboard(tenant, 'sql_arena:sql_01', baseNow + 100);
+      assert.strictEqual(useAppStore.getState().activeWhiteboardState?.code, `SELECT '${tenant}';`);
+    }
+
+    // 4. 7-Day TTL eviction & refresh-on-access + malformed entry cleanup
+    const t0 = 1_750_000_000_000;
+    saveTaskWhiteboardEntry(
+      'user_ttl',
+      'practice_tx:tx_09',
+      {
+        codeRevisions: [
+          { id: 'tx_r1', index: 1, title: 'Tx C', language: 'java', code: '// tx', timestamp: t0, author: 'ai' }
+        ],
+        activeRevisionId: 'tx_r1',
+        activeWhiteboardState: { action: 'write', title: 'Tx C', language: 'java', code: '// tx' }
+      },
+      t0
+    );
+    saveTaskWhiteboardEntry(
+      'user_ttl',
+      'practice:rev_06',
+      {
+        codeRevisions: [
+          { id: 'a_r1', index: 1, title: 'Task A', language: 'java', code: '// alive', timestamp: t0, author: 'ai' }
+        ],
+        activeRevisionId: 'a_r1',
+        activeWhiteboardState: { action: 'write', title: 'Task A', language: 'java', code: '// alive' }
+      },
+      t0
+    );
+    // Inject malformed entry into storage to ensure read-time pruning removes it
+    const ttlRaw = JSON.parse(store.get(getStorageKey('user_ttl')) || '{}');
+    ttlRaw['corrupt:bad'] = { entityKey: 'corrupt:bad', lastOpenedAt: 'NaN' };
+    store.set(getStorageKey('user_ttl'), JSON.stringify(ttlRaw));
+
+    // Access Task A at day 5 -> refreshes lastOpenedAt to t0 + 5d
+    const refreshedA = hydrateTaskWhiteboardEntry('user_ttl', 'practice:rev_06', t0 + 5 * DAY_MS);
+    assert.ok(refreshedA);
+    assert.strictEqual(refreshedA?.lastOpenedAt, t0 + 5 * DAY_MS);
+
+    const tExpired = t0 + TASK_WHITEBOARD_TTL_MS + 1;
+    appStore.hydrateTaskWhiteboard('user_ttl', 'practice_tx:tx_09', tExpired);
+    assert.strictEqual(useAppStore.getState().codeRevisions.length, 0, 'Expired Task C must start empty');
+    assert.strictEqual(useAppStore.getState().activeWhiteboardState, null);
+
+    const prunedRaw = JSON.parse(store.get(getStorageKey('user_ttl')) || '{}');
+    assert.strictEqual(prunedRaw['practice_tx:tx_09'], undefined, 'Expired Task C must be evicted on read');
+    assert.strictEqual(prunedRaw['corrupt:bad'], undefined, 'Malformed entry must be pruned on read');
+    assert.ok(prunedRaw['practice:rev_06'], 'Refreshed Task A must survive');
+
+    appStore.hydrateTaskWhiteboard('user_ttl', 'practice:rev_06', tExpired);
+    assert.strictEqual(useAppStore.getState().codeRevisions.length, 1, 'Refreshed Task A must restore');
+    assert.strictEqual(useAppStore.getState().activeWhiteboardState?.code, '// alive');
+
+    // 5. 50-entry LRU cap per tenant
+    for (let i = 1; i <= 55; i++) {
+      const key = `practice:lru_${String(i).padStart(2, '0')}`;
+      saveTaskWhiteboardEntry(
+        'user_lru',
+        key,
+        {
+          codeRevisions: [
+            { id: `r_${i}`, index: 1, title: `v${i}`, language: 'java', code: `// ${i}`, timestamp: t0, author: 'ai' }
+          ],
+          activeRevisionId: `r_${i}`,
+          activeWhiteboardState: { action: 'write', title: `v${i}`, language: 'java', code: `// ${i}` }
+        },
+        t0 + i * 1000
+      );
+    }
+    const lruMap = loadTaskWhiteboardMap('user_lru', t0 + 60_000);
+    assert.strictEqual(Object.keys(lruMap).length, MAX_TASK_WHITEBOARDS);
+    for (let i = 1; i <= 5; i++) {
+      assert.strictEqual(lruMap[`practice:lru_${String(i).padStart(2, '0')}`], undefined, `lru_0${i} evicted`);
+    }
+    for (let i = 6; i <= 55; i++) {
+      assert.ok(lruMap[`practice:lru_${String(i).padStart(2, '0')}`], `lru_${i} retained`);
+    }
+
+    // Touch lru_06 -> becomes MRU -> adding lru_56 evicts lru_07 instead of lru_06
+    hydrateTaskWhiteboardEntry('user_lru', 'practice:lru_06', t0 + 70_000);
+    saveTaskWhiteboardEntry(
+      'user_lru',
+      'practice:lru_56',
+      {
+        codeRevisions: [],
+        activeRevisionId: null,
+        activeWhiteboardState: { action: 'write', title: 'v56', language: 'java', code: '// 56' }
+      },
+      t0 + 71_000
+    );
+    const lruAfterTouch = loadTaskWhiteboardMap('user_lru', t0 + 72_000);
+    assert.strictEqual(Object.keys(lruAfterTouch).length, MAX_TASK_WHITEBOARDS);
+    assert.ok(lruAfterTouch['practice:lru_06'], 'Touched lru_06 must survive LRU eviction');
+    assert.strictEqual(lruAfterTouch['practice:lru_07'], undefined, 'Oldest untouched lru_07 must be evicted');
+
+    appStore.hydrateTaskWhiteboard(null, null);
+    console.log('  ✅ Passed: per-task persistence, tenant isolation, 7d TTL & 50-entry LRU cap verified');
+  } finally {
+    useAppStore.getState().hydrateTaskWhiteboard(null, null);
+    restore();
+  }
+}
+
 async function runTests(): Promise<void> {
   console.log('🧪 Running Spec 70 Whiteboard Spoiler Shield & Storage Contract Tests...');
   testPerRevisionSpoilerIsolation();
   await testVoiceSpoilerRegeneration();
   testVoiceAutoTabAndSingleOwner();
-  console.log('\n🎉 ALL SPEC 70 WHITEBOARD SPOILER SHIELD CONTRACT TESTS PASSED!\n');
+  testTaskWhiteboardStorageAndHydration();
+  console.log('\n🎉 ALL SPEC 70 WHITEBOARD SPOILER SHIELD & STORAGE CONTRACT TESTS PASSED!\n');
 }
 
 runTests().catch((err) => {

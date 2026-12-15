@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAppStore } from '../../store/useAppStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { PracticeCatalog } from './PracticeCatalog';
 import { TransactionLabArena } from './TransactionLabArena';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
@@ -27,14 +28,24 @@ export const PracticeArena: React.FC = () => {
     closePracticeChallenge,
     activeTransactionLabScenarioId,
     closeTransactionLab,
-    clearCodeRevisions
+    hydrateTaskWhiteboard
   } = useAppStore();
 
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? 'anonymous');
   const { initChallengeContext, setActiveContext } = usePracticeTutorStore();
   const clearFocus = useSelectionFocusStore((s) => s.clearFocus);
 
+  const practiceEntityId = activePracticeChallenge
+    ? (activePracticeChallenge.id || activePracticeChallenge.slug)
+    : null;
+  const whiteboardEntityKey = activeTransactionLabScenarioId !== null
+    ? `practice_tx:${activeTransactionLabScenarioId}`
+    : practiceEntityId
+      ? `practice:${practiceEntityId}`
+      : null;
+
   React.useEffect(() => {
-    clearCodeRevisions();
+    hydrateTaskWhiteboard(currentUserId, whiteboardEntityKey);
     clearFocus();
     if (activeTransactionLabScenarioId !== null) {
       initChallengeContext('transactions', 'Spring Transactions Lab');
@@ -48,7 +59,22 @@ export const PracticeArena: React.FC = () => {
     } else {
       setActiveContext(null);
     }
-  }, [activePracticeChallenge?.id, activeTransactionLabScenarioId, initChallengeContext, setActiveContext, clearCodeRevisions, clearFocus]);
+  }, [
+    currentUserId,
+    whiteboardEntityKey,
+    activePracticeChallenge?.id,
+    activeTransactionLabScenarioId,
+    initChallengeContext,
+    setActiveContext,
+    hydrateTaskWhiteboard,
+    clearFocus
+  ]);
+
+  React.useEffect(() => {
+    return () => {
+      hydrateTaskWhiteboard(useAuthStore.getState().currentUser?.id ?? 'anonymous', null);
+    };
+  }, [hydrateTaskWhiteboard]);
 
   const [activeVoiceDefenseScenario, setActiveVoiceDefenseScenario] = useState<TransactionScenario | null>(null);
   const [voiceDefenseQuestion, setVoiceDefenseQuestion] = useState<string>('');
