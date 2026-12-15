@@ -1,13 +1,17 @@
+import {
+  extractRawTokens,
+  hasActionableSolutionDelta,
+  isDomainBoundSnippet,
+  normalizeRawTokens,
+  subtractStarterBaseline
+} from './differentialTokenUtils';
+
 /**
  * TreeEditDistanceGuard.ts
  *
- * Implements pedagogical anti-cheat and solution leak prevention.
- * Uses normalized AST/syntactic tokenization and normalized Levenshtein edit distance:
- *
- *   Sim_{AST}(S_{target}, S_{chunk}) = 1 - (Dist_{Levenshtein}(T_{target}, T_{chunk}) / max(|T_{target}|, |T_{chunk}|))
- *
- * If similarity >= leakThreshold (default 0.40) in Senior / Socratic modes,
- * the direct solution code is intercepted and replaced with a pedagogical Socratic scaffold.
+ * Implements differential pedagogical anti-cheat and solution leak prevention (Spec 70 T1 / #270).
+ * Subtracts starter workspace boilerplate before computing normalized AST/syntactic edit distance,
+ * enforces a delta token/oracle floor, and suppresses false positives on unrelated domain analogies.
  */
 
 export interface CodeLeakCheckResult {
@@ -17,32 +21,27 @@ export interface CodeLeakCheckResult {
   matchedSnippetsCount: number;
 }
 
+export interface DifferentialGuardOptions {
+  leakThreshold?: number;
+  isSocraticEnforced?: boolean;
+  starterSources?: string[];
+}
+
+export interface RawSnippetGuardResult {
+  leakDetected: boolean;
+  maxSimilarity: number;
+  similarityPercent: number;
+  domainBoundMatch: boolean;
+}
+
+const MIN_DELTA_TOKENS = 8;
+const VERBATIM_ANALOGY_OVERRIDE_THRESHOLD = 0.80;
+
+function toSimilarityPercent(similarity: number): number {
+  return Math.round(Math.max(0, Math.min(1, similarity)) * 100);
+}
+
 export class TreeEditDistanceGuard {
-  private static readonly JAVA_KEYWORDS = new Set([
-    'abstract', 'assert', 'boolean', 'break', 'byte', 'case', 'catch', 'char', 'class', 'const',
-    'continue', 'default', 'do', 'double', 'else', 'enum', 'extends', 'final', 'finally', 'float',
-    'for', 'goto', 'if', 'implements', 'import', 'instanceof', 'int', 'interface', 'long', 'native',
-    'new', 'package', 'private', 'protected', 'public', 'return', 'short', 'static', 'strictfp',
-    'super', 'switch', 'synchronized', 'this', 'throw', 'throws', 'transient', 'try', 'void',
-    'volatile', 'while', 'record', 'var', 'yield', 'sealed', 'permits'
-  ]);
-
-  private static readonly TESTING_KEYWORDS = new Set([
-    'assertThat', 'assertThatThrownBy', 'isEqualTo', 'isTrue', 'isFalse', 'isNull', 'isNotNull',
-    'isEqualByComparingTo', 'isInstanceOf', 'hasMessage', 'contains', 'hasSize', 'verify', 'times',
-    'never', 'any', 'anyString', 'mock', 'when', 'thenReturn', 'thenThrow', 'doNothing', 'ArgumentCaptor',
-    'capture', 'getValue', 'await', 'untilAsserted', 'pollInterval', 'atMost', 'Duration'
-  ]);
-
-  private static readonly SQL_KEYWORDS = new Set([
-    'select', 'from', 'where', 'join', 'inner', 'left', 'right', 'full', 'outer', 'cross', 'on',
-    'group', 'by', 'having', 'order', 'asc', 'desc', 'limit', 'offset', 'with', 'as', 'distinct',
-    'exists', 'not', 'in', 'and', 'or', 'is', 'null', 'true', 'false', 'case', 'when', 'then',
-    'else', 'end', 'over', 'partition', 'dense_rank', 'rank', 'row_number', 'sum', 'avg', 'count',
-    'min', 'max', 'coalesce', 'nullif', 'filter', 'interval', 'round', 'numeric', 'union', 'intersect',
-    'except', 'for', 'update', 'skip', 'locked', 'distinct_from', 'cast'
-  ]);
-
   /**
    * Tokenizes Java/SQL code into a stream of normalized syntactic tokens:
    * Keywords and testing primitives are kept intact;
@@ -52,32 +51,7 @@ export class TreeEditDistanceGuard {
    */
   public static tokenize(code: string): string[] {
     if (!code) return [];
-
-    // 1. Remove Java/SQL comments
-    const noComments = code
-      .replace(/\/\*[\s\S]*?\*\//g, ' ')
-      .replace(/\/\/.*$/gm, ' ')
-      .replace(/--.*$/gm, ' ');
-
-    // 2. Tokenize by identifiers, strings, numbers, and operators
-    const rawTokens = noComments.match(/[a-zA-Z_$][a-zA-Z0-9_$]*|"[^"]*"|'[^']*'|==|!=|<>|<=|>=|&&|\|\||->|::|\+\+|--|\+=|-=|\*=|\/=|[{}\[\](),;.<>=!+\-*\/%&|^~?:]|\d+/g) || [];
-
-    const normalized: string[] = [];
-    for (const tok of rawTokens) {
-      const lower = tok.toLowerCase();
-      if (this.JAVA_KEYWORDS.has(tok) || this.TESTING_KEYWORDS.has(tok)) {
-        normalized.push(tok);
-      } else if (this.SQL_KEYWORDS.has(lower)) {
-        normalized.push(lower);
-      } else if (tok.startsWith('"') || tok.startsWith("'") || /^\d+$/.test(tok)) {
-        normalized.push('$LIT');
-      } else if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(tok)) {
-        normalized.push('$ID');
-      } else {
-        normalized.push(tok);
-      }
-    }
-    return normalized;
+    return normalizeRawTokens(extractRawTokens(code));
   }
 
   /**
@@ -109,9 +83,9 @@ export class TreeEditDistanceGuard {
       for (let i = 1; i <= n; i++) {
         const cost = s1[i - 1] === tok2 ? 0 : 1;
         curr[i] = Math.min(
-          curr[i - 1] + 1,       // insertion
-          prev[i] + 1,           // deletion
-          prev[i - 1] + cost     // substitution
+          curr[i - 1] + 1,
+          prev[i] + 1,
+          prev[i - 1] + cost
         );
       }
       const tmp = prev;
@@ -122,18 +96,89 @@ export class TreeEditDistanceGuard {
     return prev[n];
   }
 
+  private static tokenSimilarity(tokensA: string[], tokensB: string[]): number {
+    if (tokensA.length === 0 || tokensB.length === 0) return 0.0;
+    const maxLen = Math.max(tokensA.length, tokensB.length);
+    const dist = this.tokenLevenshtein(tokensA, tokensB);
+    return Math.max(0.0, 1.0 - dist / maxLen);
+  }
+
   /**
    * Calculates structural similarity in range [0.0, 1.0].
    */
   public static calculateSimilarity(codeA: string, codeB: string): number {
-    const tokensA = this.tokenize(codeA);
-    const tokensB = this.tokenize(codeB);
+    return this.tokenSimilarity(this.tokenize(codeA), this.tokenize(codeB));
+  }
 
-    if (tokensA.length === 0 || tokensB.length === 0) return 0.0;
+  /**
+   * Evaluates a raw code snippet against target solutions with optional starter-baseline
+   * subtraction, skeleton safety floor, and domain-binding awareness.
+   */
+  public static guardRawSnippet(
+    rawSnippet: string,
+    targetSolutionSources: string[],
+    options: DifferentialGuardOptions = {}
+  ): RawSnippetGuardResult {
+    const threshold = options.leakThreshold ?? 0.40;
+    const isSocratic = options.isSocraticEnforced ?? true;
+    const starterSources = Array.isArray(options.starterSources)
+      ? options.starterSources.filter((s) => typeof s === 'string' && s.trim().length > 0)
+      : [];
 
-    const maxLen = Math.max(tokensA.length, tokensB.length);
-    const dist = this.tokenLevenshtein(tokensA, tokensB);
-    return Math.max(0.0, 1.0 - dist / maxLen);
+    if (!isSocratic || !rawSnippet?.trim() || !targetSolutionSources?.length) {
+      return { leakDetected: false, maxSimilarity: 0, similarityPercent: 0, domainBoundMatch: false };
+    }
+
+    const hasStarters = starterSources.length > 0;
+    const snDeltaRaw = hasStarters ? subtractStarterBaseline(rawSnippet, starterSources) : extractRawTokens(rawSnippet);
+    if (snDeltaRaw.length < MIN_DELTA_TOKENS) {
+      return { leakDetected: false, maxSimilarity: 0, similarityPercent: 0, domainBoundMatch: false };
+    }
+
+    const snDeltaNorm = normalizeRawTokens(snDeltaRaw);
+    let maxSimilarity = 0;
+    let anyDomainBound = false;
+
+    for (const target of targetSolutionSources) {
+      if (!target || !target.trim()) continue;
+      const tgDeltaRaw = hasStarters ? subtractStarterBaseline(target, starterSources) : extractRawTokens(target);
+      if (!hasActionableSolutionDelta(snDeltaRaw, tgDeltaRaw)) continue;
+
+      const tgDeltaNorm = normalizeRawTokens(tgDeltaRaw);
+      const sim = this.tokenSimilarity(snDeltaNorm, tgDeltaNorm);
+      if (sim > maxSimilarity) maxSimilarity = sim;
+
+      const domainBound = isDomainBoundSnippet(rawSnippet, target, starterSources);
+      if (domainBound) anyDomainBound = true;
+
+      if (sim >= threshold) {
+        if (domainBound) {
+          return {
+            leakDetected: true,
+            maxSimilarity,
+            similarityPercent: toSimilarityPercent(maxSimilarity),
+            domainBoundMatch: true
+          };
+        }
+        const verbatimSim = this.tokenSimilarity(snDeltaRaw, tgDeltaRaw);
+        if (verbatimSim >= VERBATIM_ANALOGY_OVERRIDE_THRESHOLD) {
+          const effectiveSim = Math.max(maxSimilarity, verbatimSim);
+          return {
+            leakDetected: true,
+            maxSimilarity: effectiveSim,
+            similarityPercent: toSimilarityPercent(effectiveSim),
+            domainBoundMatch: false
+          };
+        }
+      }
+    }
+
+    return {
+      leakDetected: false,
+      maxSimilarity,
+      similarityPercent: toSimilarityPercent(maxSimilarity),
+      domainBoundMatch: anyDomainBound
+    };
   }
 
   /**
@@ -143,12 +188,8 @@ export class TreeEditDistanceGuard {
   public static guardResponse(
     aiResponseText: string,
     targetSolutionSources: string[],
-    options: {
-      leakThreshold?: number; // default 0.40
-      isSocraticEnforced?: boolean; // e.g. Senior or FAANG mode
-    } = {}
+    options: DifferentialGuardOptions = {}
   ): CodeLeakCheckResult {
-    const threshold = options.leakThreshold ?? 0.40;
     const isSocratic = options.isSocraticEnforced ?? true;
 
     if (!isSocratic || !targetSolutionSources || targetSolutionSources.length === 0) {
@@ -160,42 +201,38 @@ export class TreeEditDistanceGuard {
       };
     }
 
-    // Extract code blocks from markdown (```java, ```sql, ```typescript, ```javascript, or ```)
     const codeBlockRegex = /```(java|typescript|javascript|sql)?\s*([\s\S]*?)```/gi;
     let leakDetected = false;
     let maxSimilarity = 0.0;
     let matchedSnippetsCount = 0;
 
     const redactedText = aiResponseText.replace(codeBlockRegex, (match, lang, codeSnippet) => {
-      // Ignore tiny 1-2 line trivial snippets
       const lines = codeSnippet.trim().split(/\r?\n/);
       if (lines.length < 3) return match;
 
-      for (const targetSource of targetSolutionSources) {
-        const sim = this.calculateSimilarity(codeSnippet, targetSource);
-        if (sim > maxSimilarity) {
-          maxSimilarity = sim;
-        }
+      const check = this.guardRawSnippet(codeSnippet, targetSolutionSources, options);
+      if (check.maxSimilarity > maxSimilarity) {
+        maxSimilarity = check.maxSimilarity;
+      }
 
-        if (sim >= threshold) {
-          leakDetected = true;
-          matchedSnippetsCount++;
-          if (String(lang || '').toLowerCase() === 'sql') {
-            return (
-              `\`\`\`sql\n` +
-              `-- 💡 [Socratic Guard]: Готовый SQL-запрос скрыт для самостоятельной проработки.\n` +
-              `-- Проверьте гранулярность таблиц, граничные условия дат и обработку NULL.\n` +
-              `\`\`\``
-            );
-          }
+      if (check.leakDetected) {
+        leakDetected = true;
+        matchedSnippetsCount++;
+        if (String(lang || '').toLowerCase() === 'sql') {
           return (
-            `\`\`\`java\n` +
-            `// 💡 [Socratic Guard]: Прямое решение скрыто для тренировки навыка.\n` +
-            `// Сформулируйте тест самостоятельно: какой входной параметр или граничное условие\n` +
-            `// заставит тестируемый метод проявить дефект (RIPR: Reachability -> Infection -> Propagation)?\n` +
+            `\`\`\`sql\n` +
+            `-- 💡 [Socratic Guard]: Готовый SQL-запрос скрыт для самостоятельной проработки.\n` +
+            `-- Проверьте гранулярность таблиц, граничные условия дат и обработку NULL.\n` +
             `\`\`\``
           );
         }
+        return (
+          `\`\`\`java\n` +
+          `// 💡 [Socratic Guard]: Прямое решение скрыто для тренировки навыка.\n` +
+          `// Сформулируйте тест самостоятельно: какой входной параметр или граничное условие\n` +
+          `// заставит тестируемый метод проявить дефект (RIPR: Reachability -> Infection -> Propagation)?\n` +
+          `\`\`\``
+        );
       }
 
       return match;
@@ -207,24 +244,5 @@ export class TreeEditDistanceGuard {
       redactedText,
       matchedSnippetsCount
     };
-  }
-
-  public static guardRawSnippet(
-    rawSnippet: string,
-    targetSolutionSources: string[],
-    options: { leakThreshold?: number; isSocraticEnforced?: boolean } = {}
-  ): { leakDetected: boolean; maxSimilarity: number } {
-    const threshold = options.leakThreshold ?? 0.40;
-    const isSocratic = options.isSocraticEnforced ?? true;
-    if (!isSocratic || !rawSnippet?.trim() || !targetSolutionSources?.length) {
-      return { leakDetected: false, maxSimilarity: 0 };
-    }
-    let maxSimilarity = 0;
-    for (const target of targetSolutionSources) {
-      const sim = this.calculateSimilarity(rawSnippet, target);
-      if (sim > maxSimilarity) maxSimilarity = sim;
-      if (sim >= threshold) return { leakDetected: true, maxSimilarity };
-    }
-    return { leakDetected: false, maxSimilarity };
   }
 }

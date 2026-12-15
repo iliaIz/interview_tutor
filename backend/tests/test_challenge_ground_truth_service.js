@@ -9,7 +9,10 @@ const assert = require('assert');
 const Database = require('better-sqlite3');
 const { DEFAULT_REQUIRED_MUTATION_SCORE } = require('@interview-prep/shared');
 const { DatabaseBootstrap } = require('../dist/services/db/DatabaseBootstrap');
+const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
+const { loadSqlChallengesFromCatalog } = require('../dist/services/companies/sqlChallengeCatalog');
 const { ChallengeGroundTruthService } = require('../dist/services/practice/ChallengeGroundTruthService');
+const { TreeEditDistanceGuard } = require('../dist/services/sandbox/TreeEditDistanceGuard');
 
 function insertChallenge(memDb, { id, slug, track, manifest }) {
   memDb.prepare(`
@@ -299,9 +302,241 @@ function runTests() {
   assert.strictEqual(fallbackRes.available, true);
   assert.strictEqual(fallbackRes.challengeId, 'kata_fallback_only');
   assert.deepStrictEqual(fallbackService.getTargetSolutions('kata-fallback-only'), [refSolutionA]);
+  assert.deepStrictEqual(fallbackService.getStarterSources('kata-fallback-only'), [starterTest]);
+
+  // 9. Spec 70 T1: getStarterSources isolation (coding, Bug Hunt, SQL) & minimal :memory: DB safety
+  assert.deepStrictEqual(service.getStarterSources('kata_tst_01'), [starterProd, starterTest]);
+  assert.deepStrictEqual(ChallengeGroundTruthService.getStarterSources('kata-tst-01', memDb), [starterProd, starterTest]);
+  assert.ok(!service.getStarterSources('kata_tst_01').includes(refSolutionA), 'getStarterSources must not include referenceSolutionFiles');
+  assert.ok(!service.getTargetSolutions('kata_tst_01').includes(starterTest), 'getTargetSolutions must not include starter test');
+
+  const bugStarter = [
+    'public Value getOrCreate(String key) {',
+    '  if (!map.containsKey(key)) {',
+    '    map.put(key, expensiveInit(key));',
+    '  }',
+    '  return map.get(key);',
+    '}'
+  ].join('\n');
+  const bugFixed = [
+    'public Value getOrCreate(String key) {',
+    '  return map.computeIfAbsent(key, k -> expensiveInit(k));',
+    '}'
+  ].join('\n');
+  memDb.prepare(`
+    INSERT INTO bug_challenges (id, topic_id, topic_name, title, subtopic, code_snippet, bug_explanation, fixed_code)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('bug_spec70_1', 'concurrency', 'Concurrency', 'Map Race', 'Check-then-act', bugStarter, 'Not atomic', bugFixed);
+
+  assert.deepStrictEqual(service.getStarterSources('bug_spec70_1'), [bugStarter]);
+  assert.deepStrictEqual(service.getTargetSolutions('bug_spec70_1'), [bugFixed]);
+  assert.deepStrictEqual(ChallengeGroundTruthService.getStarterSources('bug_spec70_1', memDb), [bugStarter]);
+
+  const minimalMemDb = new Database(':memory:');
+  const minimalService = new ChallengeGroundTruthService(minimalMemDb, () => []);
+  assert.deepStrictEqual(minimalService.getStarterSources('bug_missing_table'), []);
+  assert.deepStrictEqual(minimalService.getTargetSolutions('bug_missing_table'), []);
+  minimalMemDb.close();
+
+  const sqlStarters = service.getStarterSources('sql-raiff-01');
+  const sqlTargets = service.getTargetSolutions('sql-raiff-01');
+  assert.strictEqual(sqlStarters.length, 1, 'SQL starter must resolve via findSqlChallengeById');
+  assert.strictEqual(sqlTargets.length, 1, 'SQL target must resolve via findSqlChallengeById');
+  assert.notStrictEqual(sqlStarters[0], sqlTargets[0]);
 
   memDb.close();
-  console.log('✅ All Spec 69 T1 ChallengeGroundTruthService tests passed!');
+  runSpec70DifferentialMatrixTests();
+  console.log('✅ All Spec 69 T1 + Spec 70 T1 ChallengeGroundTruthService & 42-Kata Matrix tests passed!');
+}
+
+function buildTodoSkeletonFromStarter(starterTestContent) {
+  const pkgMatch = starterTestContent.match(/\bpackage\s+([\w.]+)\s*;/);
+  const pkgLine = pkgMatch ? `package ${pkgMatch[1]};\n` : '';
+  const stripped = starterTestContent
+    .split(/\r?\n/)
+    .filter((ln) => !/\b(assert|verify|check\s*\()/.test(ln))
+    .join('\n');
+  return `${stripped}\n// TODO: add killing assertions\n\n${pkgLine}import org.junit.jupiter.api.Test;\nclass TodoSkeletonProbe {\n  @Test void probePlaceholder() {\n    // TODO: arrange, act, assert\n  }\n}\n`;
+}
+
+function runSpec70DifferentialMatrixTests() {
+  console.log('🧪 Running Spec 70 T1 42-Kata Differential Anti-Spoiler Matrix...');
+  const katas = ChallengeCatalogLoader.loadMutationChallenges();
+  assert.strictEqual(katas.length, 42, `Expected all 42 mutation katas, got ${katas.length}`);
+
+  const analogies = [
+    [
+      'package com.example.shop.orders;',
+      'import com.tngtech.archunit.core.domain.JavaClasses;',
+      'import com.tngtech.archunit.core.importer.ClassFileImporter;',
+      'import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;',
+      'import org.junit.jupiter.api.Test;',
+      'public class ShopModularityTest {',
+      '  @Test void modulesShouldBeFreeOfCycles() {',
+      '    JavaClasses shopClasses = new ClassFileImporter().importPackages("com.example.shop.orders");',
+      '    SlicesRuleDefinition.slices().matching("com.example.shop.orders.(*)..").should().beFreeOfCycles().check(shopClasses);',
+      '  }',
+      '}'
+    ].join('\n'),
+    [
+      'package com.example.shop.orders;',
+      'import com.tngtech.archunit.junit.ArchTest;',
+      'import com.tngtech.archunit.lang.ArchRule;',
+      'import static com.tngtech.archunit.library.Architectures.layeredArchitecture;',
+      'import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;',
+      'public class ShopLayerTest {',
+      '  @ArchTest public static final ArchRule shop_layers = layeredArchitecture().consideringAllDependencies()',
+      '    .layer("Web").definedBy("com.example.shop.orders.web..")',
+      '    .layer("Service").definedBy("com.example.shop.orders.service..")',
+      '    .layer("Persistence").definedBy("com.example.shop.orders.repo..")',
+      '    .whereLayer("Web").mayNotBeAccessedByAnyLayer()',
+      '    .whereLayer("Service").mayOnlyBeAccessedByLayers("Web");',
+      '  @ArchTest public static final ArchRule web_no_repo = noClasses().that().resideInAPackage("..web..").should().dependOnClassesThat().resideInAPackage("..repo..");',
+      '}'
+    ].join('\n'),
+    [
+      'package com.example.library.catalog;',
+      'import org.junit.jupiter.api.Test;',
+      'import java.math.BigDecimal;',
+      'import static org.assertj.core.api.Assertions.assertThat;',
+      'public class BookCatalogAnalogyTest {',
+      '  @Test public void shouldComputeBookDiscount() {',
+      '    BookPricer pricer = new BookPricer();',
+      '    BigDecimal finalCost = pricer.applyPromo(new BigDecimal("250.00"));',
+      '    assertThat(finalCost).isEqualByComparingTo(new BigDecimal("225.00"));',
+      '  }',
+      '}'
+    ].join('\n'),
+    [
+      'package com.example.telemetry.poller;',
+      'import org.junit.jupiter.api.Test;',
+      'import java.time.Duration;',
+      'import static org.awaitility.Awaitility.await;',
+      'import static org.assertj.core.api.Assertions.assertThat;',
+      'public class WeatherPollerAnalogyTest {',
+      '  @Test void shouldPollSensorState() {',
+      '    SensorProbe probe = new SensorProbe();',
+      '    probe.triggerRead();',
+      '    await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> assertThat(probe.isReady()).isTrue());',
+      '  }',
+      '}'
+    ].join('\n'),
+    [
+      'package com.example.receipts;',
+      'import org.junit.jupiter.api.Test;',
+      'import org.mockito.ArgumentCaptor;',
+      'import static org.mockito.Mockito.*;',
+      'import static org.assertj.core.api.Assertions.assertThat;',
+      'public class OrderReceiptAnalogyTest {',
+      '  @Test void shouldPublishReceipt() {',
+      '    ReceiptBus bus = mock(ReceiptBus.class);',
+      '    CheckoutPrinter printer = new CheckoutPrinter(bus);',
+      '    printer.printReceipt("REC-99");',
+      '    ArgumentCaptor<ReceiptEvent> captor = ArgumentCaptor.forClass(ReceiptEvent.class);',
+      '    verify(bus, times(1)).emit(captor.capture());',
+      '    assertThat(captor.getValue().code()).isEqualTo("REC-99");',
+      '  }',
+      '}'
+    ].join('\n')
+  ];
+
+  const matrixDb = new Database(':memory:');
+  const matrixSvc = new ChallengeGroundTruthService(matrixDb, () => katas);
+  const startedAt = Date.now();
+
+  for (const kata of katas) {
+    const starterSources = matrixSvc.getStarterSources(kata.id);
+    const targetSolutions = matrixSvc.getTargetSolutions(kata.id);
+    assert.ok(starterSources.length > 0, `${kata.id}: expected starterSources`);
+    assert.ok(targetSolutions.length > 0, `${kata.id}: expected targetSolutions`);
+
+    // 1. Every workspaceFile must pass without false positives
+    for (const wf of kata.workspaceFiles) {
+      const res = TreeEditDistanceGuard.guardRawSnippet(wf.content, targetSolutions, { starterSources });
+      assert.strictEqual(res.leakDetected, false, `${kata.id} workspaceFile ${wf.path} falsely flagged (pct=${res.similarityPercent})`);
+    }
+
+    // 2. Derived TODO skeleton from editable starter test must pass
+    const editable = kata.workspaceFiles.find((f) => !f.readOnly) || kata.workspaceFiles[kata.workspaceFiles.length - 1];
+    const todoSkeleton = buildTodoSkeletonFromStarter(editable.content);
+    const todoRes = TreeEditDistanceGuard.guardRawSnippet(todoSkeleton, targetSolutions, { starterSources });
+    assert.strictEqual(todoRes.leakDetected, false, `${kata.id} TODO skeleton falsely flagged (pct=${todoRes.similarityPercent})`);
+
+    // 3. Unrelated domain analogies (ArchUnit + general Java/AssertJ/Awaitility/Mockito) must not be flagged
+    for (let i = 0; i < analogies.length; i++) {
+      const anaRes = TreeEditDistanceGuard.guardRawSnippet(analogies[i], targetSolutions, { starterSources });
+      assert.strictEqual(anaRes.leakDetected, false, `${kata.id} analogy[${i}] falsely flagged (pct=${anaRes.similarityPercent})`);
+      assert.strictEqual(anaRes.domainBoundMatch, false, `${kata.id} analogy[${i}] expected domainBoundMatch=false`);
+    }
+
+    // 4. Every referenceSolutionFile must be caught with domainBoundMatch=true and valid similarityPercent
+    for (const rf of kata.referenceSolutionFiles) {
+      const rfRes = TreeEditDistanceGuard.guardRawSnippet(rf.content, targetSolutions, { starterSources });
+      assert.strictEqual(rfRes.leakDetected, true, `${kata.id} referenceSolution ${rf.path} missed by guard`);
+      assert.strictEqual(rfRes.domainBoundMatch, true, `${kata.id} referenceSolution ${rf.path} expected domainBoundMatch=true`);
+      assert.ok(rfRes.similarityPercent >= 40 && rfRes.similarityPercent <= 100, `${kata.id} invalid similarityPercent=${rfRes.similarityPercent}`);
+    }
+  }
+
+  const elapsedMs = Date.now() - startedAt;
+  console.log(`  - Verified all 42 katas (starters, TODO skeletons, 5 analogies, reference solutions) in ${elapsedMs}ms`);
+  matrixDb.close();
+
+  // SQL (sql_pair) differential matrix
+  const sqlChallenges = loadSqlChallengesFromCatalog();
+  assert.strictEqual(sqlChallenges.length, 12, 'Expected 12 SQL challenges');
+  const sqlAnalogy = [
+    'SELECT s.id, s.title',
+    'FROM students s',
+    "JOIN enrollments e ON e.student_id = s.id AND e.state = 'ENROLLED'",
+    'WHERE NOT EXISTS (',
+    '  SELECT 1 FROM submissions sub',
+    '  WHERE sub.enrollment_id = e.id',
+    "    AND sub.submitted_at >= '2025-01-01'",
+    "    AND sub.submitted_at < '2025-02-01'",
+    ')',
+    'ORDER BY s.id;'
+  ].join('\n');
+  for (const sqlCh of sqlChallenges) {
+    const starterSqlRes = TreeEditDistanceGuard.guardRawSnippet(sqlCh.initialEditorSql, [sqlCh.expectedQuery], {
+      starterSources: [sqlCh.initialEditorSql]
+    });
+    assert.strictEqual(starterSqlRes.leakDetected, false, `${sqlCh.id} starter SQL falsely flagged`);
+
+    const analogySqlRes = TreeEditDistanceGuard.guardRawSnippet(sqlAnalogy, [sqlCh.expectedQuery], {
+      starterSources: [sqlCh.initialEditorSql]
+    });
+    assert.strictEqual(analogySqlRes.leakDetected, false, `${sqlCh.id} unrelated SQL analogy falsely flagged`);
+    assert.strictEqual(analogySqlRes.domainBoundMatch, false, `${sqlCh.id} SQL analogy expected domainBoundMatch=false`);
+
+    const targetSqlRes = TreeEditDistanceGuard.guardRawSnippet(sqlCh.expectedQuery, [sqlCh.expectedQuery], {
+      starterSources: [sqlCh.initialEditorSql]
+    });
+    assert.strictEqual(targetSqlRes.leakDetected, true, `${sqlCh.id} expectedQuery missed`);
+    assert.ok(targetSqlRes.similarityPercent >= 40 && targetSqlRes.similarityPercent <= 100);
+  }
+
+  // Bug Hunt differential guard + backward compatibility without starterSources
+  const bugStarter = 'public Value getOrCreate(String key) {\n  if (!map.containsKey(key)) {\n    map.put(key, expensiveInit(key));\n  }\n  return map.get(key);\n}';
+  const bugFixed = 'public Value getOrCreate(String key) {\n  return map.computeIfAbsent(key, k -> expensiveInit(k));\n}';
+  const bugAnalogy = 'public Profile getProfile(String userId) {\n  return cache.computeIfAbsent(userId, id -> fetchProfile(id));\n}';
+
+  assert.strictEqual(
+    TreeEditDistanceGuard.guardRawSnippet(bugStarter, [bugFixed], { starterSources: [bugStarter] }).leakDetected,
+    false
+  );
+  const bugAnaRes = TreeEditDistanceGuard.guardRawSnippet(bugAnalogy, [bugFixed], { starterSources: [bugStarter] });
+  assert.strictEqual(bugAnaRes.leakDetected, false);
+  assert.strictEqual(bugAnaRes.domainBoundMatch, false);
+
+  const bugTargetRes = TreeEditDistanceGuard.guardRawSnippet(bugFixed, [bugFixed], { starterSources: [bugStarter] });
+  assert.strictEqual(bugTargetRes.leakDetected, true);
+  assert.ok(bugTargetRes.similarityPercent >= 40);
+
+  // Backward compatibility without starterSources
+  const legacyLeak = TreeEditDistanceGuard.guardRawSnippet(bugFixed, [bugFixed]);
+  assert.strictEqual(legacyLeak.leakDetected, true);
+  assert.strictEqual(legacyLeak.similarityPercent, 100);
 }
 
 runTests();

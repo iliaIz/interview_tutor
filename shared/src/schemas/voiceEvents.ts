@@ -38,6 +38,13 @@ export const LIVE_VOICE_EVENTS = {
 
 export type LiveVoiceEventType = typeof LIVE_VOICE_EVENTS[keyof typeof LIVE_VOICE_EVENTS];
 
+export interface WhiteboardSpoilerShieldMeta {
+  flagged: boolean;
+  similarityPercent: number;
+  reason?: string;
+  revealedByUser?: boolean;
+}
+
 export interface WhiteboardUpdatePayload {
   action: 'write' | 'patch' | 'highlight' | 'clear';
   title?: string;
@@ -46,7 +53,10 @@ export interface WhiteboardUpdatePayload {
   highlightLines?: number[];
   explanation?: string;
   updatedAt?: number;
+  spoilerShield?: WhiteboardSpoilerShieldMeta;
 }
+
+export type WhiteboardPayload = WhiteboardUpdatePayload;
 
 export const HR_VOICE_EVENTS = {
   // Downstream from Gateway -> Client
