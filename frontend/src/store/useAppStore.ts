@@ -13,7 +13,7 @@ import { registerTenantResetListener } from './useAuthStore';
 import { UiSlice, StudioTab, ActiveAudioJob, ToastNotification, SystemHealth, RecapTarget, createUiSlice } from './slices/uiSlice';
 import { QuestionsSlice, Question, TopicProgress, CheatSheetBookmark, QuestionEvaluationSummary, TopicAccessMeta, ActiveBatchSession, createQuestionsSlice } from './slices/questionsSlice';
 import { AcademySlice, AcademyBreadcrumbContext, createAcademySlice } from './slices/academySlice';
-import { WhiteboardSlice, WhiteboardState, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
+import { WhiteboardSlice, WhiteboardState, WhiteboardSpoilerShieldMeta, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
 import { PracticeSlice, createPracticeSlice } from './slices/practiceSlice';
 import { CompanySlice, CompanySubTab, createCompanySlice } from './slices/companySlice';
 
@@ -32,6 +32,7 @@ export type {
   ActiveBatchSession,
   AcademyBreadcrumbContext,
   WhiteboardState,
+  WhiteboardSpoilerShieldMeta,
   CodeArtifactRevision,
   ActiveWhiteboardArtifact,
   PracticeSlice,
@@ -156,6 +157,10 @@ registerTenantResetListener(() => {
     cheatSheetBookmarks: [],
     topicAccessMap: {},
     codeRevisions: [],
+    activeRevisionId: null,
+    activeIdeRevisionId: null,
+    activeWhiteboardState: null,
+    hasUnreadWhiteboard: false,
     currentBatch: [],
     currentQuestionIndex: 0,
     activeBatchSession: null,

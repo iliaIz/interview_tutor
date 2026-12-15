@@ -48,6 +48,8 @@ export const PracticeCopilotDock: React.FC<PracticeCopilotDockProps> = ({ capabi
   const toggleWhiteboardExpanded = usePracticeTutorStore((s) => s.toggleWhiteboardExpanded);
 
   const activeWhiteboardState = useAppStore((s) => s.activeWhiteboardState);
+  const hasUnreadWhiteboard = useAppStore((s) => s.hasUnreadWhiteboard);
+  const markWhiteboardRead = useAppStore((s) => s.markWhiteboardRead);
   const [hasEverOpened, setHasEverOpened] = useState(false);
   const isDesktopLg = useIsDesktopLg();
 
@@ -58,6 +60,12 @@ export const PracticeCopilotDock: React.FC<PracticeCopilotDockProps> = ({ capabi
   }, [isOpen]);
 
   const isVisible = isOpen && !isCopilotStealth;
+
+  useEffect(() => {
+    if (isVisible && rightDockTab === 'whiteboard' && hasUnreadWhiteboard) {
+      markWhiteboardRead();
+    }
+  }, [isVisible, rightDockTab, hasUnreadWhiteboard, markWhiteboardRead]);
 
   // Preserve mounted state non-destructively while in stealth mode
   if (!isVisible && !hasEverOpened) {
@@ -90,7 +98,10 @@ export const PracticeCopilotDock: React.FC<PracticeCopilotDockProps> = ({ capabi
           type="button"
           role="tab"
           aria-selected={rightDockTab === 'whiteboard'}
-          onClick={() => setRightDockTab('whiteboard')}
+          onClick={() => {
+            setRightDockTab('whiteboard');
+            markWhiteboardRead();
+          }}
           className={`touch-target-44 flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
             rightDockTab === 'whiteboard'
               ? 'bg-slate-900 text-white shadow-2xs'
@@ -99,6 +110,13 @@ export const PracticeCopilotDock: React.FC<PracticeCopilotDockProps> = ({ capabi
         >
           <Sparkles className="w-3.5 h-3.5 text-current" />
           <span>Доска ИИ</span>
+          {hasUnreadWhiteboard && rightDockTab !== 'whiteboard' && (
+            <span
+              data-testid="whiteboard-unread-dot"
+              aria-label="Новое обновление на доске ИИ"
+              className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0"
+            />
+          )}
         </button>
       </div>
 
