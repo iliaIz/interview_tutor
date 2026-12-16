@@ -99,11 +99,13 @@ export class ArenaWorkspaceCoordinator {
 
     switch (target.arena) {
       case 'practice': {
+        // Spec 71: preserve previously saved catalogStates.practice filters on non-catalog entry.
         await store.openPracticeChallengeById(target.entityId);
         break;
       }
 
       case 'transactions': {
+        // Spec 71: preserve previously saved catalogStates.practice filters on non-catalog entry.
         store.openTransactionLab(target.entityId || 'self_invocation_bypass');
         break;
       }

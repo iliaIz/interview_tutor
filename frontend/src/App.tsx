@@ -43,6 +43,8 @@ const StudioSuspenseLoader: React.FC = () => (
 
 import { useAuthStore } from './store/useAuthStore';
 import { useVoiceConfigStore } from './store/useVoiceConfigStore';
+import './services/navigation/practiceUrlAdapter';
+import { urlNavigationCoordinator } from './services/urlNavigationSync';
 
 export const App: React.FC = () => {
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -72,11 +74,44 @@ export const App: React.FC = () => {
     activeCompanySubTab === 'sql_arena';
   const isUnifiedArenaIdeActive = isPracticeIdeActive || isBugHuntIdeActive || isSqlIdeActive;
 
+  const hydratedNavUserRef = React.useRef<string | null>(null);
+  const prevStudioTabRef = React.useRef(currentStudioTab);
+
   React.useEffect(() => {
-    if (isUnifiedArenaIdeActive && typeof window !== 'undefined') {
-      window.scrollTo(0, 0);
-    }
+    // Only scroll to top on IDE entry; never wipe scroll on exit so useCatalogScrollAnchor restores scrollAnchor.
+    if (!isUnifiedArenaIdeActive || typeof window === 'undefined') return;
+    window.scrollTo(0, 0);
   }, [isUnifiedArenaIdeActive, activePracticeChallenge?.id, activeTopicBugHunt?.topicId, isSqlIdeActive]);
+
+  React.useEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId) {
+      hydratedNavUserRef.current = null;
+      return;
+    }
+    if (hydratedNavUserRef.current !== userId) {
+      hydratedNavUserRef.current = userId;
+      useAppStore.getState().hydrateCatalogFromSession(userId);
+      const hydrationResult = urlNavigationCoordinator.hydrateInitialUrl();
+      prevStudioTabRef.current = useAppStore.getState().currentStudioTab;
+      void Promise.resolve(hydrationResult).finally(() => {
+        prevStudioTabRef.current = useAppStore.getState().currentStudioTab;
+      });
+    }
+    const unmountNav = urlNavigationCoordinator.mount();
+    return () => {
+      unmountNav();
+    };
+  }, [currentUser?.id]);
+
+  React.useEffect(() => {
+    if (!currentUser?.id) return;
+    if (prevStudioTabRef.current === currentStudioTab) return;
+    prevStudioTabRef.current = currentStudioTab;
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  }, [currentStudioTab, currentUser?.id]);
 
   React.useEffect(() => {
     // Initial Auth, Health & Dynamic Voice Config Discovery (mount-only)

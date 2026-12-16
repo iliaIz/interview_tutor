@@ -14,6 +14,7 @@ import {
 } from '../../types/practice';
 import { ScenarioEvaluationResult } from '../../types/transactionLab';
 import { getCanonicalStarterFiles, resolvePracticeDraft } from '../../services/practiceDraftResolver';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 import { useAuthStore } from '../useAuthStore';
 
 /**
@@ -132,6 +133,8 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
 
     set({
       activePracticeChallenge: challenge,
+      activeTransactionLabScenarioId: null,
+      currentStudioTab: 'practice',
       practiceWorkspaceFiles: filesToUse,
       activeWorkspaceFileIndex: activeIndex,
       activePracticePhase: resolved.activePhase,
@@ -144,6 +147,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
       isPracticeEvaluating: false,
       practiceElapsedSeconds: 0
     });
+    urlNavigationCoordinator.syncToUrl('push');
   },
 
   openPracticeChallengeById: async (idOrSlug: string): Promise<boolean> => {
@@ -159,7 +163,6 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
           draftUpdatedAt: data.draftUpdatedAt,
           activePhase: data.activePhase
         });
-        set({ currentStudioTab: 'practice' });
         return true;
       } else {
         console.warn(`[useAppStore] Challenge ${idOrSlug} returned HTTP ${res.status}`);
@@ -178,27 +181,37 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
     activeWorkspaceFileIndex: 0
   }),
 
-  closePracticeChallenge: () => set({
-    activePracticeChallenge: null,
-    practiceWorkspaceFiles: [],
-    activeWorkspaceFileIndex: 0,
-    activePracticeReport: null,
-    isPracticeReportModalOpen: false,
-    latestSandboxResult: null,
-    latestMutationResult: null,
-    latestTxEvaluation: null
-  }),
+  closePracticeChallenge: () => {
+    set({
+      activePracticeChallenge: null,
+      practiceWorkspaceFiles: [],
+      activeWorkspaceFileIndex: 0,
+      activePracticeReport: null,
+      isPracticeReportModalOpen: false,
+      latestSandboxResult: null,
+      latestMutationResult: null,
+      latestTxEvaluation: null
+    });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
 
   activeTransactionLabScenarioId: null,
-  openTransactionLab: (scenarioId) => set({
-    activeTransactionLabScenarioId: scenarioId || 'self_invocation_bypass',
-    currentStudioTab: 'practice',
-    latestTxEvaluation: null
-  }),
-  closeTransactionLab: () => set({
-    activeTransactionLabScenarioId: null,
-    latestTxEvaluation: null
-  }),
+  openTransactionLab: (scenarioId) => {
+    set({
+      activeTransactionLabScenarioId: scenarioId || 'self_invocation_bypass',
+      activePracticeChallenge: null,
+      currentStudioTab: 'practice',
+      latestTxEvaluation: null
+    });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
+  closeTransactionLab: () => {
+    set({
+      activeTransactionLabScenarioId: null,
+      latestTxEvaluation: null
+    });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
 
   updateWorkspaceFileContent: (index, content) => set((state: any) => {
     const updated = [...state.practiceWorkspaceFiles];

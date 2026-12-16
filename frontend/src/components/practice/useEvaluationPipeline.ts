@@ -222,6 +222,7 @@ export function useEvaluationPipeline() {
         setActivePracticeReport(report);
 
         const isPassed = finalScore >= 70 && !report.concurrencyAnalysis?.hasCarrierThreadPinning;
+        useAppStore.getState().patchSwrCacheItem('practice', activeChallengeIdRef.current!, { status: isPassed ? 'COMPLETED' : 'IN_PROGRESS', isCompleted: isPassed, lastScore: finalScore });
         if (isPassed && academyBreadcrumbContext) {
           toggleAcademyStepProgress(academyBreadcrumbContext.courseId, academyBreadcrumbContext.stepNumber, true);
         }
@@ -288,6 +289,7 @@ export function useEvaluationPipeline() {
         if (jsonData.evaluation) {
           const score = Math.round(jsonData.evaluation.scoreBreakdown?.overallScore ?? (jsonData.isPassed ? 75 : 0));
           setActivePracticeReport(jsonData.evaluation);
+          useAppStore.getState().patchSwrCacheItem('practice', evaluationChallengeId, { status: jsonData.isPassed ? 'COMPLETED' : 'IN_PROGRESS', isCompleted: Boolean(jsonData.isPassed), lastScore: score });
           setStepperState((prev) => ({
             ...prev,
             report: { status: jsonData.isPassed ? 'success' : 'error', label: `Оценка: ${score}/100` }

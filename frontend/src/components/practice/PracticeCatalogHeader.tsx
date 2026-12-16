@@ -17,7 +17,8 @@ import {
   Database,
   Bug,
   Code2,
-  Sparkles
+  Sparkles,
+  Circle
 } from 'lucide-react';
 
 interface Props {
@@ -227,6 +228,7 @@ export const PracticeCatalogHeader: React.FC<Props> = ({
           <span>Решенные ({categoryStats.completed})</span>
         </button>
         <button
+          type="button"
           onClick={() => onStatusFilterChange('in_progress')}
           className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
             statusFilter === 'in_progress' ? 'bg-amber-600 text-white shadow-2xs' : 'bg-pastel-bg text-amber-700 hover:bg-white border border-amber-200'
@@ -234,6 +236,16 @@ export const PracticeCatalogHeader: React.FC<Props> = ({
         >
           <Clock className="w-3.5 h-3.5" />
           <span>В процессе ({categoryStats.inProgress})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onStatusFilterChange('not_started')}
+          className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+            statusFilter === 'not_started' ? 'bg-slate-700 text-white shadow-2xs' : 'bg-pastel-bg text-slate-700 hover:bg-white border border-slate-200'
+          }`}
+        >
+          <Circle className="w-3.5 h-3.5" />
+          <span>Не начатые ({categoryStats.notStarted})</span>
         </button>
       </div>
 
