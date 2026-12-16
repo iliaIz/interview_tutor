@@ -3,7 +3,11 @@
  * Spec 71 TabNavigationAdapter for the Practice Arena & Transaction Lab.
  */
 
-import type { NavigationQuerySnapshot, PracticeNavParams } from '../catalogNavigationCodec';
+import {
+  resolveColdStartValue,
+  type NavigationQuerySnapshot,
+  type PracticeNavParams
+} from '../catalogNavigationCodec';
 import type { AppState } from '../../store/useAppStore';
 import {
   urlNavigationCoordinator,
@@ -13,7 +17,7 @@ import {
 
 export interface PracticeAdapterStore {
   currentStudioTab?: string;
-  activePracticeChallenge?: { id?: string } | null;
+  activePracticeChallenge?: { id?: string; slug?: string } | null;
   activeTransactionLabScenarioId?: string | null;
   catalogStates?: Record<string, { filters?: Record<string, any>; selectedId?: string | null }>;
   setCatalogFilters?: (catalogKey: string, partialFilters: Record<string, any>) => void;
@@ -49,29 +53,62 @@ export const practiceUrlAdapter: TabNavigationAdapter<PracticeAdapterStore> = {
     };
   },
 
-  async apply(snapshot: NavigationQuerySnapshot, store: PracticeAdapterStore) {
+  async apply(
+    snapshot: NavigationQuerySnapshot,
+    store: PracticeAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const p = snapshot.practice;
-    if (snapshot.tab === 'practice' || p) {
+    const isBareEmpty = !snapshot.tab && !p;
+
+    if (isInitial && isBareEmpty) {
+      const existing = store?.catalogStates?.practice;
+      const ef = existing?.filters ?? {};
       store?.setCatalogFilters?.('practice', {
-        cat: p?.cat ?? 'all',
-        arch: p?.arch ?? 'all',
-        status: p?.status ?? 'all',
-        q: p?.q ?? ''
+        cat: resolveColdStartValue(undefined, ef.cat, 'all'),
+        arch: resolveColdStartValue(undefined, ef.arch, 'all'),
+        status: resolveColdStartValue(undefined, ef.status, 'all'),
+        q: resolveColdStartValue(undefined, ef.q, '')
       });
-      store?.setCatalogSelectedId?.('practice', p?.sel ?? null);
+      if (existing?.selectedId !== undefined) {
+        store?.setCatalogSelectedId?.('practice', existing.selectedId);
+      }
+      return;
+    }
+
+    if (snapshot.tab === 'practice' || p) {
+      const existing = store?.catalogStates?.practice;
+      const ef = existing?.filters ?? {};
+      store?.setCatalogFilters?.('practice', {
+        cat: isInitial ? resolveColdStartValue(p?.cat, ef.cat, 'all') : (p?.cat ?? 'all'),
+        arch: isInitial ? resolveColdStartValue(p?.arch, ef.arch, 'all') : (p?.arch ?? 'all'),
+        status: isInitial ? resolveColdStartValue(p?.status, ef.status, 'all') : (p?.status ?? 'all'),
+        q: isInitial ? resolveColdStartValue(p?.q, ef.q, '') : (p?.q ?? '')
+      });
+      store?.setCatalogSelectedId?.(
+        'practice',
+        isInitial ? resolveColdStartValue(p?.sel, existing?.selectedId ?? undefined, null) : (p?.sel ?? null)
+      );
     }
 
     if (p?.tx) {
       if (store?.activePracticeChallenge) {
         store.closePracticeChallenge?.();
       }
-      store?.openTransactionLab?.(p.tx);
+      if (store?.activeTransactionLabScenarioId !== p.tx) {
+        store?.openTransactionLab?.(p.tx);
+      }
       return;
     }
 
     if (p?.task) {
       if (store?.activeTransactionLabScenarioId !== null && store?.activeTransactionLabScenarioId !== undefined) {
         store.closeTransactionLab?.();
+      }
+      const cur = store?.activePracticeChallenge;
+      if (cur && (cur.id === p.task || cur.slug === p.task)) {
+        return;
       }
       await store?.openPracticeChallengeById?.(p.task);
       return;

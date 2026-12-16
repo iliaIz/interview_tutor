@@ -3,10 +3,11 @@
  * Spec 71 TabNavigationAdapters for 'system_design', 'incidents' (Bug Hunt), and 'triage'.
  */
 
-import type {
-  NavigationQuerySnapshot,
-  SystemDesignNavParams,
-  TriageNavParams
+import {
+  resolveColdStartValue,
+  type NavigationQuerySnapshot,
+  type SystemDesignNavParams,
+  type TriageNavParams
 } from '../catalogNavigationCodec';
 import type { AppState } from '../../store/useAppStore';
 import {
@@ -35,6 +36,7 @@ export interface ArenasAdapterStore {
 
 const VALID_SD_LEVELS = new Set(['all', 'L3', 'L4', 'L5_L7']);
 const VALID_TRIAGE_LEVELS = new Set(['all', 'L0', 'L1', 'L2']);
+let triageLoadSeq = 0;
 
 export const BUG_HUNT_TOPIC_NAMES: Record<string, string> = {
   core: 'Java Core & Collections',
@@ -75,15 +77,41 @@ export const systemDesignUrlAdapter: TabNavigationAdapter<ArenasAdapterStore> = 
       }
     };
   },
-  async apply(snapshot: NavigationQuerySnapshot, store: ArenasAdapterStore) {
+  async apply(
+    snapshot: NavigationQuerySnapshot,
+    store: ArenasAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const sd = snapshot.system_design;
-    if (snapshot.tab === 'system_design' || sd) {
+    if (isInitial && !snapshot.tab && !sd) {
+      const existing = store?.catalogStates?.system_design;
+      const ef = existing?.filters ?? {};
       store?.setCatalogFilters?.('system_design', {
-        level: sd?.level ?? 'all',
-        cat: sd?.cat ?? 'all',
-        q: sd?.q ?? ''
+        level: resolveColdStartValue(undefined, VALID_SD_LEVELS.has(ef.level) ? ef.level : undefined, 'all'),
+        cat: resolveColdStartValue(undefined, ef.cat, 'all'),
+        q: resolveColdStartValue(undefined, ef.q, '')
       });
-      store?.setCatalogSelectedId?.('system_design', sd?.sel ?? null);
+      if (existing?.selectedId !== undefined) {
+        store?.setCatalogSelectedId?.('system_design', existing.selectedId);
+      }
+      return;
+    }
+    if (snapshot.tab === 'system_design' || sd) {
+      const existing = store?.catalogStates?.system_design;
+      const ef = existing?.filters ?? {};
+      const existingSel = existing?.selectedId ?? undefined;
+      store?.setCatalogFilters?.('system_design', {
+        level: isInitial
+          ? resolveColdStartValue(sd?.level, VALID_SD_LEVELS.has(ef.level) ? ef.level : undefined, 'all')
+          : (sd?.level ?? 'all'),
+        cat: isInitial ? resolveColdStartValue(sd?.cat, ef.cat, 'all') : (sd?.cat ?? 'all'),
+        q: isInitial ? resolveColdStartValue(sd?.q, ef.q, '') : (sd?.q ?? '')
+      });
+      const nextSel = sd?.scenario
+        ? (isInitial ? (sd.sel ?? existingSel ?? sd.scenario) : (sd.sel ?? sd.scenario))
+        : (isInitial ? resolveColdStartValue(sd?.sel, existingSel, null) : (sd?.sel ?? null));
+      store?.setCatalogSelectedId?.('system_design', nextSel);
     }
     if (sd?.scenario) {
       const cur = store?.activeSystemDesignScenario;
@@ -109,12 +137,26 @@ export const incidentsUrlAdapter: TabNavigationAdapter<ArenasAdapterStore> = {
       }
     };
   },
-  apply(snapshot: NavigationQuerySnapshot, store: ArenasAdapterStore) {
+  apply(
+    snapshot: NavigationQuerySnapshot,
+    store: ArenasAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const inc = snapshot.incidents;
-    if (snapshot.tab === 'incidents' || inc) {
+    if (isInitial && !snapshot.tab && !inc) {
+      const ef = store?.catalogStates?.incidents?.filters ?? {};
       store?.setCatalogFilters?.('incidents', {
-        cat: inc?.cat ?? 'all',
-        q: inc?.q ?? ''
+        cat: resolveColdStartValue(undefined, ef.cat, 'all'),
+        q: resolveColdStartValue(undefined, ef.q, '')
+      });
+      return;
+    }
+    if (snapshot.tab === 'incidents' || inc) {
+      const ef = store?.catalogStates?.incidents?.filters ?? {};
+      store?.setCatalogFilters?.('incidents', {
+        cat: isInitial ? resolveColdStartValue(inc?.cat, ef.cat, 'all') : (inc?.cat ?? 'all'),
+        q: isInitial ? resolveColdStartValue(inc?.q, ef.q, '') : (inc?.q ?? '')
       });
     }
     if (inc?.bugTopic) {
@@ -145,13 +187,31 @@ export const triageUrlAdapter: TabNavigationAdapter<ArenasAdapterStore> = {
       }
     };
   },
-  async apply(snapshot: NavigationQuerySnapshot, store: ArenasAdapterStore) {
+  async apply(
+    snapshot: NavigationQuerySnapshot,
+    store: ArenasAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const reqSeq = ++triageLoadSeq;
+    const isInitial = context?.source === 'initial';
     const t = snapshot.triage;
-    if (snapshot.tab === 'triage' || t) {
+    if (isInitial && !snapshot.tab && !t) {
+      const ef = store?.catalogStates?.triage?.filters ?? {};
       store?.setCatalogFilters?.('triage', {
-        level: t?.level ?? 'all',
-        sev: t?.sev ?? 'all',
-        q: t?.q ?? ''
+        level: resolveColdStartValue(undefined, VALID_TRIAGE_LEVELS.has(ef.level) ? ef.level : undefined, 'all'),
+        sev: resolveColdStartValue(undefined, ef.sev, 'all'),
+        q: resolveColdStartValue(undefined, ef.q, '')
+      });
+      return;
+    }
+    if (snapshot.tab === 'triage' || t) {
+      const ef = store?.catalogStates?.triage?.filters ?? {};
+      store?.setCatalogFilters?.('triage', {
+        level: isInitial
+          ? resolveColdStartValue(t?.level, VALID_TRIAGE_LEVELS.has(ef.level) ? ef.level : undefined, 'all')
+          : (t?.level ?? 'all'),
+        sev: isInitial ? resolveColdStartValue(t?.sev, ef.sev, 'all') : (t?.sev ?? 'all'),
+        q: isInitial ? resolveColdStartValue(t?.q, ef.q, '') : (t?.q ?? '')
       });
     }
     if (t?.incident) {
@@ -164,17 +224,21 @@ export const triageUrlAdapter: TabNavigationAdapter<ArenasAdapterStore> = {
       if (!found && typeof fetch === 'function') {
         try {
           const res = await fetch('/api/triage/challenges', { credentials: 'include' });
+          if (reqSeq !== triageLoadSeq) return;
           if (res.ok) {
             const list = await res.json();
+            if (reqSeq !== triageLoadSeq) return;
             if (Array.isArray(list)) {
               store?.setSwrCache?.('triage', list);
               found = list.find((item: any) => item?.id === t.incident || item?.slug === t.incident);
             }
           }
         } catch (err) {
+          if (reqSeq !== triageLoadSeq) return;
           console.error('[arenasUrlAdapter] Failed to resolve triage incident:', err);
         }
       }
+      if (reqSeq !== triageLoadSeq) return;
       if (found) store?.openTriageIncident?.(found);
       else if (store?.activeTriageIncident) store.closeTriageIncident?.();
       return;

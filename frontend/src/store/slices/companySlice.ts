@@ -6,7 +6,6 @@
 
 import { StateCreator } from 'zustand';
 import { CompanyProfile } from '@interview-prep/shared';
-import '../../services/navigation/studiosUrlAdapter';
 import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 
 export type CompanySubTab =

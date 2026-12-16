@@ -7,9 +7,8 @@
 import { StateCreator } from 'zustand';
 import { RoadmapStep } from '../../types/nextgen';
 import { ArenaWorkspaceCoordinator, resolveAcademyStepTarget } from '../../services/arenaNavigator';
-import '../../services/navigation/studiosUrlAdapter';
 import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
-import { computeAnchorSnapshot } from '../../hooks/useCatalogScrollAnchor';
+import { computeAnchorSnapshot } from '../../hooks/catalogScrollUtils';
 
 export interface AcademyBreadcrumbContext {
   courseId: string;

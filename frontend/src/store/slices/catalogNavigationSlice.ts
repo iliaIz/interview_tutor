@@ -156,21 +156,28 @@ export const createCatalogNavigationSlice: StateCreator<any, [], [], CatalogNavi
     }),
 
   setSwrCache: (cacheKey, items, userId) =>
-    set((state: CatalogNavigationSlice) => ({
-      swrCaches: {
-        ...state.swrCaches,
-        [cacheKey]: {
-          items: Array.isArray(items) ? items : [],
-          fetchedAt: Date.now(),
-          userId: userId ?? getEffectiveUserId(state.catalogHydratedUserId) ?? ''
+    set((state: CatalogNavigationSlice) => {
+      const rawUid = userId !== undefined ? userId : getEffectiveUserId(state.catalogHydratedUserId);
+      const uid = typeof rawUid === 'string' ? rawUid.trim() : '';
+      if (!uid) return state;
+      return {
+        swrCaches: {
+          ...state.swrCaches,
+          [cacheKey]: {
+            items: Array.isArray(items) ? items : [],
+            fetchedAt: Date.now(),
+            userId: uid
+          }
         }
-      }
-    })),
+      };
+    }),
 
   patchSwrCacheItem: (cacheKey, matchFnOrId, patch) =>
     set((state: CatalogNavigationSlice) => {
       const entry = state.swrCaches[cacheKey];
       if (!entry || !Array.isArray(entry.items)) return state;
+      const effectiveUid = getEffectiveUserId(state.catalogHydratedUserId);
+      if (entry.userId && effectiveUid && entry.userId !== effectiveUid) return state;
 
       const matcher = typeof matchFnOrId === 'function'
         ? matchFnOrId
@@ -206,13 +213,22 @@ export const createCatalogNavigationSlice: StateCreator<any, [], [], CatalogNavi
   hydrateCatalogFromSession: (userId, storage) => {
     const trimmed = typeof userId === 'string' ? userId.trim() : '';
     if (!trimmed) {
-      set({ catalogStates: {}, catalogHydratedUserId: null });
+      set({ catalogStates: {}, swrCaches: {}, catalogHydratedUserId: null });
       return;
     }
     const loaded = loadCatalogViewSnapshot(trimmed, storage);
-    set({
-      catalogStates: loaded,
-      catalogHydratedUserId: trimmed
+    set((state: CatalogNavigationSlice) => {
+      const nextSwrCaches: Record<string, SwrCacheEntry<any>> = {};
+      for (const [key, entry] of Object.entries(state.swrCaches)) {
+        if (entry && entry.userId === trimmed) {
+          nextSwrCaches[key] = entry;
+        }
+      }
+      return {
+        catalogStates: loaded,
+        swrCaches: nextSwrCaches,
+        catalogHydratedUserId: trimmed
+      };
     });
   },
 

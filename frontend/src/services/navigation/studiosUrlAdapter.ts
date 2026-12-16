@@ -3,11 +3,12 @@
  * Spec 71 TabNavigationAdapters for Companies Prep Studio, Academy/Roadmaps & HR Screening.
  */
 
-import type {
-  AcademyNavParams,
-  CompaniesNavParams,
-  HrScreeningNavParams,
-  NavigationQuerySnapshot
+import {
+  resolveColdStartValue,
+  type AcademyNavParams,
+  type CompaniesNavParams,
+  type HrScreeningNavParams,
+  type NavigationQuerySnapshot
 } from '../catalogNavigationCodec';
 import type { CompanySubTab } from '../../store/slices/companySlice';
 import type { AppState } from '../../store/useAppStore';
@@ -54,10 +55,17 @@ export const companiesUrlAdapter: TabNavigationAdapter<StudiosAdapterStore> = {
     const companyId = state?.selectedCompanyProfileId || 'raiffeisen_dgtl';
     const sub = state?.activeCompanySubTab || 'pipeline';
     const sql = sub === 'sql_arena' ? (state?.targetSqlChallengeId || undefined) : undefined;
-    const cState = state?.catalogStates?.[`companies:${companyId}`];
-    const filters = cState?.filters ?? {};
-    const rawStatus = filters.status;
+    const challengesState = state?.catalogStates?.[`companies:${companyId}:challenges`];
+    const challengesFilters = challengesState?.filters ?? {};
+    const theoryState = state?.catalogStates?.[`companies:${companyId}:theory`];
+    const theoryFilters = theoryState?.filters ?? {};
+    const rawStatus = theoryFilters.status;
     const status: CompaniesNavParams['status'] = VALID_COMPANY_STATUS.has(rawStatus) ? rawStatus : undefined;
+    const sel = sub === 'theory'
+      ? (theoryState?.selectedId || undefined)
+      : sub === 'challenges'
+        ? (challengesState?.selectedId || undefined)
+        : (challengesState?.selectedId || theoryState?.selectedId || undefined);
 
     return {
       tab: 'companies',
@@ -65,39 +73,78 @@ export const companiesUrlAdapter: TabNavigationAdapter<StudiosAdapterStore> = {
         company: state?.selectedCompanyProfileId || undefined,
         sub,
         sql,
-        cfilter: typeof filters.cfilter === 'string' ? filters.cfilter : undefined,
-        mod: typeof filters.mod === 'string' ? filters.mod : undefined,
+        cfilter: typeof challengesFilters.cfilter === 'string' ? challengesFilters.cfilter : undefined,
+        mod: typeof theoryFilters.mod === 'string' ? theoryFilters.mod : undefined,
         status,
-        q: typeof filters.q === 'string' ? filters.q : undefined,
-        sel: cState?.selectedId || undefined
+        q: typeof theoryFilters.q === 'string' ? theoryFilters.q : undefined,
+        sel
       }
     };
   },
 
-  apply(snapshot: NavigationQuerySnapshot, store: StudiosAdapterStore) {
+  apply(
+    snapshot: NavigationQuerySnapshot,
+    store: StudiosAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const c = snapshot.companies;
+    if (isInitial && !snapshot.tab && !c) return;
     if (snapshot.tab !== 'companies' && !c) return;
 
-    const targetCompany = c?.company || store?.selectedCompanyProfileId || 'raiffeisen_dgtl';
-    if (c?.company) {
+    const targetCompany = isInitial
+      ? resolveColdStartValue(c?.company, store?.selectedCompanyProfileId, 'raiffeisen_dgtl')
+      : (c?.company || store?.selectedCompanyProfileId || 'raiffeisen_dgtl');
+    if (c?.company && store?.selectedCompanyProfileId !== c.company) {
       store?.setSelectedCompanyProfileId?.(c.company);
     }
 
-    const nextSub: CompanySubTab =
-      c?.sub && VALID_COMPANY_SUB_TABS.has(c.sub as CompanySubTab)
-        ? (c.sub as CompanySubTab)
-        : 'pipeline';
+    const urlSub = c?.sub && VALID_COMPANY_SUB_TABS.has(c.sub as CompanySubTab) ? (c.sub as CompanySubTab) : undefined;
+    const sessionSub = store?.activeCompanySubTab && VALID_COMPANY_SUB_TABS.has(store.activeCompanySubTab)
+      ? store.activeCompanySubTab
+      : undefined;
+    const nextSub: CompanySubTab = isInitial
+      ? resolveColdStartValue(urlSub, sessionSub, 'pipeline')
+      : (urlSub ?? 'pipeline');
     store?.setActiveCompanySubTab?.(nextSub);
-    store?.setTargetSqlChallengeId?.(nextSub === 'sql_arena' ? c?.sql : undefined);
+    const nextSql = nextSub === 'sql_arena'
+      ? (isInitial ? resolveColdStartValue(c?.sql, store?.targetSqlChallengeId, undefined) : c?.sql)
+      : undefined;
+    store?.setTargetSqlChallengeId?.(nextSql);
 
-    const catalogKey = `companies:${targetCompany}`;
-    store?.setCatalogFilters?.(catalogKey, {
-      cfilter: c?.cfilter && VALID_COMPANY_CFILTERS.has(c.cfilter) ? c.cfilter : 'all',
-      mod: c?.mod ?? 'all',
-      status: c?.status ?? 'all',
-      q: c?.q ?? ''
+    const challengesKey = `companies:${targetCompany}:challenges`;
+    const existingChallenges = store?.catalogStates?.[challengesKey];
+    const cf = existingChallenges?.filters ?? {};
+    const urlCfilter = c?.cfilter && VALID_COMPANY_CFILTERS.has(c.cfilter) ? c.cfilter : undefined;
+    const sessionCfilter = VALID_COMPANY_CFILTERS.has(cf.cfilter) ? cf.cfilter : undefined;
+    store?.setCatalogFilters?.(challengesKey, {
+      cfilter: isInitial ? resolveColdStartValue(urlCfilter, sessionCfilter, 'all') : (urlCfilter ?? 'all')
     });
-    store?.setCatalogSelectedId?.(catalogKey, c?.sel ?? null);
+    if (nextSub === 'challenges') {
+      store?.setCatalogSelectedId?.(
+        challengesKey,
+        isInitial ? resolveColdStartValue(c?.sel, existingChallenges?.selectedId ?? undefined, null) : (c?.sel ?? null)
+      );
+    } else if (c?.sel && nextSub !== 'theory') {
+      store?.setCatalogSelectedId?.(challengesKey, c.sel);
+    }
+
+    const theoryKey = `companies:${targetCompany}:theory`;
+    const existingTheory = store?.catalogStates?.[theoryKey];
+    const tf = existingTheory?.filters ?? {};
+    const urlStatus = c?.status && VALID_COMPANY_STATUS.has(c.status) ? c.status : undefined;
+    const sessionStatus = VALID_COMPANY_STATUS.has(tf.status) ? tf.status : undefined;
+    store?.setCatalogFilters?.(theoryKey, {
+      mod: isInitial ? resolveColdStartValue(c?.mod, tf.mod, 'all') : (c?.mod ?? 'all'),
+      status: isInitial ? resolveColdStartValue(urlStatus, sessionStatus, 'all') : (urlStatus ?? 'all'),
+      q: isInitial ? resolveColdStartValue(c?.q, tf.q, '') : (c?.q ?? '')
+    });
+    if (nextSub === 'theory') {
+      store?.setCatalogSelectedId?.(
+        theoryKey,
+        isInitial ? resolveColdStartValue(c?.sel, existingTheory?.selectedId ?? undefined, null) : (c?.sel ?? null)
+      );
+    }
   }
 };
 
@@ -123,20 +170,37 @@ export const academyUrlAdapter: TabNavigationAdapter<StudiosAdapterStore> = {
     };
   },
 
-  apply(snapshot: NavigationQuerySnapshot, store: StudiosAdapterStore) {
+  apply(
+    snapshot: NavigationQuerySnapshot,
+    store: StudiosAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const a = snapshot.academy;
-    if (snapshot.tab !== 'academy' && snapshot.tab !== 'roadmaps' && !a) return;
+    if (isInitial && !snapshot.tab && !a) return;
+    if (snapshot.tab !== 'academy' && snapshot.tab !== 'roadmaps' && !a && (isInitial || Boolean(snapshot.tab))) return;
 
     store?.closeAcademyStepModal?.();
-    if (a?.course) {
-      store?.setActiveAcademyCourseId?.(a.course);
+    const ef = store?.catalogStates?.academy?.filters ?? {};
+    const nextCourse = isInitial
+      ? resolveColdStartValue(a?.course, store?.activeAcademyCourseId, undefined)
+      : a?.course;
+    if (nextCourse) {
+      store?.setActiveAcademyCourseId?.(nextCourse);
     }
-    const nextStep = typeof a?.step === 'number' && Number.isInteger(a.step) && a.step > 0 ? a.step : 1;
+    const urlStep = typeof a?.step === 'number' && Number.isInteger(a.step) && a.step > 0 ? a.step : undefined;
+    const sessionStep = typeof store?.activeAcademyStepNumber === 'number' && Number.isInteger(store.activeAcademyStepNumber) && store.activeAcademyStepNumber > 0
+      ? store.activeAcademyStepNumber
+      : undefined;
+    const nextStep = isInitial ? resolveColdStartValue(urlStep, sessionStep, 1) : (urlStep ?? 1);
     store?.setActiveAcademyStepNumber?.(nextStep);
+
+    const urlTrack = a?.track === 'domain' || a?.track === 'career' ? a.track : undefined;
+    const sessionTrack = ef.track === 'domain' || ef.track === 'career' ? ef.track : undefined;
     store?.setCatalogFilters?.('academy', {
-      track: a?.track === 'domain' ? 'domain' : 'career',
-      filter: a?.filter ?? 'all',
-      q: a?.q ?? ''
+      track: isInitial ? resolveColdStartValue(urlTrack, sessionTrack, 'career') : (urlTrack ?? 'career'),
+      filter: isInitial ? resolveColdStartValue(a?.filter, ef.filter, 'all') : (a?.filter ?? 'all'),
+      q: isInitial ? resolveColdStartValue(a?.q, ef.q, '') : (a?.q ?? '')
     });
   }
 };
@@ -156,14 +220,24 @@ export const hrScreeningUrlAdapter: TabNavigationAdapter<StudiosAdapterStore> = 
     };
   },
 
-  apply(snapshot: NavigationQuerySnapshot, store: StudiosAdapterStore) {
+  apply(
+    snapshot: NavigationQuerySnapshot,
+    store: StudiosAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const hr = snapshot.hr_screening;
+    if (isInitial && !snapshot.tab && !hr) return;
     if (snapshot.tab !== 'hr_screening' && !hr) return;
 
+    const ef = store?.catalogStates?.hr_screening?.filters ?? {};
+    const urlHrTab = hr?.hrTab === 'voice' || hr?.hrTab === 'study' ? hr.hrTab : undefined;
+    const sessionHrTab = ef.hrTab === 'voice' || ef.hrTab === 'study' ? ef.hrTab : undefined;
+
     store?.setCatalogFilters?.('hr_screening', {
-      hrTab: hr?.hrTab === 'voice' ? 'voice' : 'study',
-      hrQ: hr?.hrQ ?? '',
-      hrMode: hr?.hrMode ?? ''
+      hrTab: isInitial ? resolveColdStartValue(urlHrTab, sessionHrTab, 'study') : (urlHrTab ?? 'study'),
+      hrQ: isInitial ? resolveColdStartValue(hr?.hrQ, ef.hrQ, '') : (hr?.hrQ ?? ''),
+      hrMode: isInitial ? resolveColdStartValue(hr?.hrMode, ef.hrMode, '') : (hr?.hrMode ?? '')
     });
   }
 };

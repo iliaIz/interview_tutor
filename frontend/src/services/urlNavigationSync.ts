@@ -6,7 +6,6 @@
  */
 
 import type { StudioTab } from '../store/slices/uiSlice';
-import { useAppStore } from '../store/useAppStore';
 import {
   decodeNavigationQuery,
   encodeNavigationQuery,
@@ -29,7 +28,11 @@ export interface HistoryPort {
 
 export interface TabNavigationAdapter<TStore = any> {
   encode: (state: TStore) => Partial<NavigationQuerySnapshot>;
-  apply: (snapshot: NavigationQuerySnapshot, store: TStore) => void | Promise<void>;
+  apply: (
+    snapshot: NavigationQuerySnapshot,
+    store: TStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) => void | Promise<void>;
 }
 
 export interface UrlNavigationCoordinatorOptions<TStore = any> {
@@ -66,9 +69,23 @@ function isPromiseLike(val: unknown): val is Promise<unknown> {
   return Boolean(val && typeof (val as Promise<unknown>).then === 'function');
 }
 
+const SLICE_TO_TAB_ORDER: ReadonlyArray<{
+  key: Exclude<keyof NavigationQuerySnapshot, 'tab'>;
+  tab: StudioTab;
+}> = [
+  { key: 'practice', tab: 'practice' },
+  { key: 'theory', tab: 'theory' },
+  { key: 'system_design', tab: 'system_design' },
+  { key: 'incidents', tab: 'incidents' },
+  { key: 'triage', tab: 'triage' },
+  { key: 'companies', tab: 'companies' },
+  { key: 'academy', tab: 'academy' },
+  { key: 'hr_screening', tab: 'hr_screening' }
+];
+
 export class UrlNavigationCoordinator<TStore = any> {
-  private readonly history: HistoryPort;
-  private readonly getStore: () => TStore;
+  private history: HistoryPort;
+  private getStore: () => TStore;
   private readonly defaultDebounceMs: number;
   private readonly adapters = new Map<StudioTab, TabNavigationAdapter<TStore>>();
 
@@ -79,8 +96,16 @@ export class UrlNavigationCoordinator<TStore = any> {
 
   constructor(options: UrlNavigationCoordinatorOptions<TStore> = {}) {
     this.history = options.history ?? createBrowserHistoryPort();
-    this.getStore = options.getStore ?? (() => useAppStore.getState() as unknown as TStore);
+    this.getStore = options.getStore ?? (() => undefined as unknown as TStore);
     this.defaultDebounceMs = options.debounceMs ?? 250;
+  }
+
+  setStoreGetter(getter: () => TStore): void {
+    this.getStore = getter;
+  }
+
+  setHistoryPort(port: HistoryPort): void {
+    this.history = port;
   }
 
   get isHydratingFromHistory(): boolean {
@@ -140,7 +165,7 @@ export class UrlNavigationCoordinator<TStore = any> {
 
   syncToUrl(mode: 'replace' | 'push', stateSnapshot?: unknown): void {
     if (this.isHydratingFromHistory) return;
-    if (mode === 'push') this.cancelPendingSync();
+    this.cancelPendingSync();
 
     const state = (stateSnapshot ?? this.getStore()) as any;
     const loc = this.history.getLocation();
@@ -153,9 +178,7 @@ export class UrlNavigationCoordinator<TStore = any> {
       const partial = adapter.encode(state as TStore);
       nextSearch = encodeNavigationQuery({ ...partial, tab: partial.tab ?? tab }, loc.search);
     } else {
-      const params = new URLSearchParams(loc.search || '');
-      if (tab) params.set('tab', tab);
-      nextSearch = params.toString();
+      nextSearch = encodeNavigationQuery(tab ? { tab } : {}, loc.search);
     }
 
     if (nextSearch === new URLSearchParams(loc.search || '').toString()) return;
@@ -168,29 +191,42 @@ export class UrlNavigationCoordinator<TStore = any> {
   }
 
   hydrateInitialUrl(): void | Promise<void> {
-    return this.applyFromCurrentLocation();
+    this.cancelPendingSync();
+    return this.applyFromCurrentLocation('initial');
   }
 
   private handlePopstate(): void | Promise<void> {
     this.cancelPendingSync();
-    return this.applyFromCurrentLocation();
+    return this.applyFromCurrentLocation('popstate');
   }
 
-  private applyFromCurrentLocation(): void | Promise<void> {
+  private applyFromCurrentLocation(source: 'initial' | 'popstate'): void | Promise<void> {
     const snapshot = decodeNavigationQuery(this.history.getLocation().search);
     const store = this.getStore() as any;
 
     return this.runWithHydrationGuard(() => {
       if (snapshot.tab) {
         store?.setStudioTab?.(snapshot.tab);
-        return this.adapters.get(snapshot.tab)?.apply(snapshot, store);
+        return this.adapters.get(snapshot.tab)?.apply(snapshot, store, { source });
       }
-      if (snapshot.system_design?.scenario) {
-        store?.setStudioTab?.('system_design');
-        return this.adapters.get('system_design')?.apply(snapshot, store);
+      const inferred = SLICE_TO_TAB_ORDER.find(({ key }) => Boolean(snapshot[key]));
+      if (inferred) {
+        store?.setStudioTab?.(inferred.tab);
+        return this.adapters.get(inferred.tab)?.apply(snapshot, store, { source });
+      }
+      if (source === 'popstate') {
+        if (store?.activePracticeChallenge) store.closePracticeChallenge?.();
+        if (store?.activeTransactionLabScenarioId !== null && store?.activeTransactionLabScenarioId !== undefined) {
+          store.closeTransactionLab?.();
+        }
+        if (store?.activeSystemDesignScenario) store.closeSystemDesignScenario?.();
+        if (store?.activeTriageIncident) store.closeTriageIncident?.();
+        if (store?.activeTopicBugHunt) store.closeTopicBugHunt?.();
+        store?.setStudioTab?.('academy');
+        return this.adapters.get('academy')?.apply(snapshot, store, { source });
       }
       const activeTab: StudioTab | undefined = store?.currentStudioTab;
-      return activeTab ? this.adapters.get(activeTab)?.apply(snapshot, store) : undefined;
+      return activeTab ? this.adapters.get(activeTab)?.apply(snapshot, store, { source }) : undefined;
     });
   }
 

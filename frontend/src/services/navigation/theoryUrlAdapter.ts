@@ -3,7 +3,11 @@
  * Spec 71 TabNavigationAdapter for the Knowledge Base (TopicSelector, QuestionExplorer, StudyDeck, ExamQuiz).
  */
 
-import type { NavigationQuerySnapshot, TheoryNavParams } from '../catalogNavigationCodec';
+import {
+  resolveColdStartValue,
+  type NavigationQuerySnapshot,
+  type TheoryNavParams
+} from '../catalogNavigationCodec';
 import type { AppState } from '../../store/useAppStore';
 import {
   urlNavigationCoordinator,
@@ -24,6 +28,7 @@ export interface TheoryAdapterStore {
   currentView?: TheoryView;
   selectedTopicId?: string | null;
   selectedTopicName?: string | null;
+  currentBatch?: Array<{ topic?: string }>;
   catalogStates?: Record<
     string,
     {
@@ -37,6 +42,7 @@ export interface TheoryAdapterStore {
   setCatalogSelectedId?: (catalogKey: string, selectedId: string | null) => void;
   setView?: (view: TheoryView) => void;
   setSelectedTopic?: (topicId: string, name: string) => void;
+  setBatch?: (questions: any[]) => void;
 }
 
 const VALID_VIEWS = new Set<TheoryView>(['topics', 'questions', 'study', 'quiz']);
@@ -89,36 +95,84 @@ export const theoryUrlAdapter: TabNavigationAdapter<TheoryAdapterStore> = {
     };
   },
 
-  apply(snapshot: NavigationQuerySnapshot, store: TheoryAdapterStore) {
+  apply(
+    snapshot: NavigationQuerySnapshot,
+    store: TheoryAdapterStore,
+    context?: { source: 'initial' | 'popstate' }
+  ) {
+    const isInitial = context?.source === 'initial';
     const t = snapshot.theory;
+    const isBareEmpty = !snapshot.tab && !t;
+    const existingTopicsFilters = store?.catalogStates?.[THEORY_TOPICS_CATALOG_KEY]?.filters ?? {};
+
+    if (isInitial && isBareEmpty) {
+      store?.setCatalogFilters?.(THEORY_TOPICS_CATALOG_KEY, {
+        domain: resolveColdStartValue(undefined, existingTopicsFilters.domain, 'all'),
+        mode: resolveColdStartValue(
+          undefined,
+          VALID_MODES.has(existingTopicsFilters.mode) ? existingTopicsFilters.mode : undefined,
+          'domains'
+        ),
+        q: resolveColdStartValue(undefined, existingTopicsFilters.q, '')
+      });
+      if (store?.currentView === 'questions' && store?.selectedTopicId) {
+        const qKey = getTheoryQuestionsCatalogKey(store.selectedTopicId);
+        const existingQFilters = store?.catalogStates?.[qKey]?.filters ?? {};
+        store?.setCatalogFilters?.(qKey, {
+          status: resolveColdStartValue(undefined, existingQFilters.status, 'all'),
+          q: resolveColdStartValue(undefined, existingQFilters.q, '')
+        });
+      }
+      return;
+    }
+
     const view: TheoryView = t?.view && VALID_VIEWS.has(t.view) ? t.view : 'topics';
-    const topic = view !== 'topics' ? (t?.topic ?? store?.selectedTopicId ?? null) : null;
+    const targetTopicId = view !== 'topics' ? (t?.topic ?? store?.selectedTopicId ?? null) : null;
 
     if (snapshot.tab === 'theory' || t) {
+      const nextMode = isInitial
+        ? resolveColdStartValue(
+            t?.mode && VALID_MODES.has(t.mode) ? t.mode : undefined,
+            VALID_MODES.has(existingTopicsFilters.mode) ? existingTopicsFilters.mode : undefined,
+            'domains'
+          )
+        : (t?.mode && VALID_MODES.has(t.mode) ? t.mode : 'domains');
+
       const topicsPatch: Record<string, any> = {
-        domain: t?.domain ?? 'all',
-        mode: t?.mode && VALID_MODES.has(t.mode) ? t.mode : 'domains'
+        domain: isInitial
+          ? resolveColdStartValue(t?.domain, existingTopicsFilters.domain, 'all')
+          : (t?.domain ?? 'all'),
+        mode: nextMode
       };
       if (view === 'topics') {
-        topicsPatch.q = t?.q ?? '';
+        topicsPatch.q = isInitial
+          ? resolveColdStartValue(t?.q, existingTopicsFilters.q, '')
+          : (t?.q ?? '');
       }
       store?.setCatalogFilters?.(THEORY_TOPICS_CATALOG_KEY, topicsPatch);
 
-      if (view === 'questions' && topic) {
-        const qKey = getTheoryQuestionsCatalogKey(topic);
-        const existingStatus = store?.catalogStates?.[qKey]?.filters?.status;
-        const nextStatus = t?.status ?? (existingStatus === 'mastered' ? 'mastered' : 'all');
+      if (view === 'questions' && targetTopicId) {
+        const qKey = getTheoryQuestionsCatalogKey(targetTopicId);
+        const existingQFilters = store?.catalogStates?.[qKey]?.filters ?? {};
+        const existingStatus = existingQFilters.status;
+        const nextStatus = isInitial
+          ? resolveColdStartValue(t?.status, existingStatus, 'all')
+          : (t?.status ?? (existingStatus === 'mastered' ? 'mastered' : 'all'));
         store?.setCatalogFilters?.(qKey, {
           status: nextStatus,
-          q: t?.q ?? ''
+          q: isInitial ? resolveColdStartValue(t?.q, existingQFilters.q, '') : (t?.q ?? '')
         });
       }
     }
 
-    if (view !== 'topics' && topic) {
-      const topicName = resolveCachedTopicName(store, topic);
-      if (store?.selectedTopicId !== topic || store?.selectedTopicName !== topicName) {
-        store?.setSelectedTopic?.(topic, topicName);
+    if (view !== 'topics' && targetTopicId) {
+      const batchTopic = store?.currentBatch?.[0]?.topic;
+      if (Array.isArray(store?.currentBatch) && store.currentBatch.length > 0 && batchTopic && batchTopic !== targetTopicId) {
+        store?.setBatch?.([]);
+      }
+      const topicName = resolveCachedTopicName(store, targetTopicId);
+      if (store?.selectedTopicId !== targetTopicId || store?.selectedTopicName !== topicName) {
+        store?.setSelectedTopic?.(targetTopicId, topicName);
       }
     }
 

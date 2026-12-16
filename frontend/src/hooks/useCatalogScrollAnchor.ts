@@ -5,51 +5,14 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { useAppStore, type ScrollAnchorSnapshot } from '../store/useAppStore';
+import {
+  computeAnchorSnapshot,
+  itemMatchesCatalogAnchorId,
+  resolveNeighborFallbackId,
+  type CatalogAnchorItem
+} from './catalogScrollUtils';
 
-export interface CatalogAnchorItem {
-  id?: string;
-  canonical_id?: string;
-}
-
-function getItemId(item: CatalogAnchorItem | null | undefined): string | null {
-  return item ? (item.canonical_id || item.id || null) : null;
-}
-
-function itemMatchesId(item: CatalogAnchorItem | null | undefined, targetId: string | null): boolean {
-  return Boolean(item && targetId && (item.canonical_id === targetId || item.id === targetId));
-}
-
-export function resolveNeighborFallbackId(
-  items: CatalogAnchorItem[],
-  entityId: string | null,
-  fallbackNextId: string | null,
-  fallbackPrevId: string | null
-): string | null {
-  if (!Array.isArray(items) || items.length === 0) return null;
-  if (entityId && items.some((it) => itemMatchesId(it, entityId))) return entityId;
-  if (fallbackNextId && items.some((it) => itemMatchesId(it, fallbackNextId))) return fallbackNextId;
-  if (fallbackPrevId && items.some((it) => itemMatchesId(it, fallbackPrevId))) return fallbackPrevId;
-  return getItemId(items[0]);
-}
-
-export function computeAnchorSnapshot(
-  items: CatalogAnchorItem[],
-  entityId: string | null,
-  listEl?: { scrollTop?: number } | null,
-  win?: { scrollY?: number } | null
-): ScrollAnchorSnapshot {
-  const safeItems = Array.isArray(items) ? items : [];
-  const idx = entityId ? safeItems.findIndex((it) => itemMatchesId(it, entityId)) : -1;
-  const w = win !== undefined ? win : (typeof window !== 'undefined' ? window : null);
-  return {
-    entityId,
-    fallbackNextId: idx >= 0 && idx + 1 < safeItems.length ? getItemId(safeItems[idx + 1]) : null,
-    fallbackPrevId: idx > 0 ? getItemId(safeItems[idx - 1]) : null,
-    listScrollTop: typeof listEl?.scrollTop === 'number' && Number.isFinite(listEl.scrollTop) ? Math.max(0, listEl.scrollTop) : 0,
-    windowScrollY: typeof w?.scrollY === 'number' && Number.isFinite(w.scrollY) ? Math.max(0, w.scrollY) : 0,
-    capturedAt: Date.now()
-  };
-}
+export { computeAnchorSnapshot, resolveNeighborFallbackId, type CatalogAnchorItem };
 
 function findCatalogCard(container: HTMLElement | null, itemId: string): HTMLElement | null {
   if (typeof document === 'undefined') return null;
@@ -87,7 +50,9 @@ export function useCatalogScrollAnchor({
 
     raf1 = requestAnimationFrame(() => {
       const listEl = listContainerRef?.current ?? null;
-      const stillPresent = Boolean(scrollAnchor.entityId && items.some((it) => itemMatchesId(it, scrollAnchor.entityId)));
+      const stillPresent = Boolean(
+        scrollAnchor.entityId && items.some((it) => itemMatchesCatalogAnchorId(it, scrollAnchor.entityId))
+      );
 
       if (stillPresent && scrollAnchor.entityId) {
         if (listEl) {

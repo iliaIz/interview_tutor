@@ -17,6 +17,8 @@ import { getCanonicalStarterFiles, resolvePracticeDraft } from '../../services/p
 import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 import { useAuthStore } from '../useAuthStore';
 
+let practiceLoadSeq = 0;
+
 /**
  * Resolves the initial active file index for a workspace manifest:
  * 1) Explicit `isMainEntryPoint`
@@ -105,6 +107,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
   setLatestTxEvaluation: (res) => set({ latestTxEvaluation: res }),
 
   openPracticeChallenge: (challenge, draftFiles, options) => {
+    practiceLoadSeq += 1;
     const resolvedPhase = options?.activePhase ?? 1;
     const starterFiles = getCanonicalStarterFiles(challenge, resolvedPhase);
     const resolved = options?.alreadyResolved
@@ -147,16 +150,21 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
       isPracticeEvaluating: false,
       practiceElapsedSeconds: 0
     });
-    urlNavigationCoordinator.syncToUrl('push');
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   openPracticeChallengeById: async (idOrSlug: string): Promise<boolean> => {
+    const reqSeq = ++practiceLoadSeq;
     try {
       const res = await fetch(`/api/practice/challenges/${encodeURIComponent(idOrSlug)}`, {
         credentials: 'include'
       });
+      if (reqSeq !== practiceLoadSeq) return false;
       if (res.ok) {
         const data = await res.json();
+        if (reqSeq !== practiceLoadSeq) return false;
         const challenge = data.challenge || data;
         const draft = data.savedDraft;
         get().openPracticeChallenge(challenge, draft, {
@@ -166,12 +174,13 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
         return true;
       } else {
         console.warn(`[useAppStore] Challenge ${idOrSlug} returned HTTP ${res.status}`);
-        set({ currentStudioTab: 'practice' });
+        set({ activePracticeChallenge: null, currentStudioTab: 'practice' });
         return false;
       }
     } catch (err) {
+      if (reqSeq !== practiceLoadSeq) return false;
       console.error(`[useAppStore] Failed to load challenge ${idOrSlug}:`, err);
-      set({ currentStudioTab: 'practice' });
+      set({ activePracticeChallenge: null, currentStudioTab: 'practice' });
       return false;
     }
   },
@@ -182,6 +191,7 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
   }),
 
   closePracticeChallenge: () => {
+    practiceLoadSeq += 1;
     set({
       activePracticeChallenge: null,
       practiceWorkspaceFiles: [],
@@ -192,25 +202,32 @@ export const createPracticeSlice: StateCreator<any, [], [], PracticeSlice> = (se
       latestMutationResult: null,
       latestTxEvaluation: null
     });
-    urlNavigationCoordinator.syncToUrl('push');
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   activeTransactionLabScenarioId: null,
   openTransactionLab: (scenarioId) => {
+    practiceLoadSeq += 1;
     set({
       activeTransactionLabScenarioId: scenarioId || 'self_invocation_bypass',
       activePracticeChallenge: null,
       currentStudioTab: 'practice',
       latestTxEvaluation: null
     });
-    urlNavigationCoordinator.syncToUrl('push');
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
   closeTransactionLab: () => {
     set({
       activeTransactionLabScenarioId: null,
       latestTxEvaluation: null
     });
-    urlNavigationCoordinator.syncToUrl('push');
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   updateWorkspaceFileContent: (index, content) => set((state: any) => {

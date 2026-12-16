@@ -25,6 +25,8 @@ import {
   createCatalogNavigationSlice
 } from './slices/catalogNavigationSlice';
 import { purgeCatalogViewSnapshot } from '../services/catalogViewStorage';
+import { urlNavigationCoordinator } from '../services/urlNavigationSync';
+import { setDefaultArenaStoreGetter } from '../services/arenaNavigator';
 
 // Re-export all domain types and canonical selectors for existing consumers
 export type {
@@ -142,22 +144,39 @@ export const useAppStore = create<AppState>()(
   )
 );
 
+urlNavigationCoordinator.setStoreGetter(() => useAppStore.getState());
+setDefaultArenaStoreGetter(() => useAppStore.getState());
+
 registerTenantResetListener(() => {
   const prevAuthUserId = useAuthStore.getState().currentUser?.id ?? null;
-  const hydratedUserId = useAppStore.getState().catalogHydratedUserId;
+  const prevHydratedUserId = useAppStore.getState().catalogHydratedUserId;
   if (prevAuthUserId) purgeCatalogViewSnapshot(prevAuthUserId);
-  if (hydratedUserId && hydratedUserId !== prevAuthUserId) purgeCatalogViewSnapshot(hydratedUserId);
-  useAppStore.getState().resetCatalogNavigation();
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('interview-prep-storage-v2');
-    }
-  } catch {}
+  if (prevHydratedUserId && prevHydratedUserId !== prevAuthUserId) purgeCatalogViewSnapshot(prevHydratedUserId);
   useAppStore.setState({
+    currentStudioTab: 'academy',
+    currentView: 'topics',
+    topicsProgress: {},
+    activeSystemDesignScenario: null,
+    activeTriageIncident: null,
+    activeTopicBugHunt: null,
+    activeBugHuntChallenge: null,
+    activeAcademyCourseId: 'senior-bigtech-sprint-25',
+    activeAcademyStepNumber: 1,
+    activeAcademyStepModal: null,
+    academyBreadcrumbContext: null,
+    activeRoadmapId: 'senior-bigtech-sprint-25',
+    activeRoadmapStep: null,
+    completedRoadmapSteps: {},
+    selectedCompanyProfileId: 'raiffeisen_dgtl',
+    activeCompanySubTab: 'pipeline',
+    completedCompanyStageIds: [],
+    companyReadinessData: null,
+    targetSqlChallengeId: undefined,
     activePracticeChallenge: null,
     practiceWorkspaceFiles: [],
     activeWorkspaceFileIndex: 0,
     activePracticePhase: 1,
+    practiceInitialNeedsCloudSync: false,
     activePracticeReport: null,
     isPracticeReportModalOpen: false,
     practiceElapsedSeconds: 0,
@@ -179,6 +198,13 @@ registerTenantResetListener(() => {
     currentQuestionIndex: 0,
     activeBatchSession: null,
     selectedTopicId: null,
-    selectedTopicName: null
+    selectedTopicName: null,
+    activeReportModal: null
   });
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('interview-prep-storage-v2');
+    }
+  } catch {}
+  useAppStore.getState().resetCatalogNavigation(prevHydratedUserId ?? prevAuthUserId ?? undefined);
 });
