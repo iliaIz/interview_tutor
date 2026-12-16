@@ -1,46 +1,138 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useAppStore } from '../../store/useAppStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { ProductionIncident } from '../../types/nextgen';
-import { 
-  Bug, Search, ShieldAlert, ArrowRight, Activity, 
-  Terminal, Cpu, AlertTriangle, Flame
-} from 'lucide-react';
+import { Search, ArrowRight, Terminal } from 'lucide-react';
+import '../../services/navigation/arenasUrlAdapter';
+import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
+import { decodeNavigationQuery, resolveColdStartValue } from '../../services/catalogNavigationCodec';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
+
+const TRIAGE_CATALOG_KEY = 'triage';
 
 export const IncidentTriageCatalog: React.FC = () => {
-  const { openTriageIncident } = useAppStore();
-  const [incidents, setIncidents] = useState<ProductionIncident[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedSeverity, setSelectedSeverity] = useState<string>('all');
-  const [selectedLevel, setSelectedLevel] = useState<'all' | 'L0' | 'L1' | 'L2'>('all');
+  const {
+    openTriageIncident,
+    setCatalogFilters,
+    setCatalogSelectedId,
+    setCatalogScrollAnchor,
+    setSwrCache
+  } = useAppStore();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
+  const catalogSlice = useAppStore((s) => s.catalogStates[TRIAGE_CATALOG_KEY]);
+  const swrEntry = useAppStore((s) => s.swrCaches[TRIAGE_CATALOG_KEY]);
+
+  const hasWarmCache = Boolean(
+    swrEntry &&
+    Array.isArray(swrEntry.items) &&
+    swrEntry.items.length > 0 &&
+    (!currentUserId || swrEntry.userId === currentUserId)
+  );
+  const incidents: ProductionIncident[] = useMemo(
+    () => (hasWarmCache ? (swrEntry!.items as ProductionIncident[]) : []),
+    [hasWarmCache, swrEntry]
+  );
+  const [isFetching, setIsFetching] = useState<boolean>(() => !hasWarmCache);
+  const loading = !hasWarmCache && isFetching;
+
+  const searchQuery = (catalogSlice?.filters?.q as string) ?? '';
+  const selectedSeverity = (catalogSlice?.filters?.sev as string) ?? 'all';
+  const selectedLevel = (catalogSlice?.filters?.level as 'all' | 'L0' | 'L1' | 'L2') ?? 'all';
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const snap = decodeNavigationQuery(window.location.search);
+    if (!snap.triage) return;
+    const curFilters = useAppStore.getState().catalogStates[TRIAGE_CATALOG_KEY]?.filters ?? {};
+    const nextLevel = resolveColdStartValue(snap.triage.level, curFilters.level, 'all');
+    const nextSev = resolveColdStartValue(snap.triage.sev, curFilters.sev, 'all');
+    const nextQ = resolveColdStartValue(snap.triage.q, curFilters.q, '');
+    if (
+      nextLevel !== (curFilters.level ?? 'all') ||
+      nextSev !== (curFilters.sev ?? 'all') ||
+      nextQ !== (curFilters.q ?? '')
+    ) {
+      setCatalogFilters(TRIAGE_CATALOG_KEY, { level: nextLevel, sev: nextSev, q: nextQ });
+    }
+  }, [setCatalogFilters]);
+
+  useEffect(() => {
+    const warm = Boolean(
+      useAppStore.getState().swrCaches[TRIAGE_CATALOG_KEY]?.items?.length &&
+      (!currentUserId || useAppStore.getState().swrCaches[TRIAGE_CATALOG_KEY]?.userId === currentUserId)
+    );
+    if (!warm) setIsFetching(true);
     fetch('/api/triage/challenges', { credentials: 'include' })
-      .then(res => {
+      .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
-      .then(data => {
+      .then((data) => {
         if (Array.isArray(data)) {
-          setIncidents(data);
+          setSwrCache(TRIAGE_CATALOG_KEY, data, currentUserId);
         }
-        setLoading(false);
       })
-      .catch(err => {
+      .catch((err) => {
         console.error('Failed to load triage incidents:', err);
-        setLoading(false);
+      })
+      .finally(() => {
+        setIsFetching(false);
       });
-  }, []);
+  }, [currentUserId, setSwrCache]);
 
-  const safeIncidents = Array.isArray(incidents) ? incidents : [];
-  const filteredIncidents = safeIncidents.filter(inc => {
-    const matchesSev = selectedSeverity === 'all' || inc.severity === selectedSeverity;
-    const matchesLevel = selectedLevel === 'all' || inc.level === selectedLevel;
-    const matchesSearch = !searchQuery || 
-      inc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inc.category.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesSev && matchesLevel && matchesSearch;
+  const safeIncidents = useMemo(() => (Array.isArray(incidents) ? incidents : []), [incidents]);
+  const filteredIncidents = useMemo(
+    () =>
+      safeIncidents.filter((inc) => {
+        const matchesSev = selectedSeverity === 'all' || inc.severity === selectedSeverity;
+        const matchesLevel = selectedLevel === 'all' || inc.level === selectedLevel;
+        const matchesSearch =
+          !searchQuery ||
+          inc.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          inc.category.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchesSev && matchesLevel && matchesSearch;
+      }),
+    [safeIncidents, selectedSeverity, selectedLevel, searchQuery]
+  );
+
+  useCatalogScrollAnchor({
+    catalogKey: TRIAGE_CATALOG_KEY,
+    items: filteredIncidents
   });
+
+  const setSelectedLevel = useCallback(
+    (level: 'all' | 'L0' | 'L1' | 'L2') => {
+      setCatalogFilters(TRIAGE_CATALOG_KEY, { level });
+      urlNavigationCoordinator.syncToUrl('replace');
+    },
+    [setCatalogFilters]
+  );
+
+  const setSelectedSeverity = useCallback(
+    (sev: string) => {
+      setCatalogFilters(TRIAGE_CATALOG_KEY, { sev });
+      urlNavigationCoordinator.syncToUrl('replace');
+    },
+    [setCatalogFilters]
+  );
+
+  const handleSearchChange = useCallback(
+    (q: string) => {
+      setCatalogFilters(TRIAGE_CATALOG_KEY, { q });
+      urlNavigationCoordinator.scheduleReplaceSync(undefined, 250);
+    },
+    [setCatalogFilters]
+  );
+
+  const handleOpenIncident = useCallback(
+    (incident: ProductionIncident) => {
+      const anchor = computeAnchorSnapshot(filteredIncidents, incident.id, null);
+      setCatalogScrollAnchor(TRIAGE_CATALOG_KEY, anchor);
+      setCatalogSelectedId(TRIAGE_CATALOG_KEY, incident.id);
+      openTriageIncident(incident);
+    },
+    [filteredIncidents, setCatalogScrollAnchor, setCatalogSelectedId, openTriageIncident]
+  );
 
 
   if (loading) {
@@ -130,7 +222,7 @@ export const IncidentTriageCatalog: React.FC = () => {
               type="text"
               placeholder="Поиск по аварии (например, Deadlock, Loom Pinning, HikariCP, GC, Kafka)..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="w-full bg-pastel-bg border border-pastel-border rounded-xl pl-10 pr-4 py-2 text-xs text-pastel-text placeholder-pastel-muted/50 focus:outline-none focus:border-amber-500 font-sans transition shadow-2xs"
             />
           </div>
@@ -165,8 +257,8 @@ export const IncidentTriageCatalog: React.FC = () => {
           <div className="pt-2">
             <button
               onClick={() => {
-                setSearchQuery('');
-                setSelectedSeverity('all');
+                setCatalogFilters(TRIAGE_CATALOG_KEY, { q: '', sev: 'all', level: 'all' });
+                urlNavigationCoordinator.syncToUrl('replace');
               }}
               className="px-4 py-2 rounded-xl bg-pastel-bg hover:bg-pastel-rose text-pastel-text hover:text-pastel-accentRoseText text-xs font-bold border border-pastel-border transition cursor-pointer"
             >
@@ -183,7 +275,8 @@ export const IncidentTriageCatalog: React.FC = () => {
             return (
               <div
                 key={incident.id}
-                onClick={() => openTriageIncident(incident)}
+                data-catalog-item-id={incident.id}
+                onClick={() => handleOpenIncident(incident)}
                 className="bg-white/95 border border-pastel-border/80 hover:border-pastel-accentRose/50 rounded-2xl p-5 shadow-2xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between group relative overflow-hidden"
               >
                 <div className="space-y-3">

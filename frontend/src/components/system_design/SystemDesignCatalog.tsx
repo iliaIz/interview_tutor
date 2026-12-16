@@ -1,6 +1,9 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
+import { useAuthStore } from '../../store/useAuthStore';
 import { SystemDesignScenario } from '../../types/nextgen';
+import '../../services/navigation/arenasUrlAdapter';
+import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
 import { Layers, X } from 'lucide-react';
 import { CapacityMathCoach } from './CapacityMathCoach';
 import { VoiceModal } from '../VoiceModal';
@@ -19,10 +22,30 @@ export type { ScenarioRung, LevelFilter };
 export { getScenarioRung, getLevelBadge };
 
 export const SystemDesignCatalog: React.FC = () => {
-  const { openSystemDesignById, openSystemDesignScenario } = useAppStore();
-  const [scenarios, setScenarios] = useState<SystemDesignScenario[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    openSystemDesignById,
+    openSystemDesignScenario,
+    setCatalogScrollAnchor,
+    setSwrCache
+  } = useAppStore();
+  const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
+  const swrEntry = useAppStore((s) => s.swrCaches['system_design']);
+  const hasWarmCache = Boolean(
+    swrEntry &&
+    Array.isArray(swrEntry.items) &&
+    swrEntry.items.length > 0 &&
+    (!currentUserId || swrEntry.userId === currentUserId)
+  );
+  const scenarios: SystemDesignScenario[] = useMemo(
+    () => (hasWarmCache ? (swrEntry!.items as SystemDesignScenario[]) : []),
+    [hasWarmCache, swrEntry]
+  );
+  const [isFetching, setIsFetching] = useState<boolean>(() => !hasWarmCache);
+  const loading = !hasWarmCache && isFetching;
   const [isMathCoachOpen, setIsMathCoachOpen] = useState(false);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const filteredScenariosRef = useRef<SystemDesignScenario[]>([]);
+  const setSelectedScenarioIdRef = useRef<(id: string | null) => void>(() => undefined);
 
   // Gemini Live Voice Brief State
   const [isVoiceBriefOpen, setIsVoiceBriefOpen] = useState(false);
@@ -31,14 +54,17 @@ export const SystemDesignCatalog: React.FC = () => {
 
   const handleLaunchScenario = useCallback(
     (scenario: SystemDesignScenario) => {
-      const id = scenario.canonical_id || scenario.id;
+      const id = scenario.canonical_id || scenario.id || null;
+      const anchor = computeAnchorSnapshot(filteredScenariosRef.current, id, listContainerRef.current);
+      setCatalogScrollAnchor('system_design', anchor);
       if (id) {
+        setSelectedScenarioIdRef.current(id);
         void openSystemDesignById(id);
       } else {
         openSystemDesignScenario(scenario);
       }
     },
-    [openSystemDesignById, openSystemDesignScenario]
+    [openSystemDesignById, openSystemDesignScenario, setCatalogScrollAnchor]
   );
 
   const {
@@ -56,6 +82,16 @@ export const SystemDesignCatalog: React.FC = () => {
     activeScenario,
     resetFilters
   } = useScenarioCatalogFilters(scenarios, handleLaunchScenario);
+
+  filteredScenariosRef.current = filteredScenarios;
+  setSelectedScenarioIdRef.current = setSelectedScenarioId;
+
+  useCatalogScrollAnchor({
+    catalogKey: 'system_design',
+    items: filteredScenarios,
+    listContainerRef,
+    onSelectFallback: setSelectedScenarioId
+  });
 
   const handleStartVoiceBrief = (scenario: SystemDesignScenario) => {
     setVoiceBriefScenario(scenario);
@@ -95,8 +131,13 @@ export const SystemDesignCatalog: React.FC = () => {
 4. ИНВАРИАНТ: Никаких оценок и вердиктов найма! Режим чистого наставничества.`;
   }, [voiceBriefScenario]);
 
-  // Load scenarios from SSOT canonical manifests
+  // Load scenarios from SSOT canonical manifests (SWR background revalidation)
   useEffect(() => {
+    const warm = Boolean(
+      useAppStore.getState().swrCaches['system_design']?.items?.length &&
+      (!currentUserId || useAppStore.getState().swrCaches['system_design']?.userId === currentUserId)
+    );
+    if (!warm) setIsFetching(true);
     fetch('/api/system-design/scenarios', { credentials: 'include' })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -104,15 +145,16 @@ export const SystemDesignCatalog: React.FC = () => {
       })
       .then((data) => {
         if (Array.isArray(data)) {
-          setScenarios(data);
+          setSwrCache('system_design', data, currentUserId);
         }
-        setLoading(false);
       })
       .catch((err) => {
         console.error('Failed to load system design scenarios:', err);
-        setLoading(false);
+      })
+      .finally(() => {
+        setIsFetching(false);
       });
-  }, []);
+  }, [currentUserId, setSwrCache]);
 
   if (loading) {
     return (
@@ -161,7 +203,10 @@ export const SystemDesignCatalog: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Column: Master Scenarios List */}
-          <div className="lg:col-span-5 space-y-2.5 max-h-[780px] overflow-y-auto pr-1 no-scrollbar">
+          <div
+            ref={listContainerRef}
+            className="lg:col-span-5 space-y-2.5 max-h-[780px] overflow-y-auto pr-1 no-scrollbar"
+          >
             {filteredScenarios.map((scenario) => {
               const id = scenario.canonical_id || scenario.id || '';
               return (

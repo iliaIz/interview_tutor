@@ -7,6 +7,8 @@
 import { StateCreator } from 'zustand';
 import { ProductionIncident } from '../../types/nextgen';
 import type { BugChallenge } from '../../components/BugChallengeCard';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
+import '../../services/navigation/arenasUrlAdapter';
 
 export type StudioTab = 'academy' | 'roadmaps' | 'theory' | 'incidents' | 'practice' | 'system_design' | 'triage' | 'hr_screening' | 'live_debug' | 'companies';
 
@@ -112,23 +114,36 @@ export const createUiSlice: StateCreator<any, [], [], UiSlice> = (set, get) => (
         currentStudioTab: 'system_design',
         activeTriStudioMode: activeStudio
       });
+      urlNavigationCoordinator.syncToUrl('push');
     } catch (err) {
       console.error('Failed to resolve system design scenario:', err);
       set({ currentStudioTab: 'system_design' });
     }
   },
 
-  openSystemDesignScenario: (scenario) => set({
-    activeSystemDesignScenario: scenario,
-    currentStudioTab: 'system_design',
-    activeTriStudioMode: (scenario?.target_level === 'L3_JUNIOR' && scenario?.studio_1_runtime) ? 'runtime' : 'topology'
-  }),
+  openSystemDesignScenario: (scenario) => {
+    set({
+      activeSystemDesignScenario: scenario,
+      currentStudioTab: 'system_design',
+      activeTriStudioMode: (scenario?.target_level === 'L3_JUNIOR' && scenario?.studio_1_runtime) ? 'runtime' : 'topology'
+    });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
 
-  closeSystemDesignScenario: () => set({ activeSystemDesignScenario: null }),
+  closeSystemDesignScenario: () => {
+    set({ activeSystemDesignScenario: null });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
 
   activeTriageIncident: null,
-  openTriageIncident: (incident) => set({ activeTriageIncident: incident }),
-  closeTriageIncident: () => set({ activeTriageIncident: null }),
+  openTriageIncident: (incident) => {
+    set({ activeTriageIncident: incident, currentStudioTab: 'triage' });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
+  closeTriageIncident: () => {
+    set({ activeTriageIncident: null });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
 
   activeTopicBugHunt: null,
   openTopicBugHunt: (topicId, topicName) => {
@@ -139,8 +154,12 @@ export const createUiSlice: StateCreator<any, [], [], UiSlice> = (set, get) => (
       currentStudioTab: 'incidents',
       activeTopicBugHunt: { topicId, topicName }
     });
+    urlNavigationCoordinator.syncToUrl('push');
   },
-  closeTopicBugHunt: () => set({ activeTopicBugHunt: null, activeBugHuntChallenge: null }),
+  closeTopicBugHunt: () => {
+    set({ activeTopicBugHunt: null, activeBugHuntChallenge: null });
+    urlNavigationCoordinator.syncToUrl('push');
+  },
   activeBugHuntChallenge: null,
   setActiveBugHuntChallenge: (challenge) => set({ activeBugHuntChallenge: challenge }),
   bugHuntSolvedSignal: null,

@@ -29,8 +29,11 @@ export const SystemDesignScenarioCard: React.FC<SystemDesignScenarioCardProps> =
     ? `p99 ≤ ${scenario.studio_2_simulation.slos.p99_latency_max_ms}мс`
     : 'SLA p99';
 
+  const itemId = scenario.canonical_id || scenario.id || '';
+
   return (
     <div
+      data-catalog-item-id={itemId}
       onClick={() => onSelect(scenario)}
       className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 relative select-none ${
         isSelected
