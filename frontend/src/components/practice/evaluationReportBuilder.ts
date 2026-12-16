@@ -66,6 +66,61 @@ export function formatEvaluationTestRatio(result: EvaluationResult | null | unde
   return { passed: passCount, total };
 }
 
+export interface NormalizedConcurrencyFinding {
+  category: string | null;
+  location: string | null;
+  description: string;
+  remediation: string | null;
+}
+
+export function normalizeConcurrencyFindings(result: EvaluationResult | null | undefined): NormalizedConcurrencyFinding[] {
+  const raw = result?.concurrencyAnalysis?.findings;
+  if (!Array.isArray(raw) || !result) return [];
+  return raw
+    .map((f: any): NormalizedConcurrencyFinding | null => {
+      if (!f) return null;
+      if (typeof f === 'string') {
+        const text = f.trim();
+        if (!text) return null;
+        const isPraise =
+          /used correctly|manage thread-safe|thread safe|properly synchronized|корректно|правильно|безопасно|без гонок/i.test(text) &&
+          !/vulnerability|leak|hazard|race condition|deadlock|pinning|риск|гонк|утечк|ошибк/i.test(text);
+        if (
+          isPraise &&
+          !result.concurrencyAnalysis.hasRaceConditions &&
+          !result.concurrencyAnalysis.hasCarrierThreadPinning &&
+          !result.concurrencyAnalysis.hasJmmVisibilityIssues
+        ) {
+          return null;
+        }
+        return {
+          category: /pinning/i.test(text)
+            ? 'CARRIER_THREAD_PINNING'
+            : /deadlock/i.test(text)
+            ? 'DEADLOCK_RISK'
+            : /visibility|volatile/i.test(text)
+            ? 'JMM_VISIBILITY'
+            : /race/i.test(text)
+            ? 'RACE_CONDITION'
+            : 'NON_ATOMIC_COMPOUND',
+          location: 'Shared State / Concurrency Logic',
+          description: text,
+          remediation: 'Обеспечьте синхронизацию или использование потокобезопасных структур данных.'
+        };
+      }
+      const description =
+        typeof f.description === 'string' ? f.description.trim() : typeof f.finding === 'string' ? f.finding.trim() : '';
+      if (!description) return null;
+      return {
+        category: typeof f.category === 'string' && f.category.trim().length > 0 ? f.category.trim() : null,
+        location: typeof f.location === 'string' && f.location.trim().length > 0 ? f.location.trim() : null,
+        description,
+        remediation: typeof f.remediation === 'string' && f.remediation.trim().length > 0 ? f.remediation.trim() : null
+      };
+    })
+    .filter((f): f is NormalizedConcurrencyFinding => Boolean(f));
+}
+
 export function buildEvaluationReport(payload: any, gates: Record<EvaluationGateType, GateState>): EvaluationResult {
   const testResults = payload?.testResults || gates.JVM_UNIT_TESTS.payload?.testResults;
   const astViolations =

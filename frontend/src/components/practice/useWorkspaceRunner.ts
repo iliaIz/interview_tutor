@@ -177,6 +177,7 @@ export function useWorkspaceRunner() {
     evaluationTimer: evalPipeline.evaluationTimer,
     evaluationStage: evalPipeline.currentStage,
     evalPipeline,
+    flushNow: autosave.flushNow,
     handleRunSandbox,
     handleStartEvaluation,
     handleSaveDraft,

@@ -16,12 +16,16 @@ import { SandboxTestConsole } from './SandboxTestConsole';
 import { ReviewProgressConsole } from './ReviewProgressConsole';
 import { resolveRequiredMutationScore } from './mutationPolicy';
 
+export interface WorkspaceEditorProps {
+  onRegisterFlushDraft?: (flushFn: (() => Promise<boolean>) | null) => void;
+}
+
 /**
  * WorkspaceEditor.tsx (SOTA Late 2026 Decomposed).
  * Single responsibility: editor layout, CodeMirror coordinator, and arena orchestrator.
  * Cognitive bounding limit: <= 350 lines.
  */
-export const WorkspaceEditor: React.FC = () => {
+export const WorkspaceEditor: React.FC<WorkspaceEditorProps> = ({ onRegisterFlushDraft }) => {
   const {
     activePracticeChallenge,
     practiceWorkspaceFiles,
@@ -41,6 +45,11 @@ export const WorkspaceEditor: React.FC = () => {
 
   const runner = useWorkspaceRunner();
   const currentFile = practiceWorkspaceFiles[activeWorkspaceFileIndex] || practiceWorkspaceFiles[0];
+
+  React.useEffect(() => {
+    onRegisterFlushDraft?.(runner.flushNow);
+    return () => onRegisterFlushDraft?.(null);
+  }, [onRegisterFlushDraft, runner.flushNow]);
 
   // Notify Live Voice Co-Pilot when candidate switches between project files
   React.useEffect(() => {

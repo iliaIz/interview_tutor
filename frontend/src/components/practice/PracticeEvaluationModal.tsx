@@ -1,5 +1,5 @@
 import React from 'react';
-import { EvaluationResult } from '../../types/practice';
+import { CodingChallenge, EvaluationResult } from '../../types/practice';
 import {
   Trophy,
   CheckCircle2,
@@ -10,12 +10,21 @@ import {
   Mic,
   X
 } from 'lucide-react';
+import { useAppStore } from '../../store/useAppStore';
 import { triggerSuccessConfetti } from '../../utils/confetti';
 import { NativeModalDialog } from '../shared/NativeModalDialog';
 import {
   resolveEvaluationPassStatus,
-  formatEvaluationTestRatio
+  formatEvaluationTestRatio,
+  normalizeConcurrencyFindings
 } from './evaluationReportBuilder';
+import {
+  buildUpdatedPracticeScrollAnchor,
+  resolveQueueChallengeMeta,
+  resolveQueueNeighbors,
+  shouldShowNextQueueTaskCta,
+  switchPracticeQueueTask
+} from './arena/practiceQueueNavigation';
 
 interface PracticeEvaluationModalProps {
   isOpen: boolean;
@@ -23,6 +32,7 @@ interface PracticeEvaluationModalProps {
   result: EvaluationResult | null;
   onRetry: () => void;
   onStartVoiceDiscussion?: (finding?: any) => void;
+  flushDraft?: () => Promise<boolean>;
 }
 
 export const PracticeEvaluationModal: React.FC<PracticeEvaluationModalProps> = ({
@@ -30,59 +40,61 @@ export const PracticeEvaluationModal: React.FC<PracticeEvaluationModalProps> = (
   onClose,
   result,
   onRetry,
-  onStartVoiceDiscussion
+  onStartVoiceDiscussion,
+  flushDraft
 }) => {
+  const practiceQueue = useAppStore((s) => s.practiceQueue);
+  const swrPracticeCache = useAppStore((s) => s.swrCaches.practice);
+  const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
+  const openPracticeChallengeById = useAppStore((s) => s.openPracticeChallengeById);
+  const setCatalogScrollAnchor = useAppStore((s) => s.setCatalogScrollAnchor);
+  const setCatalogSelectedId = useAppStore((s) => s.setCatalogSelectedId);
+
+  const [isSwitchingNext, setIsSwitchingNext] = React.useState(false);
+  const switchingNextRef = React.useRef(false);
+
   const isPassed = React.useMemo(() => resolveEvaluationPassStatus(result), [result]);
   const testRatio = React.useMemo(() => formatEvaluationTestRatio(result), [result]);
 
-  const normalizedFindings = React.useMemo(() => {
-    const raw = result?.concurrencyAnalysis?.findings;
-    if (!Array.isArray(raw) || !result) return [];
+  const queueNeighbors = React.useMemo(
+    () => resolveQueueNeighbors(practiceQueue.activeQueueIds, activePracticeChallenge?.id),
+    [practiceQueue.activeQueueIds, activePracticeChallenge?.id]
+  );
+  const nextQueueId = queueNeighbors?.nextId ?? null;
+  const showNextQueueCta = shouldShowNextQueueTaskCta(isPassed, nextQueueId);
+  const nextChallengeMeta = React.useMemo(
+    () =>
+      nextQueueId
+        ? resolveQueueChallengeMeta(swrPracticeCache?.items as CodingChallenge[] | undefined, nextQueueId)
+        : null,
+    [nextQueueId, swrPracticeCache?.items]
+  );
 
-    return raw
-      .map((f: any) => {
-        if (!f) return null;
-        if (typeof f === 'string') {
-          const text = f.trim();
-          if (!text) return null;
-          const isPraise =
-            /used correctly|manage thread-safe|thread safe|properly synchronized|корректно|правильно|безопасно|без гонок/i.test(text) &&
-            !/vulnerability|leak|hazard|race condition|deadlock|pinning|риск|гонк|утечк|ошибк/i.test(text);
-          if (
-            isPraise &&
-            !result.concurrencyAnalysis.hasRaceConditions &&
-            !result.concurrencyAnalysis.hasCarrierThreadPinning &&
-            !result.concurrencyAnalysis.hasJmmVisibilityIssues
-          ) {
-            return null;
-          }
-          return {
-            category: /pinning/i.test(text)
-              ? 'CARRIER_THREAD_PINNING'
-              : /deadlock/i.test(text)
-              ? 'DEADLOCK_RISK'
-              : /visibility|volatile/i.test(text)
-              ? 'JMM_VISIBILITY'
-              : /race/i.test(text)
-              ? 'RACE_CONDITION'
-              : 'NON_ATOMIC_COMPOUND',
-            location: 'Shared State / Concurrency Logic',
-            description: text,
-            remediation: 'Обеспечьте синхронизацию или использование потокобезопасных структур данных.'
-          };
+  const handleNextQueueTask = async () => {
+    if (!nextQueueId || switchingNextRef.current) return;
+    switchingNextRef.current = true;
+    setIsSwitchingNext(true);
+    onClose();
+    try {
+      await switchPracticeQueueTask({
+        targetId: nextQueueId,
+        currentId: activePracticeChallenge?.id,
+        flushDraft,
+        openChallengeById: openPracticeChallengeById,
+        updateScrollAnchorEntityId: (resolvedId) => {
+          const prevAnchor = useAppStore.getState().catalogStates.practice?.scrollAnchor;
+          const queueIds = useAppStore.getState().practiceQueue.activeQueueIds;
+          setCatalogScrollAnchor('practice', buildUpdatedPracticeScrollAnchor(prevAnchor, resolvedId, queueIds));
+          setCatalogSelectedId('practice', resolvedId);
         }
-        return {
-          category: typeof f.category === 'string' && f.category.trim().length > 0 ? f.category.trim() : null,
-          location: typeof f.location === 'string' && f.location.trim().length > 0 ? f.location.trim() : null,
-          description: typeof f.description === 'string' ? f.description.trim() : typeof f.finding === 'string' ? f.finding.trim() : '',
-          remediation: typeof f.remediation === 'string' && f.remediation.trim().length > 0 ? f.remediation.trim() : null
-        };
-      })
-      .filter(
-        (f): f is { category: string | null; location: string | null; description: string; remediation: string | null } =>
-          Boolean(f && f.description)
-      );
-  }, [result]);
+      });
+    } finally {
+      switchingNextRef.current = false;
+      setIsSwitchingNext(false);
+    }
+  };
+
+  const normalizedFindings = React.useMemo(() => normalizeConcurrencyFindings(result), [result]);
 
   React.useEffect(() => {
     if (isOpen && result && isPassed) {
@@ -301,7 +313,28 @@ export const PracticeEvaluationModal: React.FC<PracticeEvaluationModalProps> = (
           <span>Исправить решение</span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {showNextQueueCta && nextQueueId && (
+            <button
+              type="button"
+              onClick={() => void handleNextQueueTask()}
+              disabled={isSwitchingNext}
+              title={
+                nextChallengeMeta?.hasMeta
+                  ? `Следующая задача: ${nextChallengeMeta.title}`
+                  : 'Перейти к следующей задаче'
+              }
+              className="touch-target-44 flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-2xl font-bold text-xs transition shadow-2xs cursor-pointer max-w-[260px]"
+            >
+              <span className="truncate">
+                Следующая задача →
+                {nextChallengeMeta?.hasMeta
+                  ? ` (${nextChallengeMeta.taskCode || nextChallengeMeta.title})`
+                  : ''}
+              </span>
+            </button>
+          )}
+
           {onStartVoiceDiscussion && (
             <button
               type="button"
