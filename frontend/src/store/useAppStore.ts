@@ -9,13 +9,22 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 
-import { registerTenantResetListener } from './useAuthStore';
+import { registerTenantResetListener, useAuthStore } from './useAuthStore';
 import { UiSlice, StudioTab, ActiveAudioJob, ToastNotification, SystemHealth, RecapTarget, createUiSlice } from './slices/uiSlice';
 import { QuestionsSlice, Question, TopicProgress, CheatSheetBookmark, QuestionEvaluationSummary, TopicAccessMeta, ActiveBatchSession, createQuestionsSlice } from './slices/questionsSlice';
 import { AcademySlice, AcademyBreadcrumbContext, createAcademySlice } from './slices/academySlice';
 import { WhiteboardSlice, WhiteboardState, WhiteboardSpoilerShieldMeta, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
 import { PracticeSlice, createPracticeSlice } from './slices/practiceSlice';
 import { CompanySlice, CompanySubTab, createCompanySlice } from './slices/companySlice';
+import {
+  CatalogNavigationSlice,
+  ScrollAnchorSnapshot,
+  CatalogSliceState,
+  SwrCacheEntry,
+  PracticeCatalogQueueState,
+  createCatalogNavigationSlice
+} from './slices/catalogNavigationSlice';
+import { purgeCatalogViewSnapshot } from '../services/catalogViewStorage';
 
 // Re-export all domain types and canonical selectors for existing consumers
 export type {
@@ -38,6 +47,11 @@ export type {
   PracticeSlice,
   CompanySlice,
   CompanySubTab,
+  CatalogNavigationSlice,
+  ScrollAnchorSnapshot,
+  CatalogSliceState,
+  SwrCacheEntry,
+  PracticeCatalogQueueState,
   UiSlice,
   QuestionsSlice,
   AcademySlice,
@@ -46,7 +60,7 @@ export type {
 
 export { selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction };
 
-export type AppState = UiSlice & QuestionsSlice & AcademySlice & WhiteboardSlice & PracticeSlice & CompanySlice;
+export type AppState = UiSlice & QuestionsSlice & AcademySlice & WhiteboardSlice & PracticeSlice & CompanySlice & CatalogNavigationSlice;
 
 type PersistedAppState = Pick<
   AppState,
@@ -78,7 +92,8 @@ export const useAppStore = create<AppState>()(
       ...createAcademySlice(...a),
       ...createWhiteboardSlice(...a),
       ...createPracticeSlice(...a),
-      ...createCompanySlice(...a)
+      ...createCompanySlice(...a),
+      ...createCatalogNavigationSlice(...a)
     }),
     {
       name: 'interview-prep-storage-v2',
@@ -128,6 +143,11 @@ export const useAppStore = create<AppState>()(
 );
 
 registerTenantResetListener(() => {
+  const prevAuthUserId = useAuthStore.getState().currentUser?.id ?? null;
+  const hydratedUserId = useAppStore.getState().catalogHydratedUserId;
+  if (prevAuthUserId) purgeCatalogViewSnapshot(prevAuthUserId);
+  if (hydratedUserId && hydratedUserId !== prevAuthUserId) purgeCatalogViewSnapshot(hydratedUserId);
+  useAppStore.getState().resetCatalogNavigation();
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem('interview-prep-storage-v2');
