@@ -5,8 +5,11 @@
  * SLA: <= 160 lines (Rule 8 compliant).
  */
 
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import '../services/navigation/theoryUrlAdapter';
+import { THEORY_TOPICS_CATALOG_KEY } from '../services/navigation/theoryUrlAdapter';
+import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../hooks/useCatalogScrollAnchor';
 import { useTopicCatalog } from './topics/useTopicCatalog';
 import { TopicCatalogToolbar } from './topics/TopicCatalogToolbar';
 import { TopicDomainAccordionList } from './topics/TopicDomainAccordionList';
@@ -16,7 +19,14 @@ import { MemoryRadarDrawer } from './MemoryRadarDrawer';
 import { Search } from 'lucide-react';
 
 export const TopicSelector: React.FC = () => {
-  const { openTopicQuestions, topicsProgress, topicAccessMap } = useAppStore();
+  const {
+    openTopicQuestions,
+    topicsProgress,
+    topicAccessMap,
+    setCatalogScrollAnchor,
+    setCatalogSelectedId
+  } = useAppStore();
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const {
     topics,
@@ -44,6 +54,26 @@ export const TopicSelector: React.FC = () => {
     handleStartBlitzReview
   } = useTopicCatalog();
 
+  useCatalogScrollAnchor({
+    catalogKey: THEORY_TOPICS_CATALOG_KEY,
+    items: filteredTopics,
+    listContainerRef
+  });
+
+  const handleOpenQuestions = useCallback((topicId: string, topicName: string) => {
+    const anchor = computeAnchorSnapshot(filteredTopics, topicId, listContainerRef.current);
+    setCatalogScrollAnchor(THEORY_TOPICS_CATALOG_KEY, anchor);
+    setCatalogSelectedId(THEORY_TOPICS_CATALOG_KEY, topicId);
+    openTopicQuestions(topicId, topicName);
+  }, [filteredTopics, setCatalogScrollAnchor, setCatalogSelectedId, openTopicQuestions]);
+
+  const handleStartTopicWithAnchor = useCallback((topicId: string, topicName: string, reset: boolean = false) => {
+    const anchor = computeAnchorSnapshot(filteredTopics, topicId, listContainerRef.current);
+    setCatalogScrollAnchor(THEORY_TOPICS_CATALOG_KEY, anchor);
+    setCatalogSelectedId(THEORY_TOPICS_CATALOG_KEY, topicId);
+    void handleStartTopic(topicId, topicName, reset);
+  }, [filteredTopics, setCatalogScrollAnchor, setCatalogSelectedId, handleStartTopic]);
+
   if (loading) {
     return (
       <div className="max-w-5xl mx-auto px-4 py-20 text-center font-sans">
@@ -54,7 +84,7 @@ export const TopicSelector: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 animate-fade-in font-sans pb-24">
+    <div ref={listContainerRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 animate-fade-in font-sans pb-24">
       {/* 0. Daily Smart Review Banner (FSRS-5 SOTA) */}
       <DailySmartReviewBanner
         onStartBlitz={handleStartBlitzReview}
@@ -110,16 +140,16 @@ export const TopicSelector: React.FC = () => {
           topicsProgress={topicsProgress}
           topicAccessMap={topicAccessMap}
           startingTopicId={startingTopicId}
-          onOpenQuestions={openTopicQuestions}
-          onStartTopic={handleStartTopic}
+          onOpenQuestions={handleOpenQuestions}
+          onStartTopic={handleStartTopicWithAnchor}
         />
       ) : (
         <TopicCardGrid
           filteredTopics={filteredTopics}
           topicsProgress={topicsProgress}
           startingTopicId={startingTopicId}
-          onOpenQuestions={openTopicQuestions}
-          onStartTopic={handleStartTopic}
+          onOpenQuestions={handleOpenQuestions}
+          onStartTopic={handleStartTopicWithAnchor}
         />
       )}
 

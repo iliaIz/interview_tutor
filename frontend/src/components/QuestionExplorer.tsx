@@ -10,19 +10,16 @@ import { BookOpen, Info } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 import { VoiceModal } from './VoiceModal';
 import { AudioPlayoutManager } from '../services/AudioPlayoutManager';
-import {
-  QuestionCatalogEngine,
-  QuestionWithStatus,
-  FilterStatus
-} from '../services/QuestionCatalogEngine';
+import '../services/navigation/theoryUrlAdapter';
+import { useCatalogScrollAnchor } from '../hooks/useCatalogScrollAnchor';
+import { QuestionCatalogEngine, QuestionWithStatus } from '../services/QuestionCatalogEngine';
+import { useQuestionExplorerState } from './topics/useQuestionExplorerState';
 import { QuestionCardItem } from './questions/QuestionCardItem';
 import { QuestionExplorerActionDock } from './questions/QuestionExplorerActionDock';
 import { QuestionExplorerHeader } from './questions/QuestionExplorerHeader';
 
 export const QuestionExplorer: React.FC = () => {
   const {
-    selectedTopicId,
-    selectedTopicName,
     setView,
     startStudyWithQuestions,
     startQuizWithQuestions,
@@ -35,13 +32,23 @@ export const QuestionExplorer: React.FC = () => {
     activeAudioJob
   } = useAppStore();
 
-  const [questions, setQuestions] = useState<QuestionWithStatus[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [topicMeta, setTopicMeta] = useState<any>(null);
+  const {
+    catalogKey,
+    selectedTopicId,
+    selectedTopicName,
+    questions,
+    loading,
+    topicMeta,
+    searchQuery,
+    setSearchQuery,
+    statusFilter,
+    setStatusFilter,
+    expandedAnswers,
+    toggleAnswer,
+    captureAnchor
+  } = useQuestionExplorerState();
 
-  // Search and Filter State
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Selection State
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -52,42 +59,7 @@ export const QuestionExplorer: React.FC = () => {
   const [voiceBatch, setVoiceBatch] = useState<Question[]>([]);
   const [voiceBatchIndex, setVoiceBatchIndex] = useState(0);
 
-  // Expanded answers (for quick preview accordion)
-  const [expandedAnswers, setExpandedAnswers] = useState<Set<string>>(new Set());
-
-  // Fetch Questions for this Topic
-  const fetchQuestions = async () => {
-    if (!selectedTopicId) return;
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/topics/${selectedTopicId}/questions`);
-      if (res.ok) {
-        const data = await res.json();
-        setQuestions(data.questions || []);
-        setTopicMeta(data.meta || null);
-      } else {
-        showToast({
-          type: 'error',
-          title: 'Ошибка загрузки вопросов',
-          message: 'Не удалось получить список вопросов с сервера.'
-        });
-      }
-    } catch (e: any) {
-      showToast({
-        type: 'error',
-        title: 'Сбой сети',
-        message: e?.message || 'Проверьте соединение с сервером.'
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchQuestions();
-    if (selectedTopicId) {
-      fetchTopicEvaluations(selectedTopicId);
-    }
     setSelectedIds(new Set());
     lastSelectedIndexRef.current = null;
   }, [selectedTopicId]);
@@ -100,6 +72,12 @@ export const QuestionExplorer: React.FC = () => {
       evaluationsMap
     });
   }, [questions, statusFilter, searchQuery, evaluationsMap]);
+
+  useCatalogScrollAnchor({
+    catalogKey,
+    items: filteredQuestions,
+    listContainerRef
+  });
 
   // Stats calculation via pure QuestionCatalogEngine
   const stats = useMemo(() => {
@@ -177,6 +155,7 @@ export const QuestionExplorer: React.FC = () => {
       showToast({ type: 'warning', title: 'Выберите вопросы', message: 'Пожалуйста, выберите хотя бы один вопрос.' });
       return;
     }
+    captureAnchor(targetQuestions[0].id, filteredQuestions, listContainerRef.current);
     startStudyWithQuestions(selectedTopicId!, selectedTopicName || 'Тема', targetQuestions);
   };
 
@@ -186,6 +165,7 @@ export const QuestionExplorer: React.FC = () => {
       showToast({ type: 'warning', title: 'Выберите вопросы', message: 'Пожалуйста, выберите хотя бы один вопрос.' });
       return;
     }
+    captureAnchor(targetQuestions[0].id, filteredQuestions, listContainerRef.current);
     startQuizWithQuestions(selectedTopicId!, selectedTopicName || 'Тема', targetQuestions);
   };
 
@@ -196,6 +176,7 @@ export const QuestionExplorer: React.FC = () => {
       showToast({ type: 'warning', title: 'Выберите вопросы', message: 'Пожалуйста, выберите хотя бы один вопрос.' });
       return;
     }
+    captureAnchor(targetQuestions[0].id, filteredQuestions, listContainerRef.current);
     setVoiceBatch(targetQuestions);
     setVoiceBatchIndex(startIndex);
     setIsVoiceOpen(true);
@@ -204,20 +185,12 @@ export const QuestionExplorer: React.FC = () => {
   const handleStartRecap = (customQuestions?: QuestionWithStatus[]) => {
     const targetQuestions = customQuestions || questions.filter((q) => selectedIds.has(q.id));
     if (targetQuestions.length === 0) return;
+    captureAnchor(targetQuestions[0].id, filteredQuestions, listContainerRef.current);
     openRecapModal({
       questionIds: targetQuestions.map((q) => q.id),
       topicId: selectedTopicId || undefined,
       topicName: selectedTopicName || undefined,
       title: `Выборка из ${targetQuestions.length} вопросов (${selectedTopicName || 'Тема'})`
-    });
-  };
-
-  const toggleAnswer = (id: string) => {
-    setExpandedAnswers((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
     });
   };
 
@@ -234,7 +207,7 @@ export const QuestionExplorer: React.FC = () => {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-2.5 sm:px-4 py-4 sm:py-8 pb-32">
+    <div ref={listContainerRef} className="max-w-5xl mx-auto px-2.5 sm:px-4 py-4 sm:py-8 pb-32">
       <QuestionExplorerHeader
         selectedTopicName={selectedTopicName}
         topicMeta={topicMeta}

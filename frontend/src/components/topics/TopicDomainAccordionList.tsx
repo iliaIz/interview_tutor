@@ -113,6 +113,7 @@ export const TopicDomainAccordionList: React.FC<TopicDomainAccordionListProps> =
                   return (
                     <div
                       key={t.id}
+                      data-catalog-item-id={t.id}
                       className="p-3.5 sm:p-4 hover:bg-pastel-bg/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
                     >
                       {/* Topic Details */}

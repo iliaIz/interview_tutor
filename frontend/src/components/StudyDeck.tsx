@@ -7,6 +7,9 @@ import { StudyDeckHeader } from './study/StudyDeckHeader';
 import { StudyFlashcard } from './study/StudyFlashcard';
 import { StudyReaderBar } from './study/StudyReaderBar';
 import { TutorMode } from './study/studyTypes';
+import '../services/navigation/theoryUrlAdapter';
+import { decodeNavigationQuery } from '../services/catalogNavigationCodec';
+import { urlNavigationCoordinator } from '../services/urlNavigationSync';
 
 export const StudyDeck: React.FC = () => {
   const {
@@ -30,6 +33,21 @@ export const StudyDeck: React.FC = () => {
   const [isAutoHealing, setIsAutoHealing] = useState(false);
   const { config } = useInterviewConfig();
   const studyModality = config.studyModality || 'voice';
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const snap = decodeNavigationQuery(window.location.search);
+    if ((snap.tab === 'theory' || snap.theory) && snap.theory?.view) {
+      const st = useAppStore.getState();
+      if (snap.theory.view !== st.currentView || (snap.theory.topic && snap.theory.topic !== st.selectedTopicId)) {
+        void urlNavigationCoordinator.hydrateInitialUrl();
+        return;
+      }
+    }
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('replace');
+    }
+  }, []);
 
   // SOTA 2026 Auto-Healing: If page reloads with empty batch but valid selectedTopicId, restore questions automatically
   useEffect(() => {
