@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { AcademyCourse, AcademyStep } from '../../types/nextgen';
 import { AcademyStepModal } from './AcademyStepModal';
@@ -9,6 +9,13 @@ import { AcademyReadinessRadar } from './studio/AcademyReadinessRadar';
 import { AcademyOmniToolbar, StepFilterType } from './studio/AcademyOmniToolbar';
 import { AcademyMilestoneAccordion } from './studio/AcademyMilestoneAccordion';
 import { Search } from 'lucide-react';
+import '../../services/navigation/studiosUrlAdapter';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
+import { useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
+
+const VALID_STEP_FILTERS = new Set<StepFilterType>([
+  'all', 'uncompleted', 'transactions', 'testing_mutation', 'lld', 'hld', 'triage', 'theory'
+]);
 
 export const AcademyStudio: React.FC = () => {
   const {
@@ -18,25 +25,58 @@ export const AcademyStudio: React.FC = () => {
     activeAcademyStepModal,
     openAcademyStepModal,
     closeAcademyStepModal,
-    toggleAcademyStepProgress
+    toggleAcademyStepProgress,
+    setCatalogFilters,
+    setCatalogCollapsedSections,
+    setSwrCache
   } = useAppStore();
 
-  const [courses, setCourses] = useState<AcademyCourse[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<'career' | 'domain'>('career');
-  const [currentCourse, setCurrentCourse] = useState<AcademyCourse | null>(null);
-  const [openMilestones, setOpenMilestones] = useState<Set<string>>(new Set());
-  const [filterType, setFilterType] = useState<StepFilterType>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const academySlice = useAppStore((s) => s.catalogStates.academy);
+  const cachedCourses = useAppStore((s) => s.swrCaches['academy:courses']?.items as AcademyCourse[] | undefined);
+  const cachedCourse = useAppStore(
+    (s) => s.swrCaches[`academy:course:${activeAcademyCourseId}`]?.items?.[0] as AcademyCourse | undefined
+  );
+
+  const [courses, setCourses] = useState<AcademyCourse[]>(() => cachedCourses ?? []);
+  const [currentCourse, setCurrentCourse] = useState<AcademyCourse | null>(() => cachedCourse ?? null);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !(cachedCourses && cachedCourses.length > 0));
+  const deepLinkedCourseRef = useRef<string | null>(null);
+
+  const selectedCategory: 'career' | 'domain' = academySlice?.filters?.track === 'domain' ? 'domain' : 'career';
+  const rawFilter = academySlice?.filters?.filter as StepFilterType | undefined;
+  const filterType: StepFilterType = rawFilter && VALID_STEP_FILTERS.has(rawFilter) ? rawFilter : 'all';
+  const searchQuery: string = typeof academySlice?.filters?.q === 'string' ? academySlice.filters.q : '';
+  const collapsedSections = academySlice?.collapsedSections ?? {};
+
+  const setSelectedCategory = (track: 'career' | 'domain') => {
+    setCatalogFilters('academy', { track });
+    urlNavigationCoordinator.syncToUrl('replace');
+  };
+
+  const setFilterType = (filter: StepFilterType) => {
+    setCatalogFilters('academy', { filter });
+    urlNavigationCoordinator.syncToUrl('replace');
+  };
+
+  const setSearchQuery = (q: string) => {
+    setCatalogFilters('academy', { q });
+    if (q.trim() && currentCourse?.milestones?.length) {
+      const next: Record<string, boolean> = { ...collapsedSections };
+      currentCourse.milestones.forEach((m) => { next[m.id] = false; });
+      setCatalogCollapsedSections('academy', next);
+    }
+    urlNavigationCoordinator.scheduleReplaceSync(undefined, 250);
+  };
 
   const fetchCourses = async () => {
     try {
-      setIsLoading(true);
+      if (!useAppStore.getState().swrCaches['academy:courses']?.items?.length) setIsLoading(true);
       const res = await fetch('/api/roadmaps', { credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
           setCourses(data);
+          setSwrCache('academy:courses', data);
         }
       }
     } catch (e) {
@@ -52,24 +92,29 @@ export const AcademyStudio: React.FC = () => {
       if (res.ok) {
         const data = await res.json();
         setCurrentCourse(data);
+        setSwrCache(`academy:course:${courseId}`, [data]);
 
+        const existing = useAppStore.getState().catalogStates.academy?.collapsedSections ?? {};
         if (data.milestones && data.milestones.length > 0) {
-          let activeMid = data.milestones[0].id;
-          if (activeAcademyStepNumber) {
-            const step = (data.steps || []).find((s: AcademyStep) => s.stepNumber === activeAcademyStepNumber);
-            if (step?.milestoneId) activeMid = step.milestoneId;
-          } else {
-            const firstUncompleted = (data.steps || []).find((s: AcademyStep) => !s.isCompleted);
-            if (firstUncompleted) activeMid = firstUncompleted.milestoneId;
+          const hasSaved = data.milestones.some((m: { id: string }) => m.id in existing);
+          if (!hasSaved) {
+            let activeMid = data.milestones[0].id;
+            if (activeAcademyStepNumber) {
+              const step = (data.steps || []).find((s: AcademyStep) => s.stepNumber === activeAcademyStepNumber);
+              if (step?.milestoneId) activeMid = step.milestoneId;
+            } else {
+              const firstUncompleted = (data.steps || []).find((s: AcademyStep) => !s.isCompleted);
+              if (firstUncompleted) activeMid = firstUncompleted.milestoneId;
+            }
+            const nextMap: Record<string, boolean> = { ...existing };
+            const qActive = Boolean(useAppStore.getState().catalogStates.academy?.filters?.q?.trim?.());
+            data.milestones.forEach((m: { id: string }) => {
+              nextMap[m.id] = qActive ? false : m.id !== activeMid;
+            });
+            setCatalogCollapsedSections('academy', nextMap);
           }
-
-          setOpenMilestones((prev) => {
-            const next = new Set(prev);
-            next.add(activeMid);
-            return next;
-          });
-        } else {
-          setOpenMilestones(new Set(['default_milestone']));
+        } else if (!('default_milestone' in existing)) {
+          setCatalogCollapsedSections('academy', { ...existing, default_milestone: false });
         }
       }
     } catch (e) {
@@ -83,27 +128,32 @@ export const AcademyStudio: React.FC = () => {
 
   useEffect(() => {
     if (activeAcademyCourseId) {
+      const cached = useAppStore.getState().swrCaches[`academy:course:${activeAcademyCourseId}`]?.items?.[0];
+      if (cached) setCurrentCourse(cached);
       void fetchActiveCourseDetails(activeAcademyCourseId);
     }
   }, [activeAcademyCourseId]);
 
   useEffect(() => {
-    if (!isLoading && activeAcademyStepNumber && currentCourse) {
-      const el = document.getElementById(`academy-step-${activeAcademyStepNumber}`);
-      if (el) {
-        const timer = setTimeout(() => {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 180);
-        return () => clearTimeout(timer);
-      }
+    if (isLoading || !activeAcademyStepNumber || !currentCourse) return;
+    if (useAppStore.getState().catalogStates.academy?.scrollAnchor) return;
+    const key = `${currentCourse.id}:${activeAcademyStepNumber}`;
+    if (deepLinkedCourseRef.current === key) return;
+    deepLinkedCourseRef.current = key;
+    const el = document.getElementById(`academy-step-${activeAcademyStepNumber}`);
+    if (el) {
+      const timer = setTimeout(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 180);
+      return () => clearTimeout(timer);
     }
-  }, [isLoading, activeAcademyStepNumber, currentCourse, openMilestones]);
+  }, [isLoading, activeAcademyStepNumber, currentCourse]);
 
   const handleCourseChange = (id: string) => {
+    if (id === activeAcademyCourseId) return;
+    setCatalogCollapsedSections('academy', {});
+    setCatalogFilters('academy', { filter: 'all', q: '' });
     setActiveAcademyCourseId(id);
-    setOpenMilestones(new Set());
-    setFilterType('all');
-    setSearchQuery('');
   };
 
   const handleToggleStep = async (stepNumber: number, isCompleted: boolean) => {
@@ -129,21 +179,25 @@ export const AcademyStudio: React.FC = () => {
   };
 
   const toggleMilestone = (mid: string) => {
-    setOpenMilestones((prev) => {
-      const next = new Set(prev);
-      if (next.has(mid)) next.delete(mid);
-      else next.add(mid);
-      return next;
-    });
+    const isOpen = collapsedSections[mid] === false;
+    setCatalogCollapsedSections('academy', { ...collapsedSections, [mid]: isOpen });
+    urlNavigationCoordinator.syncToUrl('replace');
   };
 
   const expandAllMilestones = () => {
     if (!currentCourse?.milestones) return;
-    setOpenMilestones(new Set(currentCourse.milestones.map((m) => m.id)));
+    const next: Record<string, boolean> = { ...collapsedSections };
+    currentCourse.milestones.forEach((m) => { next[m.id] = false; });
+    setCatalogCollapsedSections('academy', next);
+    urlNavigationCoordinator.syncToUrl('replace');
   };
 
   const collapseAllMilestones = () => {
-    setOpenMilestones(new Set());
+    if (!currentCourse?.milestones) return;
+    const next: Record<string, boolean> = { ...collapsedSections };
+    currentCourse.milestones.forEach((m) => { next[m.id] = true; });
+    setCatalogCollapsedSections('academy', next);
+    urlNavigationCoordinator.syncToUrl('replace');
   };
 
   const filteredCourses = courses.filter((c) => c.category === selectedCategory);
@@ -192,11 +246,11 @@ export const AcademyStudio: React.FC = () => {
     });
   }, [steps, filterType, searchQuery]);
 
-  useEffect(() => {
-    if (searchQuery.trim() && currentCourse?.milestones) {
-      setOpenMilestones(new Set(currentCourse.milestones.map((m) => m.id)));
-    }
-  }, [searchQuery, currentCourse]);
+  const anchorItems = useMemo(
+    () => filteredSteps.map((s) => ({ id: String(s.stepNumber) })),
+    [filteredSteps]
+  );
+  useCatalogScrollAnchor({ catalogKey: 'academy', items: anchorItems });
 
   const progress = currentCourse?.userProgress || {
     completedSteps: [],
@@ -273,7 +327,7 @@ export const AcademyStudio: React.FC = () => {
                   key={milestone.id}
                   milestone={milestone}
                   mIdx={mIdx}
-                  isOpen={openMilestones.has(milestone.id)}
+                  isOpen={collapsedSections[milestone.id] === false}
                   onToggle={() => toggleMilestone(milestone.id)}
                   milestoneAllSteps={milestoneAllSteps}
                   milestoneVisibleSteps={milestoneVisibleSteps}

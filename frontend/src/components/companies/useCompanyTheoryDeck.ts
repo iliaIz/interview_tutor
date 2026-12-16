@@ -7,6 +7,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { CompanyQuestionSummary, CompanyTrackContextAdapter } from '../../services/CompanyTrackContextAdapter';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
+import { useAppStore } from '../../store/useAppStore';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 import { CompanyProfile } from '@interview-prep/shared';
 
 export interface UseCompanyTheoryDeckOptions {
@@ -15,13 +17,58 @@ export interface UseCompanyTheoryDeckOptions {
 }
 
 export function useCompanyTheoryDeck({ companyProfile, onMasteryUpdated }: UseCompanyTheoryDeckOptions) {
-  const [questions, setQuestions] = useState<CompanyQuestionSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const catalogKey = `companies:${companyProfile.id}`;
+  const swrKey = `companies:theory:${companyProfile.id}`;
+  const cachedItems = useAppStore((s) => s.swrCaches[swrKey]?.items as CompanyQuestionSummary[] | undefined);
+  const setSwrCache = useAppStore((s) => s.setSwrCache);
+  const patchSwrCacheItem = useAppStore((s) => s.patchSwrCacheItem);
+  const catalogSlice = useAppStore((s) => s.catalogStates[catalogKey]);
+  const setCatalogFilters = useAppStore((s) => s.setCatalogFilters);
+  const setCatalogSelectedId = useAppStore((s) => s.setCatalogSelectedId);
+
+  const [questions, setQuestions] = useState<CompanyQuestionSummary[]>(() => cachedItems ?? []);
+  const [loading, setLoading] = useState<boolean>(() => !(cachedItems && cachedItems.length > 0));
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedModule, setSelectedModule] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'unmastered' | 'mastered'>('all');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const searchQuery = typeof catalogSlice?.filters?.q === 'string' ? catalogSlice.filters.q : '';
+  const selectedModule =
+    typeof catalogSlice?.filters?.mod === 'string' && catalogSlice.filters.mod ? catalogSlice.filters.mod : 'all';
+  const rawStatus = catalogSlice?.filters?.status;
+  const statusFilter: 'all' | 'unmastered' | 'mastered' =
+    rawStatus === 'mastered' || rawStatus === 'unmastered' ? rawStatus : 'all';
+  const expandedId = catalogSlice?.selectedId ?? null;
+
+  const setSearchQuery = useCallback(
+    (q: string) => {
+      setCatalogFilters(catalogKey, { q });
+      urlNavigationCoordinator.scheduleReplaceSync(undefined, 250);
+    },
+    [catalogKey, setCatalogFilters]
+  );
+
+  const setSelectedModule = useCallback(
+    (mod: string) => {
+      setCatalogFilters(catalogKey, { mod });
+      urlNavigationCoordinator.syncToUrl('replace');
+    },
+    [catalogKey, setCatalogFilters]
+  );
+
+  const setStatusFilter = useCallback(
+    (status: 'all' | 'unmastered' | 'mastered') => {
+      setCatalogFilters(catalogKey, { status });
+      urlNavigationCoordinator.syncToUrl('replace');
+    },
+    [catalogKey, setCatalogFilters]
+  );
+
+  const setExpandedId = useCallback(
+    (id: string | null) => {
+      setCatalogSelectedId(catalogKey, id);
+      urlNavigationCoordinator.syncToUrl('replace');
+    },
+    [catalogKey, setCatalogSelectedId]
+  );
 
   // Active Live Voice Session on a specific question
   const [activeVoiceSession, setActiveVoiceSession] = useState<{
@@ -30,20 +77,23 @@ export function useCompanyTheoryDeck({ companyProfile, onMasteryUpdated }: UseCo
   } | null>(null);
 
   const fetchQuestions = useCallback(async () => {
-    setLoading(true);
+    const hasWarmCache = Boolean(useAppStore.getState().swrCaches[swrKey]?.items?.length);
+    if (!hasWarmCache) setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/companies/${companyProfile.id}/questions`, { credentials: 'include' });
       if (!res.ok) throw new Error(`Ошибка сервера (${res.status}): не удалось загрузить вопросы`);
       const data = await res.json();
-      setQuestions(Array.isArray(data) ? data : []);
+      const nextList = Array.isArray(data) ? data : [];
+      setQuestions(nextList);
+      setSwrCache(swrKey, nextList);
     } catch (err: any) {
       console.error('[useCompanyTheoryDeck] Failed to load questions:', err);
-      setError(err.message || 'Ошибка загрузки вопросов');
+      if (!hasWarmCache) setError(err.message || 'Ошибка загрузки вопросов');
     } finally {
       setLoading(false);
     }
-  }, [companyProfile.id]);
+  }, [companyProfile.id, swrKey, setSwrCache]);
 
   useEffect(() => {
     void fetchQuestions();
@@ -79,6 +129,7 @@ export function useCompanyTheoryDeck({ companyProfile, onMasteryUpdated }: UseCo
   const handleToggleMastery = useCallback(async (q: CompanyQuestionSummary) => {
     const nextMastered = !q.isMastered;
     setQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, isMastered: nextMastered } : item)));
+    patchSwrCacheItem(swrKey, q.id, { isMastered: nextMastered });
     try {
       await fetch(`/api/companies/${companyProfile.id}/questions/${encodeURIComponent(q.id)}/mastery`, {
         method: 'POST',
@@ -90,7 +141,7 @@ export function useCompanyTheoryDeck({ companyProfile, onMasteryUpdated }: UseCo
     } catch (err) {
       console.error('[useCompanyTheoryDeck] Failed to persist mastery:', err);
     }
-  }, [companyProfile.id, onMasteryUpdated]);
+  }, [companyProfile.id, swrKey, patchSwrCacheItem, onMasteryUpdated]);
 
   /**
    * Opens Copilot Drawer with normalized question context WITHOUT auto-sending prompt.

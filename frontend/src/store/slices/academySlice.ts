@@ -7,6 +7,9 @@
 import { StateCreator } from 'zustand';
 import { RoadmapStep } from '../../types/nextgen';
 import { ArenaWorkspaceCoordinator, resolveAcademyStepTarget } from '../../services/arenaNavigator';
+import '../../services/navigation/studiosUrlAdapter';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
+import { computeAnchorSnapshot } from '../../hooks/useCatalogScrollAnchor';
 
 export interface AcademyBreadcrumbContext {
   courseId: string;
@@ -28,6 +31,7 @@ export interface AcademySlice {
   completedRoadmapSteps: Record<string, number[]>;
 
   setActiveAcademyCourseId: (id: string) => void;
+  setActiveAcademyStepNumber: (stepNumber: number) => void;
   openAcademyStepModal: (step: RoadmapStep) => void;
   closeAcademyStepModal: () => void;
   setAcademyBreadcrumb: (ctx: AcademyBreadcrumbContext | null) => void;
@@ -49,8 +53,24 @@ export const createAcademySlice: StateCreator<any, [], [], AcademySlice> = (set,
   activeRoadmapStep: null,
   completedRoadmapSteps: {},
 
-  setActiveAcademyCourseId: (id) => set({ activeAcademyCourseId: id, activeRoadmapId: id }),
-  openAcademyStepModal: (step) => set({ activeAcademyStepModal: step }),
+  setActiveAcademyCourseId: (id) => {
+    set({ activeAcademyCourseId: id, activeRoadmapId: id });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && (get().currentStudioTab === 'academy' || get().currentStudioTab === 'roadmaps')) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
+  setActiveAcademyStepNumber: (stepNumber) => {
+    set({ activeAcademyStepNumber: stepNumber });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && (get().currentStudioTab === 'academy' || get().currentStudioTab === 'roadmaps')) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
+  openAcademyStepModal: (step) => {
+    set({ activeAcademyStepModal: step, activeAcademyStepNumber: step.stepNumber });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && (get().currentStudioTab === 'academy' || get().currentStudioTab === 'roadmaps')) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
   closeAcademyStepModal: () => set({ activeAcademyStepModal: null }),
   setAcademyBreadcrumb: (ctx) => set({ academyBreadcrumbContext: ctx }),
 
@@ -64,6 +84,9 @@ export const createAcademySlice: StateCreator<any, [], [], AcademySlice> = (set,
       });
     } else {
       set({ currentStudioTab: 'academy' });
+    }
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
     }
   },
 
@@ -86,7 +109,11 @@ export const createAcademySlice: StateCreator<any, [], [], AcademySlice> = (set,
   },
 
   launchAcademyStepTarget: async (step, courseId, courseTitle) => {
+    get().setCatalogScrollAnchor?.('academy', computeAnchorSnapshot([], String(step.stepNumber)));
     set({
+      activeAcademyCourseId: courseId,
+      activeRoadmapId: courseId,
+      activeAcademyStepNumber: step.stepNumber,
       academyBreadcrumbContext: {
         courseId,
         courseTitle,

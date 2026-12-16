@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useCallback } from 'react';
+import { useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAppStore } from '../../../store/useAppStore';
 import { CompanyProfile, CompanyPipelineStage, TargetArena } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../../store/usePracticeTutorStore';
 import { normalizeCompanyContext } from '@interview-prep/shared';
 import { launchArenaTask, resolveStageTarget, resolveRunbookTaskTarget } from '../../../services/arenaNavigator';
+import { urlNavigationCoordinator } from '../../../services/urlNavigationSync';
+import { computeAnchorSnapshot } from '../../../hooks/useCatalogScrollAnchor';
 
 export interface UseCompanyStudioSessionReturn {
   profile: CompanyProfile | null;
@@ -99,8 +101,14 @@ export function useCompanyStudioSession(): UseCompanyStudioSessionReturn {
   const setActiveContext = usePracticeTutorStore((s) => s.setActiveContext);
   const toggleOpen = usePracticeTutorStore((s) => s.toggleOpen);
 
+  const prevCompanyIdRef = useRef(selectedCompanyProfileId);
   useEffect(() => {
-    setTargetSqlChallengeId(undefined);
+    if (prevCompanyIdRef.current !== selectedCompanyProfileId) {
+      prevCompanyIdRef.current = selectedCompanyProfileId;
+      if (!urlNavigationCoordinator.isHydratingFromHistory) {
+        setTargetSqlChallengeId(undefined);
+      }
+    }
   }, [selectedCompanyProfileId, setTargetSqlChallengeId]);
 
   useEffect(() => {
@@ -138,24 +146,36 @@ export function useCompanyStudioSession(): UseCompanyStudioSessionReturn {
     return Math.min(100, Math.round(score));
   }, [profile, completedCompanyStageIds, companyReadinessData]);
 
+  const captureSubTabAnchor = useCallback(() => {
+    const catalogKey = `companies:${selectedCompanyProfileId}`;
+    const existing = useAppStore.getState().catalogStates[catalogKey];
+    if (existing?.scrollAnchor && Date.now() - existing.scrollAnchor.capturedAt < 500) return;
+    useAppStore.getState().setCatalogScrollAnchor(
+      catalogKey,
+      computeAnchorSnapshot([], existing?.selectedId ?? null)
+    );
+  }, [selectedCompanyProfileId]);
+
   const handleLaunchStage = useCallback((stage: CompanyPipelineStage) => {
     const target = resolveStageTarget(stage);
+    if (target.arena !== 'voice_modal') captureSubTabAnchor();
     void launchArenaTask(target, {
       setActiveSubTab: (tab: any) => setActiveCompanySubTab(tab),
       setTargetSqlChallengeId,
       setIsVoiceOpen: setIsCompanyVoiceOpen
     });
-  }, [setActiveCompanySubTab, setTargetSqlChallengeId, setIsCompanyVoiceOpen]);
+  }, [captureSubTabAnchor, setActiveCompanySubTab, setTargetSqlChallengeId, setIsCompanyVoiceOpen]);
 
   const handleNavigateToTask = useCallback((taskId: string, explicitArena?: TargetArena) => {
     if (!profile) return;
     const target = resolveRunbookTaskTarget(taskId, profile, explicitArena);
+    if (target.arena !== 'voice_modal') captureSubTabAnchor();
     void launchArenaTask(target, {
       setActiveSubTab: (tab: any) => setActiveCompanySubTab(tab),
       setTargetSqlChallengeId,
       setIsVoiceOpen: setIsCompanyVoiceOpen
     });
-  }, [profile, setActiveCompanySubTab, setTargetSqlChallengeId, setIsCompanyVoiceOpen]);
+  }, [profile, captureSubTabAnchor, setActiveCompanySubTab, setTargetSqlChallengeId, setIsCompanyVoiceOpen]);
 
   const openCopilot = useCallback(() => {
     if (!profile) return;

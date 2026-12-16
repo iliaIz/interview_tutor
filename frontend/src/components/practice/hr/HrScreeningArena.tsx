@@ -5,6 +5,7 @@ import { useHrSimulatorStore } from '../../../store/useHrSimulatorStore';
 import { formatHrStartCtaLabel, resolveDisplayAnchors } from '../../../store/hrAnchorResolver';
 import { useInterviewConfig } from '../../../hooks/useInterviewConfig';
 import { VOICE_DEFAULTS } from '../../../config/voiceDefaults';
+import { useHrScreeningNavSync } from './useHrScreeningNavSync';
 import { HrVoiceHUD } from './HrVoiceHUD';
 import { HrScorecardModal } from './HrScorecardModal';
 import { HrQuestionStudyDeck } from './HrQuestionStudyDeck';
@@ -26,6 +27,7 @@ export const HrScreeningArena: React.FC = () => {
   const [mode, setMode] = useState<HrSessionMode>('tutor_rehearsal');
   const [personaId, setPersonaId] = useState<HrPersonaId>('mentor_coach');
   const [isCatalogOpenMobile, setIsCatalogOpenMobile] = useState(false);
+  useHrScreeningNavSync(mode, setMode);
   const { config: interviewConfig } = useInterviewConfig();
   const activeVoice = interviewConfig.voice || VOICE_DEFAULTS.voice;
 
