@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useAppStore } from '../../store/useAppStore';
+import '../../services/navigation/studiosUrlAdapter';
+import { computeAnchorSnapshot } from '../../hooks/useCatalogScrollAnchor';
 import { CompanyPipelineTab } from './CompanyPipelineTab';
 import { CompanyDossierTab } from './CompanyDossierTab';
 import { CompanyRunbookTab } from './CompanyRunbookTab';
@@ -24,6 +26,32 @@ export const CompanyPrepStudio: React.FC = () => {
   const setActiveCompanySubTab = useAppStore((s) => s.setActiveCompanySubTab);
   const toggleCompanyStageComplete = useAppStore((s) => s.toggleCompanyStageComplete);
   const setIsCompanyVoiceOpen = useAppStore((s) => s.setIsCompanyVoiceOpen);
+  const companyCatalogKey = `companies:${selectedCompanyProfileId}`;
+  const companyScrollAnchor = useAppStore((s) => s.catalogStates[companyCatalogKey]?.scrollAnchor ?? null);
+  const setCatalogScrollAnchor = useAppStore((s) => s.setCatalogScrollAnchor);
+  const clearCatalogScrollAnchor = useAppStore((s) => s.clearCatalogScrollAnchor);
+
+  const handleSubTabChange = (nextSubTab: typeof activeCompanySubTab) => {
+    if (nextSubTab === 'sql_arena' && activeCompanySubTab !== 'sql_arena') {
+      const selectedId = useAppStore.getState().catalogStates[companyCatalogKey]?.selectedId ?? null;
+      setCatalogScrollAnchor(companyCatalogKey, computeAnchorSnapshot([], selectedId));
+    }
+    setActiveCompanySubTab(nextSubTab);
+  };
+
+  useEffect(() => {
+    if (!companyScrollAnchor) return;
+    if (activeCompanySubTab !== 'pipeline' && activeCompanySubTab !== 'dossier' && activeCompanySubTab !== 'runbook') {
+      return;
+    }
+    if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return;
+    const raf = requestAnimationFrame(() => {
+      const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo({ top: Math.min(companyScrollAnchor.windowScrollY, maxY), behavior: 'auto' });
+      clearCatalogScrollAnchor(companyCatalogKey);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeCompanySubTab, companyCatalogKey, companyScrollAnchor, clearCatalogScrollAnchor]);
 
   const {
     profile,
@@ -98,7 +126,7 @@ export const CompanyPrepStudio: React.FC = () => {
         theoryCount={theoryCount}
         challengesCount={curatedChallenges.length}
         activeCompanySubTab={activeCompanySubTab}
-        setActiveCompanySubTab={setActiveCompanySubTab}
+        setActiveCompanySubTab={handleSubTabChange}
         onOpenCopilot={openCopilot}
       />
 
@@ -123,6 +151,7 @@ export const CompanyPrepStudio: React.FC = () => {
 
       {activeCompanySubTab === 'challenges' && (
         <CompanyChallengesTab
+          companyId={profile.id}
           companyName={profile.name}
           challenges={curatedChallenges}
           onNavigateToTask={handleNavigateToTask}

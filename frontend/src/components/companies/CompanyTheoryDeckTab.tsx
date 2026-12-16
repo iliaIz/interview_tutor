@@ -5,7 +5,7 @@
  * SLA: <= 180 lines (Rule 8 compliant).
  */
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { CompanyProfile } from '@interview-prep/shared';
 import { useCompanyTheoryDeck } from './useCompanyTheoryDeck';
 import { CompanyTheoryHeader } from './CompanyTheoryHeader';
@@ -14,6 +14,7 @@ import { VoiceModal } from '../VoiceModal';
 import { CompanyTrackContextAdapter } from '../../services/CompanyTrackContextAdapter';
 import { RefreshCw } from 'lucide-react';
 import { AudioPlayoutManager } from '../../services/AudioPlayoutManager';
+import { useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
 
 interface CompanyTheoryDeckTabProps {
   companyId: string;
@@ -76,6 +77,14 @@ export const CompanyTheoryDeckTab: React.FC<CompanyTheoryDeckTabProps> = ({
     onMasteryUpdated
   });
 
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  useCatalogScrollAnchor({
+    catalogKey: `companies:${profile.id}`,
+    items: filteredQuestions,
+    listContainerRef,
+    onSelectFallback: setExpandedId
+  });
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[40vh] space-y-3 font-sans">
@@ -119,7 +128,7 @@ export const CompanyTheoryDeckTab: React.FC<CompanyTheoryDeckTabProps> = ({
       />
 
       {/* Questions List */}
-      <div className="space-y-3">
+      <div ref={listContainerRef} className="space-y-3">
         {filteredQuestions.length === 0 ? (
           <div className="p-8 text-center text-slate-500 bg-white rounded-3xl border border-slate-200/80 text-xs font-medium">
             Вопросы по заданным фильтрам не найдены.

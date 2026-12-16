@@ -30,6 +30,7 @@ export const CompanyQuestionItem: React.FC<CompanyQuestionItemProps> = ({
 }) => {
   return (
     <div
+      data-catalog-item-id={q.id}
       className={`border rounded-2xl transition-all shadow-xs overflow-hidden ${
         q.isMastered
           ? 'bg-emerald-50/20 border-emerald-200/80'

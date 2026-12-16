@@ -121,6 +121,7 @@ export const AcademyMilestoneAccordion: React.FC<AcademyMilestoneAccordionProps>
                   <div
                     key={step.stepNumber}
                     id={`academy-step-${step.stepNumber}`}
+                    data-catalog-item-id={String(step.stepNumber)}
                     onClick={() => onOpenStepModal(step)}
                     className={`card-content-visibility p-4 sm:p-5 rounded-3xl border transition-all duration-200 cursor-pointer flex flex-col justify-between gap-4 relative overflow-hidden group ${
                       activeStepNumber === step.stepNumber

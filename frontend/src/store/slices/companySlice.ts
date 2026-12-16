@@ -6,6 +6,8 @@
 
 import { StateCreator } from 'zustand';
 import { CompanyProfile } from '@interview-prep/shared';
+import '../../services/navigation/studiosUrlAdapter';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 
 export type CompanySubTab =
   | 'pipeline'
@@ -40,7 +42,7 @@ export interface CompanySlice {
   resetCompanyState: () => void;
 }
 
-export const createCompanySlice: StateCreator<CompanySlice, [], [], CompanySlice> = (set) => ({
+export const createCompanySlice: StateCreator<any, [], [], CompanySlice> = (set, get) => ({
   companyProfiles: [],
   selectedCompanyProfileId: 'raiffeisen_dgtl',
   activeCompanySubTab: 'pipeline',
@@ -52,11 +54,23 @@ export const createCompanySlice: StateCreator<CompanySlice, [], [], CompanySlice
   companyLoadError: null,
 
   setCompanyProfiles: (profiles) => set({ companyProfiles: profiles }),
-  setSelectedCompanyProfileId: (id) => set({ selectedCompanyProfileId: id }),
-  setActiveCompanySubTab: (activeCompanySubTab) => set({ activeCompanySubTab }),
+  setSelectedCompanyProfileId: (id) => {
+    if (get().selectedCompanyProfileId === id) return;
+    set({ selectedCompanyProfileId: id });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'companies') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
+  setActiveCompanySubTab: (activeCompanySubTab) => {
+    if (get().activeCompanySubTab === activeCompanySubTab) return;
+    set({ activeCompanySubTab });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'companies') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
   setCompletedCompanyStageIds: (completedCompanyStageIds) => set({ completedCompanyStageIds }),
   toggleCompanyStageComplete: (stageId) =>
-    set((state) => {
+    set((state: CompanySlice) => {
       const exists = state.completedCompanyStageIds.includes(stageId);
       const next = exists
         ? state.completedCompanyStageIds.filter((id) => id !== stageId)
@@ -67,7 +81,17 @@ export const createCompanySlice: StateCreator<CompanySlice, [], [], CompanySlice
       return { completedCompanyStageIds: next };
     }),
   setCompanyReadinessData: (data) => set({ companyReadinessData: data }),
-  setTargetSqlChallengeId: (id) => set({ targetSqlChallengeId: id }),
+  setTargetSqlChallengeId: (id) => {
+    if (get().targetSqlChallengeId === id) return;
+    set({ targetSqlChallengeId: id });
+    if (
+      !urlNavigationCoordinator.isHydratingFromHistory &&
+      get().currentStudioTab === 'companies' &&
+      get().activeCompanySubTab === 'sql_arena'
+    ) {
+      urlNavigationCoordinator.syncToUrl('replace');
+    }
+  },
   setIsCompanyVoiceOpen: (open) => set({ isCompanyVoiceOpen: open }),
   setIsCompanyLoading: (loading) => set({ isCompanyLoading: loading }),
   setCompanyLoadError: (error) => set({ companyLoadError: error }),
