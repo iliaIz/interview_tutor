@@ -44,6 +44,9 @@ const StudioSuspenseLoader: React.FC = () => (
 import { useAuthStore } from './store/useAuthStore';
 import { useVoiceConfigStore } from './store/useVoiceConfigStore';
 import './services/navigation/practiceUrlAdapter';
+import './services/navigation/theoryUrlAdapter';
+import './services/navigation/arenasUrlAdapter';
+import './services/navigation/studiosUrlAdapter';
 import { urlNavigationCoordinator } from './services/urlNavigationSync';
 
 export const App: React.FC = () => {

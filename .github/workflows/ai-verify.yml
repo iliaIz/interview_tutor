@@ -150,6 +150,10 @@ jobs:
         working-directory: frontend
         run: npm run test:audio-contracts
 
+      - name: Run Unified Catalog & URL Navigation Tests
+        working-directory: frontend
+        run: npm run test:navigation
+
       - name: Verify Frontend Production Build
         working-directory: frontend
         env:
