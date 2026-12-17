@@ -60,6 +60,14 @@ Covers platform-wide catalog view-state persistence (`catalogNavigationSlice` + 
   3. Added `crossArenaUrlSync.test.ts` verifying cold-start `F5` + `popstate` across all 8 `StudioTab`s, `AcademyStudio` / `CompanyPrepStudio` launch isolation of `catalogStates.practice`, `URL > sessionStorage > default` precedence, and multi-tenant logout isolation.
   4. Wired `test:navigation` in `frontend/package.json` (chained in `test:audio-contracts` and added as an explicit CI step in `ai-verify.yml`), and verified Rule 8 (`<= 350L` new / `<= 400L` modified) across all Spec 71 files.
 
+### 2.7 `Spec 71 T6 CI Convergence: Frontend Test Type-Check Gate Repair`
+- **Location:** [`tsconfig.tests.json`](file:///home/djelu/projects/interview_tutor/frontend/tsconfig.tests.json), [`wsServer.d.mts`](file:///home/djelu/projects/interview_tutor/bridge/wsServer.d.mts), legacy frontend test suites (`hrAnchorResolver.test.ts`, `liveAudioSessionContracts.test.ts`, `practiceTutorTelemetryParity.test.ts`, `tutorTransportStore.test.ts`, `workspaceAutosave.test.ts`)
+- **What Was Done:**
+  1. Diagnosed CI run #163 (`5798c88`): ESM init cycle fixed (`test:audio-contracts` green, all 7 Spec 71 navigation suites pass); the newly added `typecheck:tests` gate surfaced 21 pre-existing type errors in 7 legacy test files (none in Spec 71 tests).
+  2. Added `bridge/wsServer.d.mts` declaring `createLoopbackServer`/`LoopbackServer`/`LoopbackClient` so `.mjs` bridge imports type-check without implicit `any` callbacks.
+  3. Repaired legacy test fixtures to match current domain types: removed stale `summaryMarkdown` from `HrQuestionRubricItem.chunks`, replaced legacy `'staff_engineer'` persona literal with valid `InterviewPersonaId` (`'google_staff'`), annotated `FakeTutorTransportPort.streamChat` with `Promise<TutorStreamChatResult | void>`, and added required `readOnly`/`hidden` fields to `FileNode` fixtures.
+- **Rationale & Invariant:** `typecheck:tests` (`tsc --noEmit -p tsconfig.tests.json`) is a permanent CI gate for `frontend/tests`; test fixtures must stay assignable to production domain types so type drift is caught in CI rather than at runtime.
+
 ---
 
 ## 3. Hypotheses & Intermediate Conclusions

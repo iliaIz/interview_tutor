@@ -22,6 +22,7 @@ import {
   type TutorHintResponse,
   type TutorRuleGroundingResponse,
   type TutorStreamChatRequest,
+  type TutorStreamChatResult,
   type TutorTransportPort
 } from '../src/store/tutorTransport';
 import { useAppStore } from '../src/store/useAppStore';
@@ -43,7 +44,7 @@ class FakeTutorTransportPort implements TutorTransportPort {
   public replyText = 'Socratic reply';
   public whiteboardPayload: any = null;
 
-  public async streamChat(opts: TutorStreamChatRequest) {
+  public async streamChat(opts: TutorStreamChatRequest): Promise<TutorStreamChatResult | void> {
     const record: RecordedCall = {
       kind: 'chat',
       persona: opts.persona,
