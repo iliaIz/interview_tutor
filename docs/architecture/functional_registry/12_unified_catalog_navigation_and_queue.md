@@ -73,6 +73,15 @@ Covers platform-wide catalog view-state persistence (`catalogNavigationSlice` + 
 - **What Was Done:** Replaced the `encodeNavigationQuery({ tab }, loc.search)` fallback for tabs without a registered adapter with `buildUnregisteredSnapshot(tab, loc.search)`, which preserves that tab's own decoded slice params (`scenario`, `level`, etc.) from the current URL, drops managed params belonging to other tabs, and keeps foreign params intact.
 - **Rationale & Invariant:** `5798c88` stripped all `MANAGED_QUERY_KEYS` when an adapter was not yet/never registered, causing a spurious `replaceState` and erasing `/?tab=system_design&scenario=legacy&level=L4` on cold start (caught by `catalogNavigationAndScroll.test.ts:119` in CI #164). Unregistered tabs (`live_debug` or pre-registration cold start) must round-trip their existing params losslessly.
 
+### 2.9 `Spec 71 T6 CI Convergence: Unified Company Catalog Key & Eager App Adapter Imports`
+- **Location:** [`studiosUrlAdapter.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/services/navigation/studiosUrlAdapter.ts), [`App.tsx`](file:///home/djelu/projects/interview_tutor/frontend/src/App.tsx)
+- **What Was Done:**
+  - Reverted Companies adapter catalog lookups/writes from split keys (`companies:${id}:challenges` / `:theory`) back to the single `companies:${id}` key used by `CompanyChallengesTab`, `useCompanyTheoryDeck` and `useCompanyStudioSession`.
+  - Restored eager side-effect imports of the four URL adapters (`practiceUrlAdapter`, `theoryUrlAdapter`, `arenasUrlAdapter`, `studiosUrlAdapter`) in `App.tsx` before `urlNavigationSync`; removed the redundant `registerAllAdapters.ts` wrapper.
+  - Updated `studiosNavigation.test.ts` sync-call sequence to include the two extra `push` entries produced by `setStudioTab` (mandatory per Spec 71 line 70: changing `currentStudioTab` commits `pushState`).
+- **Hypotheses & Intermediate Conclusions:** CI #165 failed at `studiosNavigation.test.ts:81` (`cfilter` undefined) because Wave A split the company catalog key, and the T6 static audit requires direct adapter imports before `urlNavigationSync` in `App.tsx`.
+- **Rationale & Invariant:** Every UI reader/writer of company filters must share the same catalog key `companies:${id}`; eager adapter registration must happen before the first coordinator mount so cold-start hydration and tab switches resolve adapters immediately.
+
 ---
 
 ## 3. Hypotheses & Intermediate Conclusions

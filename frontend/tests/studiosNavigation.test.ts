@@ -266,7 +266,8 @@ async function testHrScreeningAdapterAndPushVsReplace(): Promise<void> {
       useAppStore.getState().setActiveAcademyCourseId('java-concurrency-deep');
       useAppStore.getState().setActiveAcademyStepNumber(5);
 
-      assert.deepEqual(syncCalls, ['push', 'push', 'replace', 'push', 'push']);
+      // Spec 71: changing currentStudioTab also commits a pushState entry.
+      assert.deepEqual(syncCalls, ['push', 'push', 'push', 'replace', 'push', 'push', 'push']);
     } finally {
       (urlNavigationCoordinator as any).syncToUrl = origSync;
     }
