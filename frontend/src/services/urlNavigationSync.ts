@@ -69,6 +69,26 @@ function isPromiseLike(val: unknown): val is Promise<unknown> {
   return Boolean(val && typeof (val as Promise<unknown>).then === 'function');
 }
 
+/**
+ * For a tab without a registered adapter, preserve its own slice params from the
+ * current URL while still dropping stale managed keys from other tabs and keeping
+ * foreign query params untouched.
+ */
+function buildUnregisteredSnapshot(
+  tab: StudioTab | undefined,
+  search: string
+): NavigationQuerySnapshot {
+  if (!tab) return {};
+  const snapshot: NavigationQuerySnapshot = { tab };
+  const decoded = decodeNavigationQuery(search);
+  const sliceKey = tab === 'roadmaps' ? 'academy' : tab;
+  if (sliceKey === 'live_debug') return snapshot;
+  if (decoded.tab !== undefined && decoded.tab !== tab) return snapshot;
+  const slice = (decoded as Record<string, unknown>)[sliceKey];
+  if (slice) (snapshot as Record<string, unknown>)[sliceKey] = slice;
+  return snapshot;
+}
+
 const SLICE_TO_TAB_ORDER: ReadonlyArray<{
   key: Exclude<keyof NavigationQuerySnapshot, 'tab'>;
   tab: StudioTab;
@@ -178,7 +198,7 @@ export class UrlNavigationCoordinator<TStore = any> {
       const partial = adapter.encode(state as TStore);
       nextSearch = encodeNavigationQuery({ ...partial, tab: partial.tab ?? tab }, loc.search);
     } else {
-      nextSearch = encodeNavigationQuery(tab ? { tab } : {}, loc.search);
+      nextSearch = encodeNavigationQuery(buildUnregisteredSnapshot(tab, loc.search), loc.search);
     }
 
     if (nextSearch === new URLSearchParams(loc.search || '').toString()) return;

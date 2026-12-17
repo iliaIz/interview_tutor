@@ -68,6 +68,11 @@ Covers platform-wide catalog view-state persistence (`catalogNavigationSlice` + 
   3. Repaired legacy test fixtures to match current domain types: removed stale `summaryMarkdown` from `HrQuestionRubricItem.chunks`, replaced legacy `'staff_engineer'` persona literal with valid `InterviewPersonaId` (`'google_staff'`), annotated `FakeTutorTransportPort.streamChat` with `Promise<TutorStreamChatResult | void>`, and added required `readOnly`/`hidden` fields to `FileNode` fixtures.
 - **Rationale & Invariant:** `typecheck:tests` (`tsc --noEmit -p tsconfig.tests.json`) is a permanent CI gate for `frontend/tests`; test fixtures must stay assignable to production domain types so type drift is caught in CI rather than at runtime.
 
+### 2.8 `Spec 71 T6 CI Convergence: Unregistered-Tab URL Slice Preservation`
+- **Location:** [`urlNavigationSync.ts`](file:///home/djelu/projects/interview_tutor/frontend/src/services/urlNavigationSync.ts)
+- **What Was Done:** Replaced the `encodeNavigationQuery({ tab }, loc.search)` fallback for tabs without a registered adapter with `buildUnregisteredSnapshot(tab, loc.search)`, which preserves that tab's own decoded slice params (`scenario`, `level`, etc.) from the current URL, drops managed params belonging to other tabs, and keeps foreign params intact.
+- **Rationale & Invariant:** `5798c88` stripped all `MANAGED_QUERY_KEYS` when an adapter was not yet/never registered, causing a spurious `replaceState` and erasing `/?tab=system_design&scenario=legacy&level=L4` on cold start (caught by `catalogNavigationAndScroll.test.ts:119` in CI #164). Unregistered tabs (`live_debug` or pre-registration cold start) must round-trip their existing params losslessly.
+
 ---
 
 ## 3. Hypotheses & Intermediate Conclusions
