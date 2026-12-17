@@ -34,6 +34,7 @@ export const TopicCardGrid: React.FC<TopicCardGridProps> = ({
         return (
           <div
             key={t.id}
+            data-catalog-item-id={t.id}
             className="bg-white/95 border border-pastel-border/80 hover:border-pastel-accentRose/40 rounded-3xl p-5 shadow-xs flex flex-col justify-between gap-4 transition-all duration-200"
           >
             <div>

@@ -35,6 +35,7 @@ This registry maintains an explicit, traceable, and empirically verified record 
 | **09** | **Design Patterns Practice Arena** | Anti-Pattern AST & Overengineering Sentinel | `backend/src/services/sandbox/` & `frontend/src/` | [`09_design_patterns_arena.md`](./09_design_patterns_arena.md) |
 | **10** | **Company Prep Hub & SQL Arena** | PGlite WASM SQL & Curated Company Pipeline | `frontend/src/components/companies/` & `sql/` | [`10_company_prep_and_sql_arena.md`](./10_company_prep_and_sql_arena.md) |
 | **11** | **Testing & Mutation Arena** | 42-Kata Curriculum, JVM Mutation Runner & Golden Gate | `backend/src/services/sandbox/` & `backend/tests/` | [`11_testing_and_mutation_arena.md`](./11_testing_and_mutation_arena.md) |
+| **12** | **Unified Catalog State, URL/History Navigation & In-IDE Task Queue** | Frontend Navigation, SWR Cache, Scroll Anchors & History Coordinator | `frontend/src/services/` & `frontend/src/store/slices/` | [`12_unified_catalog_navigation_and_queue.md`](./12_unified_catalog_navigation_and_queue.md) |
 
 ---
 

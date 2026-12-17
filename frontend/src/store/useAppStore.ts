@@ -9,13 +9,24 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
 
-import { registerTenantResetListener } from './useAuthStore';
+import { registerTenantResetListener, useAuthStore } from './useAuthStore';
 import { UiSlice, StudioTab, ActiveAudioJob, ToastNotification, SystemHealth, RecapTarget, createUiSlice } from './slices/uiSlice';
 import { QuestionsSlice, Question, TopicProgress, CheatSheetBookmark, QuestionEvaluationSummary, TopicAccessMeta, ActiveBatchSession, createQuestionsSlice } from './slices/questionsSlice';
 import { AcademySlice, AcademyBreadcrumbContext, createAcademySlice } from './slices/academySlice';
 import { WhiteboardSlice, WhiteboardState, WhiteboardSpoilerShieldMeta, CodeArtifactRevision, ActiveWhiteboardArtifact, selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction, createWhiteboardSlice } from './slices/whiteboardSlice';
 import { PracticeSlice, createPracticeSlice } from './slices/practiceSlice';
 import { CompanySlice, CompanySubTab, createCompanySlice } from './slices/companySlice';
+import {
+  CatalogNavigationSlice,
+  ScrollAnchorSnapshot,
+  CatalogSliceState,
+  SwrCacheEntry,
+  PracticeCatalogQueueState,
+  createCatalogNavigationSlice
+} from './slices/catalogNavigationSlice';
+import { purgeCatalogViewSnapshot } from '../services/catalogViewStorage';
+import { urlNavigationCoordinator } from '../services/urlNavigationSync';
+import { setDefaultArenaStoreGetter } from '../services/arenaNavigator';
 
 // Re-export all domain types and canonical selectors for existing consumers
 export type {
@@ -38,6 +49,11 @@ export type {
   PracticeSlice,
   CompanySlice,
   CompanySubTab,
+  CatalogNavigationSlice,
+  ScrollAnchorSnapshot,
+  CatalogSliceState,
+  SwrCacheEntry,
+  PracticeCatalogQueueState,
   UiSlice,
   QuestionsSlice,
   AcademySlice,
@@ -46,7 +62,7 @@ export type {
 
 export { selectActiveWhiteboardArtifact, pruneCodeRevisionsWithNonEviction };
 
-export type AppState = UiSlice & QuestionsSlice & AcademySlice & WhiteboardSlice & PracticeSlice & CompanySlice;
+export type AppState = UiSlice & QuestionsSlice & AcademySlice & WhiteboardSlice & PracticeSlice & CompanySlice & CatalogNavigationSlice;
 
 type PersistedAppState = Pick<
   AppState,
@@ -78,7 +94,8 @@ export const useAppStore = create<AppState>()(
       ...createAcademySlice(...a),
       ...createWhiteboardSlice(...a),
       ...createPracticeSlice(...a),
-      ...createCompanySlice(...a)
+      ...createCompanySlice(...a),
+      ...createCatalogNavigationSlice(...a)
     }),
     {
       name: 'interview-prep-storage-v2',
@@ -127,17 +144,39 @@ export const useAppStore = create<AppState>()(
   )
 );
 
+urlNavigationCoordinator.setStoreGetter(() => useAppStore.getState());
+setDefaultArenaStoreGetter(() => useAppStore.getState());
+
 registerTenantResetListener(() => {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('interview-prep-storage-v2');
-    }
-  } catch {}
+  const prevAuthUserId = useAuthStore.getState().currentUser?.id ?? null;
+  const prevHydratedUserId = useAppStore.getState().catalogHydratedUserId;
+  if (prevAuthUserId) purgeCatalogViewSnapshot(prevAuthUserId);
+  if (prevHydratedUserId && prevHydratedUserId !== prevAuthUserId) purgeCatalogViewSnapshot(prevHydratedUserId);
   useAppStore.setState({
+    currentStudioTab: 'academy',
+    currentView: 'topics',
+    topicsProgress: {},
+    activeSystemDesignScenario: null,
+    activeTriageIncident: null,
+    activeTopicBugHunt: null,
+    activeBugHuntChallenge: null,
+    activeAcademyCourseId: 'senior-bigtech-sprint-25',
+    activeAcademyStepNumber: 1,
+    activeAcademyStepModal: null,
+    academyBreadcrumbContext: null,
+    activeRoadmapId: 'senior-bigtech-sprint-25',
+    activeRoadmapStep: null,
+    completedRoadmapSteps: {},
+    selectedCompanyProfileId: 'raiffeisen_dgtl',
+    activeCompanySubTab: 'pipeline',
+    completedCompanyStageIds: [],
+    companyReadinessData: null,
+    targetSqlChallengeId: undefined,
     activePracticeChallenge: null,
     practiceWorkspaceFiles: [],
     activeWorkspaceFileIndex: 0,
     activePracticePhase: 1,
+    practiceInitialNeedsCloudSync: false,
     activePracticeReport: null,
     isPracticeReportModalOpen: false,
     practiceElapsedSeconds: 0,
@@ -159,6 +198,13 @@ registerTenantResetListener(() => {
     currentQuestionIndex: 0,
     activeBatchSession: null,
     selectedTopicId: null,
-    selectedTopicName: null
+    selectedTopicName: null,
+    activeReportModal: null
   });
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('interview-prep-storage-v2');
+    }
+  } catch {}
+  useAppStore.getState().resetCatalogNavigation(prevHydratedUserId ?? prevAuthUserId ?? undefined);
 });

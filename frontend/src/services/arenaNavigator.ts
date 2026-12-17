@@ -1,6 +1,11 @@
-import { useAppStore } from '../store/useAppStore';
 import { TargetArena, CompanyPipelineStage, CompanyProfile } from '@interview-prep/shared';
 import { AudioPlayoutManager } from './AudioPlayoutManager';
+
+let defaultArenaStoreGetter: (() => ArenaCoordinatorStore) | null = null;
+
+export function setDefaultArenaStoreGetter(getter: () => ArenaCoordinatorStore): void {
+  defaultArenaStoreGetter = getter;
+}
 
 export type ExtendedTargetArena = TargetArena | 'transactions' | 'triage' | 'theory';
 
@@ -95,15 +100,20 @@ export class ArenaWorkspaceCoordinator {
     callbacks?: LocalStudioCallbacks,
     ports?: ArenaLaunchPorts
   ): Promise<void> {
-    const store = ports?.getStore ? ports.getStore() : useAppStore.getState();
+    const store = ports?.getStore ? ports.getStore() : defaultArenaStoreGetter?.();
+    if (!store) {
+      throw new Error('[ArenaWorkspaceCoordinator] Store getter not registered');
+    }
 
     switch (target.arena) {
       case 'practice': {
+        // Spec 71: preserve previously saved catalogStates.practice filters on non-catalog entry.
         await store.openPracticeChallengeById(target.entityId);
         break;
       }
 
       case 'transactions': {
+        // Spec 71: preserve previously saved catalogStates.practice filters on non-catalog entry.
         store.openTransactionLab(target.entityId || 'self_invocation_bypass');
         break;
       }

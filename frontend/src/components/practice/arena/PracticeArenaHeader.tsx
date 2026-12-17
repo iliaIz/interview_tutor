@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -7,9 +7,21 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Compass,
-  Clock
+  Clock,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown
 } from 'lucide-react';
+import { useAppStore } from '../../../store/useAppStore';
+import type { CodingChallenge } from '../../../types/practice';
 import { ArenaSwitcherMenu } from './ArenaSwitcherMenu';
+import { PracticeQueuePopover } from './PracticeQueuePopover';
+import {
+  buildUpdatedPracticeScrollAnchor,
+  resolveQueueChallengeMeta,
+  resolveQueueNeighbors,
+  switchPracticeQueueTask
+} from './practiceQueueNavigation';
 
 export interface PracticeArenaHeaderProps {
   title: string;
@@ -27,6 +39,7 @@ export interface PracticeArenaHeaderProps {
   activePracticeReport: any;
   setIsPracticeReportModalOpen: (v: boolean) => void;
   dockHeaderSlot?: React.ReactNode;
+  flushDraft?: () => Promise<boolean>;
 }
 
 function formatTimer(totalSeconds: number): string {
@@ -50,8 +63,75 @@ export const PracticeArenaHeader: React.FC<PracticeArenaHeaderProps> = ({
   closePracticeChallenge,
   activePracticeReport,
   setIsPracticeReportModalOpen,
-  dockHeaderSlot
+  dockHeaderSlot,
+  flushDraft
 }) => {
+  const practiceQueue = useAppStore((s) => s.practiceQueue);
+  const swrPracticeCache = useAppStore((s) => s.swrCaches.practice);
+  const catalogPracticeState = useAppStore((s) => s.catalogStates.practice);
+  const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
+  const openPracticeChallengeById = useAppStore((s) => s.openPracticeChallengeById);
+  const setCatalogScrollAnchor = useAppStore((s) => s.setCatalogScrollAnchor);
+  const setCatalogSelectedId = useAppStore((s) => s.setCatalogSelectedId);
+
+  const [isQueuePopoverOpen, setIsQueuePopoverOpen] = useState(false);
+  const [isSwitching, setIsSwitching] = useState(false);
+  const switchingRef = useRef(false);
+  const queueMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const neighbors = useMemo(
+    () => resolveQueueNeighbors(practiceQueue.activeQueueIds, activePracticeChallenge?.id),
+    [practiceQueue.activeQueueIds, activePracticeChallenge?.id]
+  );
+
+  const queueItemsMeta = useMemo(() => {
+    if (!neighbors) return [];
+    const items = swrPracticeCache?.items as CodingChallenge[] | undefined;
+    return practiceQueue.activeQueueIds.map((id) => resolveQueueChallengeMeta(items, id));
+  }, [neighbors, practiceQueue.activeQueueIds, swrPracticeCache?.items]);
+
+  useEffect(() => {
+    if (!isQueuePopoverOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (queueMenuRef.current && !queueMenuRef.current.contains(e.target as Node)) {
+        setIsQueuePopoverOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsQueuePopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isQueuePopoverOpen]);
+
+  const handleQueueSwitch = async (targetId: string) => {
+    if (switchingRef.current || !targetId || targetId === activePracticeChallenge?.id) return;
+    switchingRef.current = true;
+    setIsSwitching(true);
+    setIsQueuePopoverOpen(false);
+    try {
+      await switchPracticeQueueTask({
+        targetId,
+        currentId: activePracticeChallenge?.id,
+        flushDraft,
+        openChallengeById: openPracticeChallengeById,
+        updateScrollAnchorEntityId: (resolvedId) => {
+          const prevAnchor = useAppStore.getState().catalogStates.practice?.scrollAnchor ?? catalogPracticeState?.scrollAnchor;
+          const queueIds = useAppStore.getState().practiceQueue.activeQueueIds;
+          setCatalogScrollAnchor('practice', buildUpdatedPracticeScrollAnchor(prevAnchor, resolvedId, queueIds));
+          setCatalogSelectedId('practice', resolvedId);
+        }
+      });
+    } finally {
+      switchingRef.current = false;
+      setIsSwitching(false);
+    }
+  };
+
   return (
     <header className="h-12 border-b border-pastel-border/80 bg-white/95 backdrop-blur-md px-2.5 sm:px-4 flex items-center justify-between shrink-0 z-20 shadow-2xs gap-2">
       {/* Cluster 1: Navigation + Arena Switcher + Sole Challenge <h1> */}
@@ -88,6 +168,72 @@ export const PracticeArenaHeader: React.FC<PracticeArenaHeaderProps> = ({
             return false;
           }}
         />
+
+        {neighbors && (
+          <div
+            ref={queueMenuRef}
+            className="relative flex items-center bg-pastel-bg border border-pastel-border/80 rounded-xl p-0.5 shrink-0"
+          >
+            <button
+              type="button"
+              disabled={!neighbors.prevId || isSwitching}
+              onClick={() => neighbors.prevId && void handleQueueSwitch(neighbors.prevId)}
+              aria-label="Предыдущая задача в очереди"
+              title={
+                neighbors.prevId
+                  ? `Предыдущая: ${queueItemsMeta[neighbors.index - 1]?.title || neighbors.prevId}`
+                  : 'Первая задача очереди'
+              }
+              className="p-1 rounded-lg text-pastel-muted hover:text-pastel-text hover:bg-white disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={isSwitching}
+              onClick={() => setIsQueuePopoverOpen((v) => !v)}
+              aria-expanded={isQueuePopoverOpen}
+              aria-haspopup="listbox"
+              aria-label="Быстрый переход по очереди задач"
+              title={practiceQueue.activeQueueLabel || 'Очередь задач'}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[11px] font-bold text-pastel-text hover:bg-white disabled:opacity-60 transition cursor-pointer tabular-nums"
+            >
+              <span>
+                {neighbors.index + 1} / {neighbors.total}
+              </span>
+              <ChevronDown className="w-3 h-3 text-pastel-muted" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!neighbors.nextId || isSwitching}
+              onClick={() => neighbors.nextId && void handleQueueSwitch(neighbors.nextId)}
+              aria-label="Следующая задача в очереди"
+              title={
+                neighbors.nextId
+                  ? `Следующая: ${queueItemsMeta[neighbors.index + 1]?.title || neighbors.nextId}`
+                  : 'Последняя задача очереди'
+              }
+              className="p-1 rounded-lg text-pastel-muted hover:text-pastel-text hover:bg-white disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+
+            {isQueuePopoverOpen && (
+              <PracticeQueuePopover
+                label={practiceQueue.activeQueueLabel}
+                index={neighbors.index}
+                total={neighbors.total}
+                items={queueItemsMeta}
+                activeChallengeId={activePracticeChallenge?.id}
+                isSwitching={isSwitching}
+                onClose={() => setIsQueuePopoverOpen(false)}
+                onSelectItem={(id) => void handleQueueSwitch(id)}
+              />
+            )}
+          </div>
+        )}
 
         <div className="h-4 w-px bg-pastel-border shrink-0 hidden sm:block" />
 

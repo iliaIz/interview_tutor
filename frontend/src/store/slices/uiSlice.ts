@@ -7,6 +7,9 @@
 import { StateCreator } from 'zustand';
 import { ProductionIncident } from '../../types/nextgen';
 import type { BugChallenge } from '../../components/BugChallengeCard';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
+
+let sdLoadSeq = 0;
 
 export type StudioTab = 'academy' | 'roadmaps' | 'theory' | 'incidents' | 'practice' | 'system_design' | 'triage' | 'hr_screening' | 'live_debug' | 'companies';
 
@@ -84,21 +87,30 @@ export interface UiSlice {
 
 export const createUiSlice: StateCreator<any, [], [], UiSlice> = (set, get) => ({
   currentStudioTab: 'academy',
-  setStudioTab: (tab) => set({ currentStudioTab: tab }),
+  setStudioTab: (tab) => {
+    set({ currentStudioTab: tab });
+    urlNavigationCoordinator.cancelPendingSync();
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
 
   activeSystemDesignScenario: null,
   activeTriStudioMode: 'topology',
   setActiveTriStudioMode: (mode) => set({ activeTriStudioMode: mode }),
 
   openSystemDesignById: async (scenarioIdOrAlias: string, preferredStudio?: 'runtime' | 'topology' | 'defense') => {
+    const reqSeq = ++sdLoadSeq;
     try {
       const res = await fetch(`/api/system-design/scenarios/${encodeURIComponent(scenarioIdOrAlias)}`, { credentials: 'include' });
+      if (reqSeq !== sdLoadSeq) return;
       if (!res.ok) {
         console.error(`Scenario not found: ${scenarioIdOrAlias}`);
-        set({ currentStudioTab: 'system_design' });
+        set({ activeSystemDesignScenario: null, currentStudioTab: 'system_design' });
         return;
       }
       const manifest = await res.json();
+      if (reqSeq !== sdLoadSeq) return;
       let activeStudio: 'runtime' | 'topology' | 'defense' = preferredStudio || 'topology';
       if (!preferredStudio) {
         if (manifest.target_level === 'L3_JUNIOR' && manifest.studio_1_runtime) {
@@ -112,23 +124,49 @@ export const createUiSlice: StateCreator<any, [], [], UiSlice> = (set, get) => (
         currentStudioTab: 'system_design',
         activeTriStudioMode: activeStudio
       });
+      if (!urlNavigationCoordinator.isHydratingFromHistory) {
+        urlNavigationCoordinator.syncToUrl('push');
+      }
     } catch (err) {
+      if (reqSeq !== sdLoadSeq) return;
       console.error('Failed to resolve system design scenario:', err);
-      set({ currentStudioTab: 'system_design' });
+      set({ activeSystemDesignScenario: null, currentStudioTab: 'system_design' });
     }
   },
 
-  openSystemDesignScenario: (scenario) => set({
-    activeSystemDesignScenario: scenario,
-    currentStudioTab: 'system_design',
-    activeTriStudioMode: (scenario?.target_level === 'L3_JUNIOR' && scenario?.studio_1_runtime) ? 'runtime' : 'topology'
-  }),
+  openSystemDesignScenario: (scenario) => {
+    sdLoadSeq += 1;
+    set({
+      activeSystemDesignScenario: scenario,
+      currentStudioTab: 'system_design',
+      activeTriStudioMode: (scenario?.target_level === 'L3_JUNIOR' && scenario?.studio_1_runtime) ? 'runtime' : 'topology'
+    });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
 
-  closeSystemDesignScenario: () => set({ activeSystemDesignScenario: null }),
+  closeSystemDesignScenario: () => {
+    sdLoadSeq += 1;
+    set({ activeSystemDesignScenario: null });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
 
   activeTriageIncident: null,
-  openTriageIncident: (incident) => set({ activeTriageIncident: incident }),
-  closeTriageIncident: () => set({ activeTriageIncident: null }),
+  openTriageIncident: (incident) => {
+    set({ activeTriageIncident: incident, currentStudioTab: 'triage' });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
+  closeTriageIncident: () => {
+    set({ activeTriageIncident: null });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
 
   activeTopicBugHunt: null,
   openTopicBugHunt: (topicId, topicName) => {
@@ -139,8 +177,16 @@ export const createUiSlice: StateCreator<any, [], [], UiSlice> = (set, get) => (
       currentStudioTab: 'incidents',
       activeTopicBugHunt: { topicId, topicName }
     });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
-  closeTopicBugHunt: () => set({ activeTopicBugHunt: null, activeBugHuntChallenge: null }),
+  closeTopicBugHunt: () => {
+    set({ activeTopicBugHunt: null, activeBugHuntChallenge: null });
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
   activeBugHuntChallenge: null,
   setActiveBugHuntChallenge: (challenge) => set({ activeBugHuntChallenge: challenge }),
   bugHuntSolvedSignal: null,

@@ -43,6 +43,11 @@ const StudioSuspenseLoader: React.FC = () => (
 
 import { useAuthStore } from './store/useAuthStore';
 import { useVoiceConfigStore } from './store/useVoiceConfigStore';
+import './services/navigation/practiceUrlAdapter';
+import './services/navigation/theoryUrlAdapter';
+import './services/navigation/arenasUrlAdapter';
+import './services/navigation/studiosUrlAdapter';
+import { urlNavigationCoordinator } from './services/urlNavigationSync';
 
 export const App: React.FC = () => {
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -72,11 +77,39 @@ export const App: React.FC = () => {
     activeCompanySubTab === 'sql_arena';
   const isUnifiedArenaIdeActive = isPracticeIdeActive || isBugHuntIdeActive || isSqlIdeActive;
 
+  const [hydratedUserId, setHydratedUserId] = React.useState<string | null>(null);
+
   React.useEffect(() => {
-    if (isUnifiedArenaIdeActive && typeof window !== 'undefined') {
-      window.scrollTo(0, 0);
-    }
+    // Only scroll to top on IDE entry; never wipe scroll on exit so useCatalogScrollAnchor restores scrollAnchor.
+    if (!isUnifiedArenaIdeActive || typeof window === 'undefined') return;
+    window.scrollTo(0, 0);
   }, [isUnifiedArenaIdeActive, activePracticeChallenge?.id, activeTopicBugHunt?.topicId, isSqlIdeActive]);
+
+  React.useLayoutEffect(() => {
+    const userId = currentUser?.id;
+    if (!userId) {
+      setHydratedUserId(null);
+      return;
+    }
+    let cancelled = false;
+    useAppStore.getState().hydrateCatalogFromSession(userId);
+    const hydrationResult = urlNavigationCoordinator.hydrateInitialUrl();
+    if (hydrationResult && typeof (hydrationResult as Promise<void>).then === 'function') {
+      void Promise.resolve(hydrationResult).finally(() => {
+        if (!cancelled) setHydratedUserId(userId);
+      });
+    } else {
+      setHydratedUserId(userId);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
+  React.useEffect(() => {
+    if (!currentUser?.id) return;
+    return urlNavigationCoordinator.mount();
+  }, [currentUser?.id]);
 
   React.useEffect(() => {
     // Initial Auth, Health & Dynamic Voice Config Discovery (mount-only)
@@ -167,6 +200,9 @@ export const App: React.FC = () => {
           fallbackDescription="Произошел сбой при отрисовке модуля. Вы можете повторить попытку или перейти в другой раздел."
         >
           <main className={isUnifiedArenaIdeActive ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'flex-1 flex flex-col'}>
+            {hydratedUserId !== currentUser.id ? (
+              <StudioSuspenseLoader />
+            ) : (
             <Suspense fallback={<StudioSuspenseLoader />}>
               {(currentStudioTab === 'academy' || currentStudioTab === 'roadmaps') && <AcademyStudio />}
               
@@ -207,6 +243,7 @@ export const App: React.FC = () => {
                 </>
               )}
             </Suspense>
+            )}
           </main>
         </StudioErrorBoundary>
 

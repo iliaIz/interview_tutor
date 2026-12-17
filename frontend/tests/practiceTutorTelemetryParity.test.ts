@@ -49,7 +49,7 @@ const BASE_CHALLENGE: CodingChallenge = {
 const INTERVIEW_CONFIG: InterviewConfig = {
   strategy: 'socratic_tutoring', voice: 'Aoede', maxProbes: 3, userGender: 'female',
   turnMode: 'auto', liveModel: 'gemini-live-v3', vadPauseMs: 1800, enableSilenceClarification: true,
-  persona: 'staff_engineer', targetGrade: 'L5_SENIOR', strictness: 'standard', deepDive: false, liveCoaching: true
+  persona: 'google_staff', targetGrade: 'L5_SENIOR', strictness: 'standard', deepDive: false, liveCoaching: true
 };
 
 function makeAppState(overrides: Record<string, any> = {}) {

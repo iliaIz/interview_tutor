@@ -112,8 +112,8 @@ export const useAuthStore = create<AuthState>()(
             credentials: 'include'
           });
         } catch {}
-        notifyTenantSessionChanged();
         set({ currentUser: null, isAuthChecking: false });
+        notifyTenantSessionChanged();
       },
 
       checkAuthSession: async () => {

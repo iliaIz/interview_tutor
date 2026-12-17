@@ -42,8 +42,8 @@ console.log('\n[Test 1] Practice Local Draft Tier 1 Persistence');
 localStorage.clear();
 
 const testFiles = [
-  { path: 'src/main/java/Solution.java', content: 'public class Solution { int x = 42; }', isMainEntryPoint: true },
-  { path: 'src/test/java/SolutionTest.java', content: '@Test void test() {}', readOnly: true }
+  { path: 'src/main/java/Solution.java', content: 'public class Solution { int x = 42; }', isMainEntryPoint: true, readOnly: false, hidden: false },
+  { path: 'src/test/java/SolutionTest.java', content: '@Test void test() {}', readOnly: true, hidden: false }
 ];
 
 const saved = saveLocalDraft('lld-parking-lot', testFiles, 1, 0, 'test_user');
@@ -71,7 +71,7 @@ console.log('\n[Test 3] LRU Eviction Limit (Max 15 Drafts)');
 localStorage.clear();
 
 for (let i = 1; i <= 20; i++) {
-  saveLocalDraft(`challenge-${i}`, [{ path: 'Test.java', content: `// Task ${i}` }], 1, 0, 'test_user');
+  saveLocalDraft(`challenge-${i}`, [{ path: 'Test.java', content: `// Task ${i}`, readOnly: false, hidden: false }], 1, 0, 'test_user');
 }
 
 // Challenges 1 to 5 should have been evicted
@@ -165,7 +165,7 @@ const sampleChallenge: CodingChallenge = {
 
 saveLocalDraft(
   sampleChallenge.id,
-  [{ path: 'src/test/java/CalcTest.java', content: '// alice unfinished test' }],
+  [{ path: 'src/test/java/CalcTest.java', content: '// alice unfinished test', readOnly: false, hidden: false }],
   1,
   0,
   'alice',
@@ -180,7 +180,7 @@ assert.strictEqual(bobResolved.effectiveFiles[0].content, '// starter test');
 // Alice MUST keep her dirty local draft even though challenge.updated_at is 2099 (server reboot)
 const aliceResolved = resolvePracticeDraft({
   challenge: sampleChallenge,
-  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// older server test' }],
+  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// older server test', readOnly: false, hidden: false }],
   draftUpdatedAt: '2026-12-03 09:00:00',
   userId: 'alice'
 });
@@ -191,7 +191,7 @@ assert.strictEqual(aliceResolved.needsCloudSync, true);
 // Newer UTC server draft wins over older dirty local draft
 const serverNewer = resolvePracticeDraft({
   challenge: sampleChallenge,
-  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// newer server test' }],
+  serverDraft: [{ path: 'src/test/java/CalcTest.java', content: '// newer server test', readOnly: false, hidden: false }],
   draftUpdatedAt: '2026-12-03 11:00:00',
   userId: 'alice'
 });
@@ -214,8 +214,8 @@ const phasedChallenge: CodingChallenge = {
 const p2Resolved = resolvePracticeDraft({
   challenge: phasedChallenge,
   serverDraft: [
-    { path: 'src/test/java/CalcTest.java', content: '// edited p1' },
-    { path: 'src/test/java/EdgeCaseTest.java', content: '// edited p2' }
+    { path: 'src/test/java/CalcTest.java', content: '// edited p1', readOnly: false, hidden: false },
+    { path: 'src/test/java/EdgeCaseTest.java', content: '// edited p2', readOnly: false, hidden: false }
   ],
   serverActivePhase: 2,
   draftUpdatedAt: '2026-12-03T12:00:00.000Z',

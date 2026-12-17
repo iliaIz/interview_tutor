@@ -5,8 +5,11 @@
  * SLA: <= 140 lines (Rule 8 compliant).
  */
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import '../services/navigation/theoryUrlAdapter';
+import { decodeNavigationQuery } from '../services/catalogNavigationCodec';
+import { urlNavigationCoordinator } from '../services/urlNavigationSync';
 import { useQuizSession } from './quiz/useQuizSession';
 import { QuizQuestionArena } from './quiz/QuizQuestionArena';
 import { QuizScorecardView } from './quiz/QuizScorecardView';
@@ -14,6 +17,21 @@ import { VoiceModal } from './VoiceModal';
 
 export const ExamQuiz: React.FC = () => {
   const { systemHealth } = useAppStore();
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const snap = decodeNavigationQuery(window.location.search);
+    if ((snap.tab === 'theory' || snap.theory) && snap.theory?.view) {
+      const st = useAppStore.getState();
+      if (snap.theory.view !== st.currentView || (snap.theory.topic && snap.theory.topic !== st.selectedTopicId)) {
+        void urlNavigationCoordinator.hydrateInitialUrl();
+        return;
+      }
+    }
+    if (!urlNavigationCoordinator.isHydratingFromHistory) {
+      urlNavigationCoordinator.syncToUrl('replace');
+    }
+  }, []);
 
   const {
     currentBatch,

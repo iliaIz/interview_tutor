@@ -25,6 +25,7 @@ export const PracticeChallengeCard: React.FC<Props> = ({
 
   return (
     <div
+      data-catalog-item-id={ch.id}
       onClick={onSelect}
       className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer flex flex-col justify-between gap-2.5 relative select-none ${statusRailClass} ${
         isSelected

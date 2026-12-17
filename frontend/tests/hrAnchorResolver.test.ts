@@ -19,7 +19,7 @@ const sampleQuestion: HrQuestionRubricItem = {
     { id: 'a3', label: 'Anchor 3', category: 'architecture', matchStems: ['a3'], weight: 3, status: 'PENDING' }
   ],
   chunks: [
-    { id: 'chunk_1', title: 'Chunk 1', anchorIds: ['a1', 'a2'], summaryMarkdown: '', targetDurationSec: { minSec: 20, maxSec: 35 } }
+    { id: 'chunk_1', title: 'Chunk 1', anchorIds: ['a1', 'a2'], targetDurationSec: { minSec: 20, maxSec: 35 } }
   ],
   microBeats: [
     {

@@ -1,20 +1,43 @@
-import React, { useState, useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Bug, Code2, ArrowRight, Bot, Clock, Sparkles } from 'lucide-react';
 import { CompanyCuratedChallengeItem } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
+import { useAppStore } from '../../store/useAppStore';
+import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 
 interface CompanyChallengesTabProps {
+  companyId?: string;
   companyName: string;
   challenges: CompanyCuratedChallengeItem[];
   onNavigateToTask: (taskId: string, targetArena?: any) => void;
 }
 
 export const CompanyChallengesTab: React.FC<CompanyChallengesTabProps> = ({
+  companyId,
   companyName,
   challenges,
   onNavigateToTask
 }) => {
-  const [filter, setFilter] = useState<'all' | 'code_review' | 'live_coding'>('all');
+  const storeCompanyId = useAppStore((s) => s.selectedCompanyProfileId);
+  const effectiveCompanyId = companyId || storeCompanyId || 'raiffeisen_dgtl';
+  const catalogKey = `companies:${effectiveCompanyId}`;
+  const catalogSlice = useAppStore((s) => s.catalogStates[catalogKey]);
+  const setCatalogFilters = useAppStore((s) => s.setCatalogFilters);
+  const setCatalogSelectedId = useAppStore((s) => s.setCatalogSelectedId);
+  const setCatalogScrollAnchor = useAppStore((s) => s.setCatalogScrollAnchor);
+
+  const rawFilter = catalogSlice?.filters?.cfilter;
+  const filter: 'all' | 'code_review' | 'live_coding' =
+    rawFilter === 'code_review' || rawFilter === 'live_coding' ? rawFilter : 'all';
+  const selectedId = catalogSlice?.selectedId ?? null;
+
+  const setFilter = (next: 'all' | 'code_review' | 'live_coding') => {
+    setCatalogFilters(catalogKey, { cfilter: next });
+    urlNavigationCoordinator.syncToUrl('replace');
+  };
+
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const codeReviewCount = useMemo(() => challenges.filter((c) => c.category === 'code_review').length, [challenges]);
   const liveCodingCount = useMemo(() => challenges.filter((c) => c.category === 'live_coding').length, [challenges]);
@@ -24,7 +47,24 @@ export const CompanyChallengesTab: React.FC<CompanyChallengesTabProps> = ({
     [challenges, filter]
   );
 
+  useCatalogScrollAnchor({
+    catalogKey,
+    items: filteredChallenges,
+    listContainerRef,
+    onSelectFallback: (id) => setCatalogSelectedId(catalogKey, id)
+  });
+
+  const handleLaunchChallenge = (c: CompanyCuratedChallengeItem) => {
+    const anchor = computeAnchorSnapshot(filteredChallenges, c.id, listContainerRef.current);
+    setCatalogSelectedId(catalogKey, c.id);
+    setCatalogScrollAnchor(catalogKey, anchor);
+    urlNavigationCoordinator.syncToUrl('replace');
+    onNavigateToTask(c.id, 'practice');
+  };
+
   const handleAskAiForChallenge = (c: CompanyCuratedChallengeItem) => {
+    setCatalogSelectedId(catalogKey, c.id);
+    urlNavigationCoordinator.syncToUrl('replace');
     const store = usePracticeTutorStore.getState();
     store.toggleOpen(true);
     void store.sendMessage(
@@ -86,13 +126,17 @@ export const CompanyChallengesTab: React.FC<CompanyChallengesTabProps> = ({
       </div>
 
       {/* Grid of Challenges */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div ref={listContainerRef} className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredChallenges.map((c) => {
           const isCr = c.category === 'code_review';
+          const isSelected = selectedId === c.id;
           return (
             <div
               key={c.id}
+              data-catalog-item-id={c.id}
               className={`p-5 rounded-3xl border transition-all shadow-xs flex flex-col justify-between space-y-4 ${
+                isSelected ? 'ring-2 ring-amber-400/70 ' : ''
+              }${
                 isCr
                   ? 'bg-amber-50/20 hover:bg-amber-50/40 border-amber-200/80 hover:border-amber-300'
                   : 'bg-indigo-50/20 hover:bg-indigo-50/40 border-indigo-200/80 hover:border-indigo-300'
@@ -153,7 +197,7 @@ export const CompanyChallengesTab: React.FC<CompanyChallengesTabProps> = ({
                 </button>
 
                 <button
-                  onClick={() => onNavigateToTask(c.id, 'practice')}
+                  onClick={() => handleLaunchChallenge(c)}
                   className={`flex-1 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-98 ${
                     isCr
                       ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'

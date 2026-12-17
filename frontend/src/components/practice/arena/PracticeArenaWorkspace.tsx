@@ -35,6 +35,13 @@ export const PracticeArenaWorkspace: React.FC<PracticeArenaWorkspaceProps> = ({ 
 
   const [mobileTab, setMobileTab] = useState<'spec' | 'editor'>('editor');
   const workspaceGridRef = useRef<HTMLDivElement | null>(null);
+  const flushDraftRef = useRef<(() => Promise<boolean>) | null>(null);
+  const handleRegisterFlushDraft = React.useCallback((flushFn: (() => Promise<boolean>) | null) => {
+    flushDraftRef.current = flushFn;
+  }, []);
+  const flushDraft = React.useCallback(async (): Promise<boolean> => {
+    return (await flushDraftRef.current?.()) ?? true;
+  }, []);
   const { containerWidth, isDesktopMd, isDesktopLg } = useWorkbenchViewport(workspaceGridRef);
 
   const toggleCompass = usePracticeTutorStore((s) => s.toggleCompass);
@@ -223,6 +230,7 @@ export const PracticeArenaWorkspace: React.FC<PracticeArenaWorkspaceProps> = ({ 
         activePracticeReport={activePracticeReport}
         setIsPracticeReportModalOpen={setIsPracticeReportModalOpen}
         dockHeaderSlot={dockHeaderSlot}
+        flushDraft={flushDraft}
       />
 
       {/* Adaptive Workbench Grid: Spec / Rail + Drag Sashes + CodeMirror Editor + Right Co-Pilot Dock */}
@@ -278,7 +286,7 @@ export const PracticeArenaWorkspace: React.FC<PracticeArenaWorkspaceProps> = ({ 
                 : 'hidden'
           }`}
         >
-          <WorkspaceEditor />
+          <WorkspaceEditor onRegisterFlushDraft={handleRegisterFlushDraft} />
         </div>
 
         {isDockInline && (
@@ -316,6 +324,7 @@ export const PracticeArenaWorkspace: React.FC<PracticeArenaWorkspaceProps> = ({ 
           setIsPracticeReportModalOpen(false);
         }}
         onStartVoiceDiscussion={handleStartVoiceDiscussion}
+        flushDraft={flushDraft}
       />
 
       {/* Domain-Adaptive Practice Compass Overlay */}

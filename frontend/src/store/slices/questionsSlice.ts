@@ -5,6 +5,7 @@
  */
 
 import { StateCreator } from 'zustand';
+import { urlNavigationCoordinator } from '../../services/urlNavigationSync';
 
 export interface Question {
   id: string;
@@ -125,7 +126,12 @@ export const createQuestionsSlice: StateCreator<any, [], [], QuestionsSlice> = (
   evaluationsMap: {},
   activeReportModal: null,
 
-  setView: (view) => set({ currentView: view }),
+  setView: (view) => {
+    set({ currentView: view });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'theory') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
+  },
   setSelectedTopic: (topicId, name) => {
     get().recordTopicAccess(topicId);
     set({ selectedTopicId: topicId, selectedTopicName: name });
@@ -136,6 +142,9 @@ export const createQuestionsSlice: StateCreator<any, [], [], QuestionsSlice> = (
   openTopicQuestions: (topicId, topicName) => {
     get().recordTopicAccess(topicId);
     set({ selectedTopicId: topicId, selectedTopicName: topicName, currentView: 'questions' });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'theory') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   startStudyWithQuestions: (topicId, topicName, questions) => {
@@ -144,6 +153,9 @@ export const createQuestionsSlice: StateCreator<any, [], [], QuestionsSlice> = (
       selectedTopicId: topicId, selectedTopicName: topicName,
       currentBatch: questions, currentQuestionIndex: 0, currentView: 'study'
     });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'theory') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   startQuizWithQuestions: (topicId, topicName, questions) => {
@@ -152,6 +164,9 @@ export const createQuestionsSlice: StateCreator<any, [], [], QuestionsSlice> = (
       selectedTopicId: topicId, selectedTopicName: topicName,
       currentBatch: questions, currentQuestionIndex: 0, currentView: 'quiz'
     });
+    if (!urlNavigationCoordinator.isHydratingFromHistory && get().currentStudioTab === 'theory') {
+      urlNavigationCoordinator.syncToUrl('push');
+    }
   },
 
   recordTopicAccess: (topicId) => {

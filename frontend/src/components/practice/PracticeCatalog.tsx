@@ -1,20 +1,55 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { Code2, ArrowRight, Zap, ChevronDown, ChevronRight, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { removeLocalDraft } from '../../services/practiceDraftStorage';
 import { resolvePracticeDraft } from '../../services/practiceDraftResolver';
+import '../../services/navigation/practiceUrlAdapter';
+import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../../hooks/useCatalogScrollAnchor';
+import { ChallengeCategory } from '../../types/practice';
+import {
+  CATEGORIES,
+  TESTING_ARCHETYPES,
+  REFACTORING_ARCHETYPES,
+  DESIGN_PATTERNS_ARCHETYPES,
+  StatusFilter
+} from './PracticeCatalogConstants';
 import { PracticeCatalogHeader } from './PracticeCatalogHeader';
 import { PracticeChallengeCard } from './PracticeChallengeCard';
 import { PracticeChallengeInspector } from './PracticeChallengeInspector';
 import { usePracticeCatalogFilter } from './hooks/usePracticeCatalogFilter';
 
+function buildQueueLabel(cat: ChallengeCategory, arch: string, status: StatusFilter): string {
+  const catObj = CATEGORIES.find((c) => c.id === cat);
+  const parts: string[] = [catObj ? catObj.name : 'Все задачи'];
+  if (arch && arch !== 'all') {
+    const archList = cat === 'testing_mutation' ? TESTING_ARCHETYPES
+      : cat === 'refactoring_kata' ? REFACTORING_ARCHETYPES
+      : cat === 'design_patterns' ? DESIGN_PATTERNS_ARCHETYPES
+      : [];
+    const archObj = archList.find((a) => a.id === arch);
+    if (archObj) parts.push(archObj.name);
+  }
+  if (status === 'not_started') parts.push('Не начатые');
+  else if (status === 'in_progress') parts.push('В процессе');
+  else if (status === 'completed') parts.push('Решенные');
+  return parts.join(' • ');
+}
+
 export const PracticeCatalog: React.FC = () => {
-  const { openPracticeChallenge, openTransactionLab, showToast } = useAppStore();
+  const {
+    openPracticeChallenge,
+    openTransactionLab,
+    showToast,
+    setCatalogScrollAnchor,
+    setPracticeQueue,
+    patchSwrCacheItem
+  } = useAppStore();
   const currentUserId = useAuthStore((s) => s.currentUser?.id ?? '');
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   const {
     challenges,
@@ -38,9 +73,17 @@ export const PracticeCatalog: React.FC = () => {
     fetchChallenges
   } = usePracticeCatalogFilter();
 
+  useCatalogScrollAnchor({
+    catalogKey: 'practice',
+    items: filteredChallenges,
+    listContainerRef,
+    onSelectFallback: setSelectedId
+  });
+
   const handleStartChallenge = useCallback(async (challengeId: string) => {
     if (openingId) return;
     setOpeningId(challengeId);
+    const anchor = computeAnchorSnapshot(filteredChallenges, challengeId, listContainerRef.current);
     try {
       const res = await fetch(`/api/practice/challenges/${encodeURIComponent(challengeId)}`, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -53,6 +96,11 @@ export const PracticeCatalog: React.FC = () => {
         userId: currentUserId
       });
 
+      setCatalogScrollAnchor('practice', anchor);
+      setPracticeQueue(
+        filteredChallenges.map((c) => c.id),
+        buildQueueLabel(selectedCategory, selectedArchetype, statusFilter)
+      );
       openPracticeChallenge(data.challenge, resolved.isRestored ? resolved.effectiveFiles : undefined, {
         alreadyResolved: true,
         needsCloudSync: resolved.needsCloudSync,
@@ -68,7 +116,39 @@ export const PracticeCatalog: React.FC = () => {
     } finally {
       setOpeningId(null);
     }
-  }, [openingId, currentUserId, openPracticeChallenge, showToast]);
+  }, [
+    openingId,
+    filteredChallenges,
+    selectedCategory,
+    selectedArchetype,
+    statusFilter,
+    currentUserId,
+    setCatalogScrollAnchor,
+    setPracticeQueue,
+    openPracticeChallenge,
+    showToast
+  ]);
+
+  const handleOpenTxLab = useCallback((scenarioId?: string) => {
+    const entityId = scenarioId || filteredChallenges[0]?.id || 'self_invocation_bypass';
+    const anchor = computeAnchorSnapshot(filteredChallenges, entityId, listContainerRef.current);
+    setCatalogScrollAnchor('practice', anchor);
+    setSelectedId(entityId);
+    setPracticeQueue(
+      filteredChallenges.map((c) => c.id),
+      buildQueueLabel(selectedCategory, selectedArchetype, statusFilter)
+    );
+    openTransactionLab(scenarioId);
+  }, [
+    filteredChallenges,
+    selectedCategory,
+    selectedArchetype,
+    statusFilter,
+    setCatalogScrollAnchor,
+    setSelectedId,
+    setPracticeQueue,
+    openTransactionLab
+  ]);
 
   const handleResetDraft = async (challengeId: string) => {
     if (!window.confirm('Сбросить воркспейс до исходного состояния? Все изменения будут удалены.')) return;
@@ -80,6 +160,11 @@ export const PracticeCatalog: React.FC = () => {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       removeLocalDraft(challengeId, currentUserId);
+      patchSwrCacheItem('practice', challengeId, {
+        status: 'NOT_STARTED',
+        isCompleted: false,
+        lastScore: undefined
+      });
       showToast({ type: 'success', title: 'Воркспейс сброшен', message: 'Задача возвращена в исходное состояние.' });
       await fetchChallenges();
     } catch (err: any) {
@@ -105,7 +190,7 @@ export const PracticeCatalog: React.FC = () => {
       e.preventDefault();
       void handleStartChallenge(activeChallenge.id);
     }
-  }, [filteredChallenges, selectedId, activeChallenge, handleStartChallenge]);
+  }, [filteredChallenges, selectedId, activeChallenge, handleStartChallenge, setSelectedId]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
@@ -152,7 +237,7 @@ export const PracticeCatalog: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => openTransactionLab()}
+              onClick={() => handleOpenTxLab()}
               className="py-2.5 px-5 rounded-2xl bg-white text-violet-900 font-extrabold text-xs shadow-md hover:scale-[1.02] transition cursor-pointer flex items-center gap-2 shrink-0"
             >
               <Zap className="w-4 h-4 text-violet-600" />
@@ -169,7 +254,7 @@ export const PracticeCatalog: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredChallenges.map((sc, idx) => (
-                <div key={sc.id} className="p-5 rounded-2xl bg-white/95 border border-slate-200/90 shadow-sm hover:shadow-md transition space-y-3 flex flex-col justify-between">
+                <div key={sc.id} data-catalog-item-id={sc.id} className="p-5 rounded-2xl bg-white/95 border border-slate-200/90 shadow-sm hover:shadow-md transition space-y-3 flex flex-col justify-between">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-mono font-bold text-slate-400">#{idx + 1} • {sc.difficulty}</span>
@@ -188,7 +273,7 @@ export const PracticeCatalog: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => openTransactionLab(sc.id)}
+                    onClick={() => handleOpenTxLab(sc.id)}
                     className="w-full py-2 px-3 rounded-xl bg-slate-50 hover:bg-violet-600 hover:text-white text-slate-800 font-bold text-xs border border-slate-200 transition flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <span>Исследовать кейс</span>
@@ -207,7 +292,7 @@ export const PracticeCatalog: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-5 space-y-6 max-h-[820px] overflow-y-auto pr-1 no-scrollbar">
+          <div ref={listContainerRef} className="lg:col-span-5 space-y-6 max-h-[820px] overflow-y-auto pr-1 no-scrollbar">
             {groupedSections.map((section) => {
               const isCollapsed = Boolean(collapsedGrades[section.grade.id]);
               return (

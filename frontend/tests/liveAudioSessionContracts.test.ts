@@ -315,7 +315,7 @@ function runContractTests() {
         liveModel: 'gemini-live',
         vadPauseMs: 1800,
         enableSilenceClarification: true,
-        persona: 'staff_engineer',
+        persona: 'google_staff',
         targetGrade: 'L5_SENIOR',
         strictness: 'standard',
         deepDive: false,

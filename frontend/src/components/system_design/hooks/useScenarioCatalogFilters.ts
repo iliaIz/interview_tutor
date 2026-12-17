@@ -1,6 +1,72 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useMemo, useEffect, useCallback } from 'react';
 import { SystemDesignScenario } from '../../../types/nextgen';
 import { LevelFilter, getScenarioRung } from '../utils/scenarioLevel';
+import { useAppStore, type ScrollAnchorSnapshot } from '../../../store/useAppStore';
+import { resolveNeighborFallbackId } from '../../../hooks/useCatalogScrollAnchor';
+import {
+  decodeNavigationQuery,
+  resolveColdStartValue,
+  type SystemDesignNavParams
+} from '../../../services/catalogNavigationCodec';
+import { urlNavigationCoordinator } from '../../../services/urlNavigationSync';
+
+const SD_CATALOG_KEY = 'system_design';
+
+export interface SystemDesignFilterValues {
+  level: LevelFilter;
+  cat: string;
+  q: string;
+}
+
+export function resolveInitialSystemDesignFilters(
+  urlSd: SystemDesignNavParams | undefined,
+  sessionFilters: Record<string, any> | undefined
+): SystemDesignFilterValues {
+  return {
+    level: resolveColdStartValue(urlSd?.level as LevelFilter | undefined, sessionFilters?.level as LevelFilter | undefined, 'all'),
+    cat: resolveColdStartValue(urlSd?.cat, sessionFilters?.cat, 'all'),
+    q: resolveColdStartValue(urlSd?.q, sessionFilters?.q, '')
+  };
+}
+
+export function filterSystemDesignScenarios(
+  scenarios: SystemDesignScenario[],
+  filters: { selectedLevel: LevelFilter; selectedCategory: string; searchQuery: string }
+): SystemDesignScenario[] {
+  const { selectedLevel, selectedCategory, searchQuery } = filters;
+  const q = searchQuery.trim().toLowerCase();
+  return scenarios.filter((s) => {
+    const matchesLevel = selectedLevel === 'all' || getScenarioRung(s) === selectedLevel;
+    const matchesCat =
+      selectedCategory === 'all' || s.archetype === selectedCategory || s.category === selectedCategory;
+    const matchesSearch =
+      !q ||
+      s.title.toLowerCase().includes(q) ||
+      (s.subtitle || '').toLowerCase().includes(q) ||
+      (s.archetype || '').toLowerCase().includes(q) ||
+      (s.category || '').toLowerCase().includes(q) ||
+      (s.canonical_id || s.id || '').toLowerCase().includes(q) ||
+      (s.problem_statement || s.contextMarkdown || '').toLowerCase().includes(q);
+    return matchesLevel && matchesCat && matchesSearch;
+  });
+}
+
+export function resolveSystemDesignSelection(
+  filteredScenarios: SystemDesignScenario[],
+  selectedScenarioId: string | null,
+  scrollAnchor: ScrollAnchorSnapshot | null
+): string | null {
+  if (filteredScenarios.length === 0) return selectedScenarioId;
+  if (selectedScenarioId && filteredScenarios.some((s) => (s.canonical_id || s.id) === selectedScenarioId)) {
+    return selectedScenarioId;
+  }
+  return resolveNeighborFallbackId(
+    filteredScenarios,
+    scrollAnchor?.entityId ?? selectedScenarioId,
+    scrollAnchor?.fallbackNextId ?? null,
+    scrollAnchor?.fallbackPrevId ?? null
+  );
+}
 
 export interface UseScenarioCatalogFiltersReturn {
   searchQuery: string;
@@ -22,55 +88,61 @@ export function useScenarioCatalogFilters(
   scenarios: SystemDesignScenario[],
   onLaunchScenario: (scenario: SystemDesignScenario) => void
 ): UseScenarioCatalogFiltersReturn {
-  const initialParams = useMemo(() => {
-    if (typeof window === 'undefined') return { level: 'all' as LevelFilter, scenario: null };
-    const params = new URLSearchParams(window.location.search);
-    const rawLevel = params.get('level');
-    const level: LevelFilter =
-      rawLevel === 'L3' || rawLevel === 'L4' || rawLevel === 'L5_L7' || rawLevel === 'all'
-        ? rawLevel
-        : 'all';
-    return {
-      level,
-      scenario: params.get('scenario')
-    };
-  }, []);
+  const setCatalogFilters = useAppStore((s) => s.setCatalogFilters);
+  const setCatalogSelectedId = useAppStore((s) => s.setCatalogSelectedId);
+  const catalogSlice = useAppStore((s) => s.catalogStates[SD_CATALOG_KEY]);
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [selectedLevel, setSelectedLevel] = useState<LevelFilter>(initialParams.level);
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(initialParams.scenario);
+  const searchQuery = (catalogSlice?.filters?.q as string) ?? '';
+  const selectedCategory = (catalogSlice?.filters?.cat as string) ?? 'all';
+  const selectedLevel = (catalogSlice?.filters?.level as LevelFilter) ?? 'all';
+  const selectedScenarioId = catalogSlice?.selectedId ?? null;
+
+  // Enforce URL > sessionStorage > default precedence on direct/standalone mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const snap = decodeNavigationQuery(window.location.search);
+    if (!snap.system_design) return;
+    const cur = useAppStore.getState().catalogStates[SD_CATALOG_KEY];
+    const resolved = resolveInitialSystemDesignFilters(snap.system_design, cur?.filters);
+    const curFilters = cur?.filters ?? {};
+    if (
+      resolved.level !== (curFilters.level ?? 'all') ||
+      resolved.cat !== (curFilters.cat ?? 'all') ||
+      resolved.q !== (curFilters.q ?? '')
+    ) {
+      setCatalogFilters(SD_CATALOG_KEY, resolved);
+    }
+    const resolvedSel = resolveColdStartValue(
+      snap.system_design.sel ?? snap.system_design.scenario,
+      cur?.selectedId ?? undefined,
+      null
+    );
+    if (resolvedSel !== (cur?.selectedId ?? null)) {
+      setCatalogSelectedId(SD_CATALOG_KEY, resolvedSel);
+    }
+  }, [setCatalogFilters, setCatalogSelectedId]);
 
   const safeScenarios = useMemo(() => (Array.isArray(scenarios) ? scenarios : []), [scenarios]);
 
-  // Initial selection
-  useEffect(() => {
-    if (safeScenarios.length > 0 && !selectedScenarioId) {
-      setSelectedScenarioId(safeScenarios[0].canonical_id || safeScenarios[0].id || null);
-    }
-  }, [safeScenarios, selectedScenarioId]);
+  const setSearchQuery = useCallback((q: string) => {
+    setCatalogFilters(SD_CATALOG_KEY, { q });
+    urlNavigationCoordinator.scheduleReplaceSync(undefined, 250);
+  }, [setCatalogFilters]);
 
-  // Sync state changes to URL query parameters for deep linking
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
+  const setSelectedCategory = useCallback((cat: string) => {
+    setCatalogFilters(SD_CATALOG_KEY, { cat });
+    urlNavigationCoordinator.syncToUrl('replace');
+  }, [setCatalogFilters]);
 
-    if (selectedLevel !== 'all') {
-      params.set('level', selectedLevel);
-    } else {
-      params.delete('level');
-    }
+  const setSelectedLevel = useCallback((level: LevelFilter) => {
+    setCatalogFilters(SD_CATALOG_KEY, { level });
+    urlNavigationCoordinator.syncToUrl('replace');
+  }, [setCatalogFilters]);
 
-    if (selectedScenarioId) {
-      params.set('scenario', selectedScenarioId);
-    } else {
-      params.delete('scenario');
-    }
-
-    const newQuery = params.toString();
-    const newUrl = newQuery ? `${window.location.pathname}?${newQuery}` : window.location.pathname;
-    window.history.replaceState(null, '', newUrl);
-  }, [selectedLevel, selectedScenarioId]);
+  const setSelectedScenarioId = useCallback((id: string | null) => {
+    setCatalogSelectedId(SD_CATALOG_KEY, id);
+    urlNavigationCoordinator.syncToUrl('replace');
+  }, [setCatalogSelectedId]);
 
   const categories = useMemo(() => {
     const cats = new Set<string>();
@@ -90,36 +162,24 @@ export function useScenarioCatalogFilters(
     return counts;
   }, [safeScenarios]);
 
-  const filteredScenarios = useMemo(() => {
-    return safeScenarios.filter((s) => {
-      const matchesLevel = selectedLevel === 'all' || getScenarioRung(s) === selectedLevel;
-      const matchesCat =
-        selectedCategory === 'all' || s.archetype === selectedCategory || s.category === selectedCategory;
-
-      const q = searchQuery.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        s.title.toLowerCase().includes(q) ||
-        (s.subtitle || '').toLowerCase().includes(q) ||
-        (s.archetype || '').toLowerCase().includes(q) ||
-        (s.category || '').toLowerCase().includes(q) ||
-        (s.canonical_id || s.id || '').toLowerCase().includes(q) ||
-        (s.problem_statement || s.contextMarkdown || '').toLowerCase().includes(q);
-
-      return matchesLevel && matchesCat && matchesSearch;
-    });
-  }, [safeScenarios, selectedLevel, selectedCategory, searchQuery]);
+  const filteredScenarios = useMemo(
+    () => filterSystemDesignScenarios(safeScenarios, { selectedLevel, selectedCategory, searchQuery }),
+    [safeScenarios, selectedLevel, selectedCategory, searchQuery]
+  );
 
   useEffect(() => {
-    if (filteredScenarios.length > 0) {
-      if (!selectedScenarioId || !filteredScenarios.some((s) => (s.canonical_id || s.id) === selectedScenarioId)) {
-        setSelectedScenarioId(filteredScenarios[0].canonical_id || filteredScenarios[0].id || null);
-      }
+    if (filteredScenarios.length === 0) return;
+    const anchor = useAppStore.getState().catalogStates[SD_CATALOG_KEY]?.scrollAnchor ?? null;
+    const nextSelected = resolveSystemDesignSelection(filteredScenarios, selectedScenarioId, anchor);
+    if (nextSelected && nextSelected !== selectedScenarioId) {
+      setCatalogSelectedId(SD_CATALOG_KEY, nextSelected);
+      urlNavigationCoordinator.syncToUrl('replace');
     }
-  }, [filteredScenarios, selectedScenarioId]);
+  }, [filteredScenarios, selectedScenarioId, setCatalogSelectedId]);
 
   const activeScenario = useMemo(() => {
     return (
+      filteredScenarios.find((s) => (s.canonical_id || s.id) === selectedScenarioId) ||
       safeScenarios.find((s) => (s.canonical_id || s.id) === selectedScenarioId) ||
       filteredScenarios[0] ||
       null
@@ -127,12 +187,10 @@ export function useScenarioCatalogFilters(
   }, [safeScenarios, selectedScenarioId, filteredScenarios]);
 
   const resetFilters = useCallback(() => {
-    setSearchQuery('');
-    setSelectedCategory('all');
-    setSelectedLevel('all');
-  }, []);
+    setCatalogFilters(SD_CATALOG_KEY, { q: '', cat: 'all', level: 'all' });
+    urlNavigationCoordinator.syncToUrl('replace');
+  }, [setCatalogFilters]);
 
-  // Keyboard navigation
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
@@ -157,7 +215,7 @@ export function useScenarioCatalogFilters(
         onLaunchScenario(activeScenario);
       }
     },
-    [filteredScenarios, selectedScenarioId, activeScenario, onLaunchScenario]
+    [filteredScenarios, selectedScenarioId, activeScenario, onLaunchScenario, setSelectedScenarioId]
   );
 
   useEffect(() => {
