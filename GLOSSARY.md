@@ -13,9 +13,86 @@
 
 ### Assessment & Code Sandboxing
 - **Evaluation Gate:** A sequential, deterministic verification stage that candidate code must pass before grading (JVM Unit Tests -> AST Invariants -> Mutation Gate -> AI Judge).
-- **Mutation Testing Gate (PITest):** Bytecode-level fault injection testing that verifies candidate test suites actually kill synthetic mutants (preventing 100% test pass rates on tautological tests).
+- **Mutation Testing Gate:** A deterministic evaluation stage that runs the candidate test suite against curated semantic mutants of the frozen production sources. A mutant counts as killed only when the candidate suite exposes the behavioral difference through an observable oracle, not merely because the process crashed.
 - **Time Virtualization Invariant:** Prohibition of `System.currentTimeMillis()`, `Instant.now()`, or `LocalDate.now()` in business logic, mandating constructor injection of `java.time.Clock`.
 - **Financial Precision Invariant:** Strict mandate of `java.math.BigDecimal` with explicit scale and `HALF_EVEN` rounding in financial domains, blocking `double` and `float`.
+
+### Evaluation Core v2
+The versioned evaluation contract for the Testing & Mutation Arena that combines compiler-grade test-quality analysis, semantic mutant scoring, and explicit legacy compatibility for unmigrated katas.
+
+- **Avoid**: Pitest clone, regex quality gate, kill-percentage-only grading
+- **Durable Owner**: `sandbox-evaluation` (evaluation session and resident JVM runner)
+- **Invariants**: A submission is graded under exactly one declared grading contract; semantic mode never counts skipped, aborted, stillborn, or incidental-crash outcomes as full kills; legacy katas remain behaviorally unchanged until explicitly migrated.
+
+### Grading Contract
+The declared rule set that determines how a submission's mutation outcome is converted into a score and a pass or fail verdict.
+
+- **Avoid**: Implicit scoring, client-supplied threshold, one-size-fits-all kill percentage
+- **Durable Owner**: `sandbox-evaluation` (manifest-driven evaluation)
+- **Invariants**: The contract is resolved server-side from the challenge manifest; an absent declaration means legacy percentage grading; the evaluation response echoes the effective contract.
+
+### Explicit Assertion Kill
+A mutant kill attributed to a candidate assertion or verification failure, including an assertion error, an aggregated soft-assertion failure, or a mock verification failure.
+
+- **Avoid**: Incidental kill, crash kill, green run
+- **Durable Owner**: `sandbox-evaluation` (mutant attribution)
+- **Invariants**: Earns full kill weight; must be attributable to a named test method and a named mutant; is never inferred from a generic process failure.
+
+### Crash-Only Kill
+A mutant kill caused by an uncaught runtime failure that is not an assertion or verification failure.
+
+- **Avoid**: Implicit kill, accidental kill, full-credit crash
+- **Durable Owner**: `sandbox-evaluation` (mutant attribution)
+- **Invariants**: Earns partial kill weight only; never satisfies an explicit-oracle requirement by itself; remains visible in the kill matrix and quality findings.
+
+### Oracle Diversity
+The fraction of applicable observable-contract dimensions that the candidate suite actually exercises.
+
+- **Avoid**: Assertion count, line coverage, mutation score
+- **Durable Owner**: `sandbox-evaluation` (contract-dimension analysis)
+- **Invariants**: Applicable dimensions are derived deterministically from the production code and test syntax tree; only exercised dimensions count; the measure stays within the unit interval and cannot be inflated by redundant assertions.
+
+### Test Quality Finding
+A structured, rule-identified defect in a candidate test suite carrying rule identity, location, severity, and an explanatory message.
+
+- **Avoid**: Lint warning, scanner error, style nit
+- **Durable Owner**: `sandbox-evaluation` (compiler-grade analyzer)
+- **Invariants**: Error-severity findings block the semantic grading gate; warning-severity findings may reduce the score; every finding is deterministic and location-addressable; analysis unavailability is never reported as a clean suite.
+
+### Static Seam
+A source-level boundary whose behavioral contract is verified by compiler-grade static analysis rather than by runtime execution or textual pattern matching.
+
+- **Avoid**: Regex check, mock boundary, private-method probe
+- **Durable Owner**: `sandbox-evaluation` (static analysis)
+- **Invariants**: Resolution uses compiler types and symbols, not string matching; approved idioms produce zero false positives; an unresolvable seam fails explicitly rather than silently passing.
+
+### Analysis Unavailable
+The explicit evaluation outcome produced when compiler-grade test-quality analysis cannot be completed after both the resident analyzer and its fallback have failed.
+
+- **Avoid**: Skipped analysis, clean-by-default, silent fallback
+- **Durable Owner**: `sandbox-evaluation` (static-quality gate)
+- **Invariants**: Blocks the static-quality gate with a structured failure; never awards a pass or silently substitutes lexical results; retry and fallback attempts are recorded.
+
+### Stillborn Mutant
+A configured mutant that cannot be compiled or loaded and therefore never executes against the candidate suite.
+
+- **Avoid**: Survived mutant, invalid mutant, skipped mutant
+- **Durable Owner**: `sandbox-evaluation` (mutant execution)
+- **Invariants**: Never counts as killed or survived; any stillborn mutant blocks semantic grading; catalog authors must repair or remove it before release.
+
+### Manifest-Driven Catalog Contract
+The rule that challenge counts, thresholds, grading modes, capability tiers, and filter metadata are derived from validated challenge manifests rather than duplicated as constants in code, scripts, or presentation.
+
+- **Avoid**: Hardcoded kata count, shard-count assertion, duplicated frontend catalog
+- **Durable Owner**: `practice-catalog` (catalog loading, projection, and presentation)
+- **Invariants**: One validated manifest source feeds loader, API, verification, and presentation; adding a kata requires zero count edits outside the manifest; historical golden baselines remain comparable.
+
+### Catalog Capability Tier
+The declared runtime-fidelity tier of a kata, distinguishing capabilities executable on the current JDK from those gated on measured real-classpath spikes.
+
+- **Avoid**: Difficulty tier, grade, wave number
+- **Durable Owner**: `practice-catalog` (manifest metadata)
+- **Invariants**: Every new kata declares exactly one tier; a spike-gated kata cannot be published as available before its gate passes; tier metadata never changes runtime behavior by itself.
 
 ### Software Design & Pattern Architecture
 
