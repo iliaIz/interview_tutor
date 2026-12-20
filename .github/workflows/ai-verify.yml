@@ -102,7 +102,16 @@ jobs:
 
       - name: Run Mutation Golden Gate (42 Starter + 42 Golden Real-Wire Suites)
         working-directory: backend
-        run: npm run test:practice:mutation-golden
+        run: |
+          set -euo pipefail
+          START_MS=$(date +%s%3N)
+          npm run test:practice:mutation-golden
+          END_MS=$(date +%s%3N)
+          echo "GOLDEN_GATE_WALL_MS=$((END_MS - START_MS))" >> "$GITHUB_ENV"
+
+      - name: Measure Mutant Representation (Spec 73 P6c / T10)
+        working-directory: backend
+        run: npm run test:practice:mutation-representation
 
       - name: Verify Golden Baseline Fixture Coverage & Shape (Spec 73 T01)
         working-directory: backend

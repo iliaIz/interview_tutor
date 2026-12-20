@@ -39,6 +39,7 @@
     "test:practice:mutation-challenges": "node tests/verify_all_mutation_challenges.js",
     "test:practice:mutation-golden": "node tests/verify_mutation_golden_gate.js",
     "test:practice:mutation-baselines": "node tests/verify_mutation_baselines.js",
+    "test:practice:mutation-representation": "node tests/measure_mutation_representation.js",
     "test:practice:jfr-pinning": "node tests/test_jfr_pinning_monitor.js",
     "pretest:mutation:stubs": "npm run build",
     "test:mutation:stubs": "node tests/test_mutation_runner.js",
