@@ -104,19 +104,6 @@ jobs:
         working-directory: backend
         run: npm run test:practice:mutation-golden
 
-      - name: T01 TEMP Capture Golden Baseline Fixtures
-        working-directory: backend
-        run: node tests/capture_mutation_baselines.js
-
-      - name: T01 TEMP Upload Golden Baseline Fixtures
-        uses: actions/upload-artifact@v4
-        with:
-          name: t01-golden-baselines
-          path: |
-            backend/tests/fixtures/mutation_catalog_baseline.json
-            backend/tests/fixtures/mutation_evaluation_baseline.json
-          if-no-files-found: error
-
       - name: Verify Golden Baseline Fixture Coverage & Shape (Spec 73 T01)
         working-directory: backend
         run: npm run test:practice:mutation-baselines

@@ -4,341 +4,47 @@
   "shardCount": 8,
   "totalChallenges": 42,
   "katas": [
-    {
-      "id": "kata_prim_01_scalar_assertions",
-      "taskCode": "TST-01",
-      "curriculumOrder": 1,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_prim_02_exception_handling",
-      "taskCode": "TST-02",
-      "curriculumOrder": 2,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_prim_03_parameterized_boundaries",
-      "taskCode": "TST-03",
-      "curriculumOrder": 3,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_prim_04_mock_void_command",
-      "taskCode": "TST-04",
-      "curriculumOrder": 4,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_prim_05_argument_captor",
-      "taskCode": "TST-05",
-      "curriculumOrder": 5,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_prim_06_time_virtualization",
-      "taskCode": "TST-06",
-      "curriculumOrder": 6,
-      "catalogTier": "L0",
-      "archetype": "l0_primitives",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_01_fake_assertion",
-      "taskCode": "TST-07",
-      "curriculumOrder": 7,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_02_survived_boundary",
-      "taskCode": "TST-08",
-      "curriculumOrder": 8,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_03_over_mocking_trap",
-      "taskCode": "TST-09",
-      "curriculumOrder": 9,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_04_flaky_sleep_race",
-      "taskCode": "TST-10",
-      "curriculumOrder": 10,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_05_void_bypass_audit",
-      "taskCode": "TST-11",
-      "curriculumOrder": 11,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_rev_06_archunit_cyclic_hole",
-      "taskCode": "TST-12",
-      "curriculumOrder": 12,
-      "catalogTier": "L1",
-      "archetype": "l1_reverse",
-      "requiredMutationScore": 100
-    },
-    {
-      "id": "kata_test_overloaded_constructor_clock_seam",
-      "taskCode": "TST-13",
-      "curriculumOrder": 13,
-      "catalogTier": "L3",
-      "archetype": "legacy",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_trip_service_seam",
-      "taskCode": "TST-14",
-      "curriculumOrder": 14,
-      "catalogTier": "L3",
-      "archetype": "legacy",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_gilded_rose_approval",
-      "taskCode": "TST-15",
-      "curriculumOrder": 15,
-      "catalogTier": "L3",
-      "archetype": "legacy",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_legacy_security_context_seam",
-      "taskCode": "TST-16",
-      "curriculumOrder": 16,
-      "catalogTier": "L3",
-      "archetype": "legacy",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_legacy_tax_engine_golden_master",
-      "taskCode": "TST-17",
-      "curriculumOrder": 17,
-      "catalogTier": "L3",
-      "archetype": "legacy",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_financial_tx_validator",
-      "taskCode": "TST-18",
-      "curriculumOrder": 18,
-      "catalogTier": "L3",
-      "archetype": "junit5",
-      "requiredMutationScore": 75
-    },
-    {
-      "id": "kata_test_combinatorial_pricing_discounts",
-      "taskCode": "TST-19",
-      "curriculumOrder": 19,
-      "catalogTier": "L3",
-      "archetype": "junit5",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_dynamic_rbac_matrix_testfactory",
-      "taskCode": "TST-20",
-      "curriculumOrder": 20,
-      "catalogTier": "L3",
-      "archetype": "junit5",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_banking_account_lifecycle_nested",
-      "taskCode": "TST-21",
-      "curriculumOrder": 21,
-      "catalogTier": "L3",
-      "archetype": "junit5",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_security_context_cleanup_extension",
-      "taskCode": "TST-22",
-      "curriculumOrder": 22,
-      "catalogTier": "L3",
-      "archetype": "junit5",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_strict_in_order_audit",
-      "taskCode": "TST-23",
-      "curriculumOrder": 23,
-      "catalogTier": "L3",
-      "archetype": "mockito",
-      "requiredMutationScore": 75
-    },
-    {
-      "id": "kata_test_async_event_dto_captor",
-      "taskCode": "TST-24",
-      "curriculumOrder": 24,
-      "catalogTier": "L3",
-      "archetype": "mockito",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_spy_partial_mocking_var",
-      "taskCode": "TST-25",
-      "curriculumOrder": 25,
-      "catalogTier": "L3",
-      "archetype": "mockito",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_resilient_cascading_retry",
-      "taskCode": "TST-26",
-      "curriculumOrder": 26,
-      "catalogTier": "L3",
-      "archetype": "mockito",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_deterministic_time_mockstatic_uuid",
-      "taskCode": "TST-27",
-      "curriculumOrder": 27,
-      "catalogTier": "L3",
-      "archetype": "mockito",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_order_state_machine_dynamic",
-      "taskCode": "TST-28",
-      "curriculumOrder": 28,
-      "catalogTier": "L3",
-      "archetype": "fsm",
-      "requiredMutationScore": 75
-    },
-    {
-      "id": "kata_test_idempotent_account_service",
-      "taskCode": "TST-29",
-      "curriculumOrder": 29,
-      "catalogTier": "L3",
-      "archetype": "fsm",
-      "requiredMutationScore": 80
-    },
-    {
-      "id": "kata_test_resilience_circuit_breaker",
-      "taskCode": "TST-30",
-      "curriculumOrder": 30,
-      "catalogTier": "L3",
-      "archetype": "fsm",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_sliding_window_rate_limiter",
-      "taskCode": "TST-31",
-      "curriculumOrder": 31,
-      "catalogTier": "L3",
-      "archetype": "fsm",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_distributed_saga_orchestrator",
-      "taskCode": "TST-32",
-      "curriculumOrder": 32,
-      "catalogTier": "L3",
-      "archetype": "fsm",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_awaitility_polling_stability",
-      "taskCode": "TST-33",
-      "curriculumOrder": 33,
-      "catalogTier": "L3",
-      "archetype": "concurrency",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_race_condition_ledger_transfer",
-      "taskCode": "TST-34",
-      "curriculumOrder": 34,
-      "catalogTier": "L3",
-      "archetype": "concurrency",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_deadlock_provocation_ordered_locking",
-      "taskCode": "TST-35",
-      "curriculumOrder": 35,
-      "catalogTier": "L3",
-      "archetype": "concurrency",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_virtual_thread_carrier_pinning",
-      "taskCode": "TST-36",
-      "curriculumOrder": 36,
-      "catalogTier": "L3",
-      "archetype": "concurrency",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_lock_free_ringbuffer_contention",
-      "taskCode": "TST-37",
-      "curriculumOrder": 37,
-      "catalogTier": "L3",
-      "archetype": "concurrency",
-      "requiredMutationScore": 85
-    },
-    {
-      "id": "kata_test_archunit_layer_isolation",
-      "taskCode": "TST-38",
-      "curriculumOrder": 38,
-      "catalogTier": "L3",
-      "archetype": "archunit",
-      "requiredMutationScore": 90
-    },
-    {
-      "id": "kata_test_archunit_enterprise_api_governance",
-      "taskCode": "TST-39",
-      "curriculumOrder": 39,
-      "catalogTier": "L3",
-      "archetype": "archunit",
-      "requiredMutationScore": 90
-    },
-    {
-      "id": "kata_test_archunit_transactional_integrity",
-      "taskCode": "TST-40",
-      "curriculumOrder": 40,
-      "catalogTier": "L3",
-      "archetype": "archunit",
-      "requiredMutationScore": 90
-    },
-    {
-      "id": "kata_test_spring_webmvc_problem_detail",
-      "taskCode": "TST-41",
-      "curriculumOrder": 41,
-      "catalogTier": "L3",
-      "archetype": "archunit",
-      "requiredMutationScore": 90
-    },
-    {
-      "id": "kata_test_jackson_financial_pan_masking",
-      "taskCode": "TST-42",
-      "curriculumOrder": 42,
-      "catalogTier": "L3",
-      "archetype": "archunit",
-      "requiredMutationScore": 90
-    }
+    {"id":"kata_prim_01_scalar_assertions","taskCode":"TST-01","curriculumOrder":1,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_prim_02_exception_handling","taskCode":"TST-02","curriculumOrder":2,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_prim_03_parameterized_boundaries","taskCode":"TST-03","curriculumOrder":3,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_prim_04_mock_void_command","taskCode":"TST-04","curriculumOrder":4,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_prim_05_argument_captor","taskCode":"TST-05","curriculumOrder":5,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_prim_06_time_virtualization","taskCode":"TST-06","curriculumOrder":6,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
+    {"id":"kata_rev_01_fake_assertion","taskCode":"TST-07","curriculumOrder":7,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_rev_02_survived_boundary","taskCode":"TST-08","curriculumOrder":8,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_rev_03_over_mocking_trap","taskCode":"TST-09","curriculumOrder":9,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_rev_04_flaky_sleep_race","taskCode":"TST-10","curriculumOrder":10,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_rev_05_void_bypass_audit","taskCode":"TST-11","curriculumOrder":11,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_rev_06_archunit_cyclic_hole","taskCode":"TST-12","curriculumOrder":12,"catalogTier":"L1","archetype":"l1_reverse","requiredMutationScore":100},
+    {"id":"kata_test_overloaded_constructor_clock_seam","taskCode":"TST-13","curriculumOrder":13,"catalogTier":"L3","archetype":"legacy","requiredMutationScore":80},
+    {"id":"kata_test_trip_service_seam","taskCode":"TST-14","curriculumOrder":14,"catalogTier":"L3","archetype":"legacy","requiredMutationScore":80},
+    {"id":"kata_test_gilded_rose_approval","taskCode":"TST-15","curriculumOrder":15,"catalogTier":"L3","archetype":"legacy","requiredMutationScore":80},
+    {"id":"kata_test_legacy_security_context_seam","taskCode":"TST-16","curriculumOrder":16,"catalogTier":"L3","archetype":"legacy","requiredMutationScore":85},
+    {"id":"kata_test_legacy_tax_engine_golden_master","taskCode":"TST-17","curriculumOrder":17,"catalogTier":"L3","archetype":"legacy","requiredMutationScore":85},
+    {"id":"kata_test_financial_tx_validator","taskCode":"TST-18","curriculumOrder":18,"catalogTier":"L3","archetype":"junit5","requiredMutationScore":75},
+    {"id":"kata_test_combinatorial_pricing_discounts","taskCode":"TST-19","curriculumOrder":19,"catalogTier":"L3","archetype":"junit5","requiredMutationScore":80},
+    {"id":"kata_test_dynamic_rbac_matrix_testfactory","taskCode":"TST-20","curriculumOrder":20,"catalogTier":"L3","archetype":"junit5","requiredMutationScore":80},
+    {"id":"kata_test_banking_account_lifecycle_nested","taskCode":"TST-21","curriculumOrder":21,"catalogTier":"L3","archetype":"junit5","requiredMutationScore":80},
+    {"id":"kata_test_security_context_cleanup_extension","taskCode":"TST-22","curriculumOrder":22,"catalogTier":"L3","archetype":"junit5","requiredMutationScore":85},
+    {"id":"kata_test_strict_in_order_audit","taskCode":"TST-23","curriculumOrder":23,"catalogTier":"L3","archetype":"mockito","requiredMutationScore":75},
+    {"id":"kata_test_async_event_dto_captor","taskCode":"TST-24","curriculumOrder":24,"catalogTier":"L3","archetype":"mockito","requiredMutationScore":85},
+    {"id":"kata_test_spy_partial_mocking_var","taskCode":"TST-25","curriculumOrder":25,"catalogTier":"L3","archetype":"mockito","requiredMutationScore":85},
+    {"id":"kata_test_resilient_cascading_retry","taskCode":"TST-26","curriculumOrder":26,"catalogTier":"L3","archetype":"mockito","requiredMutationScore":85},
+    {"id":"kata_test_deterministic_time_mockstatic_uuid","taskCode":"TST-27","curriculumOrder":27,"catalogTier":"L3","archetype":"mockito","requiredMutationScore":85},
+    {"id":"kata_test_order_state_machine_dynamic","taskCode":"TST-28","curriculumOrder":28,"catalogTier":"L3","archetype":"fsm","requiredMutationScore":75},
+    {"id":"kata_test_idempotent_account_service","taskCode":"TST-29","curriculumOrder":29,"catalogTier":"L3","archetype":"fsm","requiredMutationScore":80},
+    {"id":"kata_test_resilience_circuit_breaker","taskCode":"TST-30","curriculumOrder":30,"catalogTier":"L3","archetype":"fsm","requiredMutationScore":85},
+    {"id":"kata_test_sliding_window_rate_limiter","taskCode":"TST-31","curriculumOrder":31,"catalogTier":"L3","archetype":"fsm","requiredMutationScore":85},
+    {"id":"kata_test_distributed_saga_orchestrator","taskCode":"TST-32","curriculumOrder":32,"catalogTier":"L3","archetype":"fsm","requiredMutationScore":85},
+    {"id":"kata_test_awaitility_polling_stability","taskCode":"TST-33","curriculumOrder":33,"catalogTier":"L3","archetype":"concurrency","requiredMutationScore":85},
+    {"id":"kata_test_race_condition_ledger_transfer","taskCode":"TST-34","curriculumOrder":34,"catalogTier":"L3","archetype":"concurrency","requiredMutationScore":85},
+    {"id":"kata_test_deadlock_provocation_ordered_locking","taskCode":"TST-35","curriculumOrder":35,"catalogTier":"L3","archetype":"concurrency","requiredMutationScore":85},
+    {"id":"kata_test_virtual_thread_carrier_pinning","taskCode":"TST-36","curriculumOrder":36,"catalogTier":"L3","archetype":"concurrency","requiredMutationScore":85},
+    {"id":"kata_test_lock_free_ringbuffer_contention","taskCode":"TST-37","curriculumOrder":37,"catalogTier":"L3","archetype":"concurrency","requiredMutationScore":85},
+    {"id":"kata_test_archunit_layer_isolation","taskCode":"TST-38","curriculumOrder":38,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
+    {"id":"kata_test_archunit_enterprise_api_governance","taskCode":"TST-39","curriculumOrder":39,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
+    {"id":"kata_test_archunit_transactional_integrity","taskCode":"TST-40","curriculumOrder":40,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
+    {"id":"kata_test_spring_webmvc_problem_detail","taskCode":"TST-41","curriculumOrder":41,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
+    {"id":"kata_test_jackson_financial_pan_masking","taskCode":"TST-42","curriculumOrder":42,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90}
   ]
 }
