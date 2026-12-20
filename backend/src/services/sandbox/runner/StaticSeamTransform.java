@@ -97,7 +97,7 @@ final class StaticSeamTransform {
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             JavaCompiler.CompilationTask task = compiler.getTask(
-                null, fm, diagnostics, Arrays.asList("-Xlint:none", "--release", "21"), null, units
+                null, fm, diagnostics, Arrays.asList("-proc:none", "-Xlint:none", "--release", "21"), null, units
             );
             if (!(task instanceof JavacTask javacTask)) return new Result(sources, null);
             Iterable<? extends CompilationUnitTree> asts = javacTask.parse();
@@ -138,7 +138,21 @@ final class StaticSeamTransform {
         if (unit.getSourceFile() instanceof SandboxClassLoader.SourceJavaFileObject src) {
             return src.getClassName();
         }
-        return null;
+        JavaFileObject sourceFile = unit.getSourceFile();
+        String path = null;
+        try {
+            if (sourceFile.toUri() != null) path = sourceFile.toUri().getPath();
+        } catch (Exception ignored) {}
+        if (path == null || path.isBlank()) path = sourceFile.getName();
+        if (path == null || path.isBlank()) return null;
+        path = path.replace('\\', '/');
+        while (path.startsWith("/")) path = path.substring(1);
+        if (path.startsWith("src/")) {
+            int marker = path.indexOf("/java/");
+            if (marker >= 0) path = path.substring(marker + 6);
+        }
+        if (path.endsWith(".java")) path = path.substring(0, path.length() - 5);
+        return path.isEmpty() ? null : path.replace('/', '.');
     }
 
     private static Map<String, Map<String, String>> indexDeclaredTypes(Map<String, String> sources) {
