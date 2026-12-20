@@ -143,8 +143,7 @@ final class OracleDiversityAstScanner {
             @Override
             public Void visitLiteral(LiteralTree node, Void p) {
                 Tree.Kind kind = node.getKind();
-                if (kind == Tree.Kind.INT_LITERAL || kind == Tree.Kind.LONG_LITERAL
-                    || kind == Tree.Kind.SHORT_LITERAL || kind == Tree.Kind.BYTE_LITERAL) {
+                if (kind == Tree.Kind.INT_LITERAL || kind == Tree.Kind.LONG_LITERAL) {
                     Object value = node.getValue();
                     if (value instanceof Number n) {
                         long lv = n.longValue();
