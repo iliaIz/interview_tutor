@@ -18,17 +18,23 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
+const {
+  CAPTURED_FROM_COMMIT,
+  CATALOG_BASELINE_FILE,
+  EVALUATION_BASELINE_FILE,
+  EXPECTED_KATA_COUNT: EXPECTED_BASELINE_KATAS,
+  EXPECTED_SHARD_COUNT: EXPECTED_BASELINE_SHARDS,
+  TESTING_L3_ARCHETYPES,
+  VALID_TIERS
+} = require('./mutationBaselineSupport');
+
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const FIXTURES_DIR = path.resolve(__dirname, 'fixtures');
-const CATALOG_BASELINE_PATH = path.join(FIXTURES_DIR, 'mutation_catalog_baseline.json');
-const EVALUATION_BASELINE_PATH = path.join(FIXTURES_DIR, 'mutation_evaluation_baseline.json');
+const CATALOG_BASELINE_PATH = path.join(FIXTURES_DIR, CATALOG_BASELINE_FILE);
+const EVALUATION_BASELINE_PATH = path.join(FIXTURES_DIR, EVALUATION_BASELINE_FILE);
 const SHARDS_DIR = path.join(ROOT_DIR, 'json/mutation_challenges');
 
-const CAPTURED_FROM_COMMIT = 'fcdc269';
-const EXPECTED_BASELINE_KATAS = 42;
-const EXPECTED_BASELINE_SHARDS = 8;
-const VALID_TIERS = ['L0', 'L1', 'L2', 'L3'];
-const L3_ARCHETYPES = ['legacy', 'junit5', 'mockito', 'fsm', 'concurrency', 'archunit'];
+const L3_ARCHETYPES = TESTING_L3_ARCHETYPES.map((rule) => rule.id);
 const EXPECTED_TIER_COUNTS = { L0: 6, L1: 6, L3: 30 };
 const EXPECTED_ARCHETYPE_COUNTS = {
   l0_primitives: 6,

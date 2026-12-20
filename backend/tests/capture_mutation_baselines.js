@@ -4,7 +4,7 @@
  * Captures two committed fixtures from untouched `main @ fcdc269` through the real two-sided
  * golden gate (real JvmMutationEngine + real ResidentSandboxDaemon / CompilerService, no mocks):
  *
- *   1. backend/tests/fixtures/mutation_catalog_baseline.json   (Spec 73 §4.6)
+ *   1. backend/tests/fixtures/mutation_catalog_baseline.json    (Spec 73 §4.6)
  *   2. backend/tests/fixtures/mutation_evaluation_baseline.json (Spec 72 §3)
  *
  * Starter pass = `workspaceFiles`; golden pass = `workspaceFiles` overlaid with
@@ -12,14 +12,14 @@
  * verify_mutation_golden_gate.js is re-checked here; any failure exits non-zero (fixtures are
  * still written for CI evidence, and the verifier rejects incomplete captures).
  *
- * Legacy catalogTier/archetype resolution is intentionally local to this capture script until the
- * shared resolver (Spec 73 T08) exists; the six L3 archetype match arrays mirror
- * frontend/src/components/practice/PracticeCatalogConstants.ts TESTING_ARCHETYPES ('all' excluded).
+ * Pure helpers (legacy catalogTier/archetype resolver, overlay, stillborn helpers, serializer)
+ * live in ./mutationBaselineSupport.js.
  *
  * Design contract:
  *   - Sequential execution, no retries, no fail-fast; per-kata watchdog GOLDEN_GATE_WATCHDOG_MS.
- *   - Output JSON is deterministic: katas ordered by curriculumOrder, 2-space indent + trailing LF.
+ *   - Output JSON is deterministic: katas ordered by curriculumOrder, one entry per line + trailing LF.
  *   - Reads shards through ChallengeCatalogLoader (dist), so `npm run build` must precede this run.
+ *   - Intended to run in remote CI only (never locally on the 1.8 GB VPS).
  *
  * Cognitive limit: <= 350 lines.
  */
@@ -31,133 +31,25 @@ const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngin
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
 
-const CAPTURED_FROM_COMMIT = 'fcdc269';
-const EXPECTED_SHARD_COUNT = 8;
-const EXPECTED_KATA_COUNT = 42;
-const GOLDEN_SCORE = 100;
-const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
+const {
+  CAPTURED_FROM_COMMIT,
+  CATALOG_BASELINE_FILE,
+  EVALUATION_BASELINE_FILE,
+  EXPECTED_KATA_COUNT,
+  EXPECTED_SHARD_COUNT,
+  GOLDEN_SCORE,
+  buildCatalogBaseline,
+  mergeReferenceSolution,
+  scannerFailureDetail,
+  serializeBaseline,
+  stillbornCountOf,
+  stillbornIdsOf,
+  survivedIdsOf
+} = require('./mutationBaselineSupport');
 
+const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
 const FIXTURES_DIR = path.resolve(__dirname, 'fixtures');
 const SHARDS_DIR = path.resolve(__dirname, '../../json/mutation_challenges');
-
-const CATALOG_BASELINE_FILE = 'mutation_catalog_baseline.json';
-const EVALUATION_BASELINE_FILE = 'mutation_evaluation_baseline.json';
-
-const VALID_TIERS = ['L0', 'L1', 'L2', 'L3'];
-
-/**
- * Six L3 archetype memberships mirrored from PracticeCatalogConstants.ts TESTING_ARCHETYPES.
- * Match needles are substring-matched against the normalized `id slug taskCode` target, exactly
- * like the frontend isChallengeInArchetype() matcher. A kata MUST match exactly one archetype.
- */
-const TESTING_L3_ARCHETYPES = [
-  {
-    id: 'legacy',
-    match: ['trip_service_seam', 'gilded_rose_approval', 'overloaded_constructor', 'legacy_security_context', 'legacy_tax_engine']
-  },
-  {
-    id: 'junit5',
-    match: ['financial_tx_validator', 'combinatorial_pricing', 'dynamic_rbac', 'banking_account_lifecycle', 'security_context_cleanup']
-  },
-  {
-    id: 'mockito',
-    match: ['strict_in_order_audit', 'async_event_dto_captor', 'spy_partial_mocking', 'resilient_cascading_retry', 'deterministic_time_mockstatic']
-  },
-  {
-    id: 'fsm',
-    match: ['order_state_machine', 'idempotent_account', 'resilience_circuit_breaker', 'sliding_window_rate_limiter', 'distributed_saga']
-  },
-  {
-    id: 'concurrency',
-    match: ['awaitility_polling', 'race_condition_ledger', 'deadlock_provocation', 'virtual_thread_carrier_pinning', 'lock_free_ringbuffer']
-  },
-  {
-    id: 'archunit',
-    match: ['archunit_layer_isolation', 'archunit_enterprise_api_governance', 'archunit_transactional_integrity', 'spring_webmvc_problem_detail', 'jackson_financial_pan_masking']
-  }
-];
-
-function normalizeForMatch(value) {
-  return String(value || '').toLowerCase().replace(/-/g, '_');
-}
-
-function taskCodeFor(curriculumOrder) {
-  return `TST-${String(curriculumOrder).padStart(2, '0')}`;
-}
-
-/**
- * Spec 73 §4.3 legacy fallback: declared fields win; otherwise
- * kata_prim_* -> L0/l0_primitives, kata_rev_* -> L1/l1_reverse,
- * kata_test_* -> L3 + exactly one of the six L3 archetypes.
- */
-function resolveLegacyCatalogMeta(challenge, taskCode) {
-  const id = String((challenge && challenge.id) || '');
-  let catalogTier = challenge && challenge.catalogTier;
-  let archetype = challenge && challenge.archetype;
-
-  if (!catalogTier || !archetype) {
-    if (id.startsWith('kata_prim_')) {
-      catalogTier = catalogTier || 'L0';
-      archetype = archetype || 'l0_primitives';
-    } else if (id.startsWith('kata_rev_')) {
-      catalogTier = catalogTier || 'L1';
-      archetype = archetype || 'l1_reverse';
-    } else if (id.startsWith('kata_test_')) {
-      catalogTier = catalogTier || 'L3';
-      if (!archetype) {
-        const target = normalizeForMatch([challenge.id, challenge.slug, taskCode].filter(Boolean).join(' '));
-        const matches = TESTING_L3_ARCHETYPES.filter((rule) =>
-          rule.match.some((needle) => target.includes(normalizeForMatch(needle)))
-        );
-        if (matches.length !== 1) {
-          throw new Error(
-            `[T01] Kata '${id}' must match exactly one L3 testing archetype; matched: [${matches.map((m) => m.id).join(', ')}]`
-          );
-        }
-        archetype = matches[0].id;
-      }
-    } else {
-      throw new Error(`[T01] Kata '${id}' declares no catalog metadata and has no legacy prefix mapping`);
-    }
-  }
-
-  if (!VALID_TIERS.includes(catalogTier)) {
-    throw new Error(`[T01] Kata '${id}' resolved invalid catalogTier '${catalogTier}'`);
-  }
-  if (typeof archetype !== 'string' || archetype.trim() === '' || archetype === 'all') {
-    throw new Error(`[T01] Kata '${id}' must resolve a concrete (non-'all') archetype, got '${archetype}'`);
-  }
-  return { catalogTier, archetype };
-}
-
-/** Overlays golden files onto the starter workspace by path: replace existing, append missing. */
-function mergeReferenceSolution(workspaceFiles, referenceSolutionFiles) {
-  const byPath = new Map(workspaceFiles.map((f) => [f.path, { path: f.path, content: f.content }]));
-  for (const golden of referenceSolutionFiles || []) {
-    byPath.set(golden.path, { path: golden.path, content: golden.content });
-  }
-  return [...byPath.values()];
-}
-
-function stillbornCountOf(response) {
-  if (typeof response.stillbornCount === 'number') return response.stillbornCount;
-  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').length;
-}
-
-function stillbornIdsOf(response) {
-  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').map((m) => m.mutantId);
-}
-
-function survivedIdsOf(response) {
-  return (response.mutantResults || []).filter((m) => m.status === 'SURVIVED').map((m) => m.mutantId);
-}
-
-function scannerFailureDetail(scan) {
-  return scan.violations
-    .filter((v) => v.severity === 'ERROR')
-    .map((v) => `${v.rule}@${v.file}:${v.lineNumber} (${v.snippet})`)
-    .join('; ');
-}
 
 async function withWatchdog(label, factory) {
   let timer;
@@ -176,28 +68,6 @@ async function withWatchdog(label, factory) {
 
 function countMutationShards() {
   return fs.readdirSync(SHARDS_DIR).filter((name) => name.endsWith('.json')).length;
-}
-
-function buildCatalogBaseline(katas) {
-  const entries = katas.map((kata) => {
-    const taskCode = taskCodeFor(kata.curriculumOrder);
-    const meta = resolveLegacyCatalogMeta(kata, taskCode);
-    return {
-      id: kata.id,
-      taskCode,
-      curriculumOrder: kata.curriculumOrder,
-      catalogTier: meta.catalogTier,
-      archetype: meta.archetype,
-      requiredMutationScore: kata.requiredMutationScore
-    };
-  });
-  return {
-    schemaVersion: 1,
-    capturedFromCommit: CAPTURED_FROM_COMMIT,
-    shardCount: countMutationShards(),
-    totalChallenges: entries.length,
-    katas: entries
-  };
 }
 
 /**
@@ -249,10 +119,10 @@ async function capturePass(kata, pass, files) {
 
 function writeJsonFixture(filename, payload) {
   const target = path.join(FIXTURES_DIR, filename);
-  const serialized = `${JSON.stringify(payload, null, 2)}\n`;
+  const serialized = serializeBaseline(payload);
   fs.mkdirSync(FIXTURES_DIR, { recursive: true });
   fs.writeFileSync(target, serialized, 'utf-8');
-  console.log(`💾 Wrote ${path.relative(process.cwd(), target).replace(/\\/g, '/')} (${Buffer.byteLength(serialized, 'utf-8')} bytes)`);
+  console.log(`💾 Wrote ${path.relative(process.cwd(), target).replace(/\\/g, '/')} (${Buffer.byteLength(serialized, 'utf-8')} bytes, ${serialized.split('\n').length - 1} lines)`);
 }
 
 async function main() {
@@ -271,9 +141,10 @@ async function main() {
     }
   });
 
-  const catalogBaseline = buildCatalogBaseline(katas);
-  if (catalogBaseline.shardCount !== EXPECTED_SHARD_COUNT) {
-    globalFailures.push(`Expected ${EXPECTED_SHARD_COUNT} mutation shards at ${CAPTURED_FROM_COMMIT}, found ${catalogBaseline.shardCount}`);
+  const shardCount = countMutationShards();
+  const catalogBaseline = buildCatalogBaseline(katas, shardCount);
+  if (shardCount !== EXPECTED_SHARD_COUNT) {
+    globalFailures.push(`Expected ${EXPECTED_SHARD_COUNT} mutation shards at ${CAPTURED_FROM_COMMIT}, found ${shardCount}`);
   }
 
   console.log('========================================================================');
@@ -372,12 +243,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = {
-  CAPTURED_FROM_COMMIT,
-  EXPECTED_KATA_COUNT,
-  EXPECTED_SHARD_COUNT,
-  TESTING_L3_ARCHETYPES,
-  mergeReferenceSolution,
-  resolveLegacyCatalogMeta,
-  taskCodeFor
-};
+module.exports = { main };
