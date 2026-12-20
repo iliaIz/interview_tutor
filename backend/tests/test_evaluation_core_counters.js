@@ -62,7 +62,8 @@ async function testBaselineCounters() {
     files: COUNTERS_FILES,
     timeoutMs: 15000
   });
-  assert.strictEqual(res.isCompilable, true, 'Counter suite must compile');
+  assert.strictEqual(res.isCompilable, true,
+    `Counter suite must compile: ${res.error || JSON.stringify(res.syntaxErrors)}`);
   assert.strictEqual(res.passedCount, 1, `passedCount=${res.passedCount}`);
   assert.strictEqual(res.failedCount, 0, `failedCount=${res.failedCount}`);
   assert.strictEqual(res.executedTestCount, 1, `executedTestCount=${res.executedTestCount}`);
