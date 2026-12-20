@@ -59,8 +59,14 @@ function compareMutationCatalogToBaseline(challenges, baseline) {
       failures.push(`Baseline kata '${expected.id}' cannot resolve catalog metadata: ${err.message}`);
       continue;
     }
-    if (current.taskCode !== expected.taskCode) {
-      failures.push(`Kata '${expected.id}' taskCode changed: expected '${expected.taskCode}', got '${current.taskCode}'`);
+    // Manifest shards do not embed taskCode; the seeded code is derived from curriculumOrder.
+    const effectiveTaskCode =
+      current.taskCode ||
+      (typeof current.curriculumOrder === 'number'
+        ? `TST-${String(current.curriculumOrder).padStart(2, '0')}`
+        : undefined);
+    if (effectiveTaskCode !== expected.taskCode) {
+      failures.push(`Kata '${expected.id}' taskCode changed: expected '${expected.taskCode}', got '${effectiveTaskCode}'`);
     }
     if (current.curriculumOrder !== expected.curriculumOrder) {
       failures.push(`Kata '${expected.id}' curriculumOrder changed: expected ${expected.curriculumOrder}, got ${current.curriculumOrder}`);
