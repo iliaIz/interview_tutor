@@ -96,7 +96,10 @@ export const ChallengeMutantSchema = Type.Object({
   mutatorType: Type.Optional(Type.String()),
   file: Type.String({ minLength: 1 }),
   line: Type.Number(),
-  mutatedContent: Type.String()
+  mutatedContent: Type.String(),
+  riprStage: Type.Optional(Type.String()),
+  faultClass: Type.Optional(Type.String()),
+  expectedKillMode: Type.Optional(Type.String())
 });
 export type ChallengeMutant = Static<typeof ChallengeMutantSchema>;
 

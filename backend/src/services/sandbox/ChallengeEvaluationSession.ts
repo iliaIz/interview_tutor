@@ -5,7 +5,7 @@
  * Cognitive Bounding Limit: <= 350 lines (Rule 8 compliant).
  */
 
-import { DEFAULT_REQUIRED_MUTATION_SCORE, type CodingChallenge } from '@interview-prep/shared';
+import type { CodingChallenge } from '@interview-prep/shared';
 import {
   EvaluationCodeFile,
   ChallengeEvaluationInput,
@@ -29,6 +29,7 @@ import {
 } from './Gate2StaticAnalysis';
 import type { TestQualityFinding } from './testQualityTypes';
 import { JvmMutationEngine } from './JvmMutationEngine';
+import { resolveManifestMutationDefaults } from './MutationContractResolver';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
 export interface TerminalEvaluationVerdict {
@@ -230,8 +231,9 @@ export class ChallengeEvaluationSession {
     let mutationPassed = !(mutants && mutants.length > 0);
 
     if (mutants && mutants.length > 0) {
-      const requiredScore = manifest?.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
-      const gradingContract = manifest?.gradingContract === 'semantic_v2' ? 'semantic_v2' : 'legacy_percentage';
+      const contractDefaults = resolveManifestMutationDefaults(manifest);
+      const requiredScore = contractDefaults.requiredScore;
+      const gradingContract = contractDefaults.gradingContract;
       try {
         const mutResult = await mutationRunner({
           challengeId,
@@ -239,7 +241,7 @@ export class ChallengeEvaluationSession {
           mutants,
           requiredScore,
           gradingContract,
-          oracleDimensions: manifest?.oracleDimensions,
+          oracleDimensions: contractDefaults.oracleDimensions,
           skipPreScan: true
         });
         const totalMutants = mutResult?.totalMutants ?? 0;

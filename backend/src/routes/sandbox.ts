@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import { JvmExecutionService } from '../services/sandbox/JvmExecutionService';
+import { ChallengeSubmissionRepository } from '../services/sandbox/ChallengeSubmissionRepository';
+import { resolveEndpointMutationContract } from '../services/sandbox/MutationContractResolver';
 
 export const sandboxRouter = Router();
 
@@ -42,17 +43,38 @@ sandboxRouter.post('/execute', async (req: Request, res: Response) => {
 // POST /api/sandbox/execute-mutation - Execute mutation test suite (Write-the-Tests Mode)
 sandboxRouter.post('/execute-mutation', async (req: Request, res: Response) => {
   try {
-    const { challengeId, files, mutants, requiredScore = DEFAULT_REQUIRED_MUTATION_SCORE } = req.body;
+    const { challengeId, files, mutants, requiredScore, gradingContract, timeoutMs } = req.body;
 
     if (!Array.isArray(files) || files.length === 0) {
       return res.status(400).json({
         isMutationRun: true,
         baselinePassed: false,
-        error: 'Массив файлов files обязателен и не должен быть пустым'
+        error: 'MUTATION_FILES_REQUIRED'
       });
     }
 
-    if (!Array.isArray(mutants) || mutants.length === 0) {
+    let manifest: ReturnType<typeof ChallengeSubmissionRepository.loadManifest> = undefined;
+    if (typeof challengeId === 'string' && challengeId.trim().length > 0) {
+      manifest = ChallengeSubmissionRepository.loadManifest(challengeId);
+      if (!manifest) {
+        return res.status(404).json({
+          isMutationRun: true,
+          baselinePassed: false,
+          error: 'CHALLENGE_NOT_FOUND'
+        });
+      }
+    }
+
+    const resolved = resolveEndpointMutationContract(manifest, { mutants, requiredScore, gradingContract });
+    if (resolved.conflict) {
+      return res.status(400).json({
+        isMutationRun: true,
+        baselinePassed: false,
+        error: 'CLIENT_CONTRACT_OVERRIDE_REJECTED'
+      });
+    }
+
+    if (!Array.isArray(resolved.mutants) || resolved.mutants.length === 0) {
       return res.status(400).json({
         isMutationRun: true,
         baselinePassed: false,
@@ -63,8 +85,11 @@ sandboxRouter.post('/execute-mutation', async (req: Request, res: Response) => {
     const result = await JvmExecutionService.executeMutation({
       challengeId,
       files,
-      mutants,
-      requiredScore
+      mutants: resolved.mutants,
+      requiredScore: resolved.requiredScore,
+      gradingContract: resolved.gradingContract,
+      oracleDimensions: resolved.oracleDimensions,
+      ...(typeof timeoutMs === 'number' ? { timeoutMs } : {})
     });
 
     res.json(result);

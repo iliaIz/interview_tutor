@@ -21,6 +21,7 @@ export interface MutantDefinition {
   file: string;
   line: number;
   mutatedContent?: string;
+  riprStage?: string; faultClass?: string; expectedKillMode?: string;
 }
 
 export interface MutantResult {
