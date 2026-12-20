@@ -124,9 +124,10 @@ export class JavaStaticAnalysisEngine {
           findings = response.findings || [];
         }
       } catch (err: any) {
-        failureMessage = err?.message || 'Analyzer invocation failed';
+        const reason: string = err?.message || 'Analyzer invocation failed';
+        failureMessage = reason;
         if (attempts.length === 0) {
-          attempts = [{ channel: 'daemon', error: failureMessage }];
+          attempts = [{ channel: 'daemon', error: reason }];
         }
       }
 
