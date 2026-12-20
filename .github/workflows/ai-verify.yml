@@ -165,6 +165,10 @@ jobs:
         working-directory: frontend
         run: npm run test:audio-contracts
 
+      - name: Run Catalog Contract & Derived Count Tests (Spec 73 T08)
+        working-directory: frontend
+        run: npm run test:catalog-contract
+
       - name: Type-Check Frontend Tests
         working-directory: frontend
         run: npm run typecheck:tests

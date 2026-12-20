@@ -1,10 +1,11 @@
 import React from 'react';
-import { ChallengeCategory } from '../../types/practice';
+import { ChallengeCategory, CodingChallenge } from '../../types/practice';
 import {
   CATEGORIES,
-  TESTING_ARCHETYPES,
   REFACTORING_ARCHETYPES,
   DESIGN_PATTERNS_ARCHETYPES,
+  countTestingChallenges,
+  deriveTestingArchetypes,
   StatusFilter
 } from './PracticeCatalogConstants';
 import {
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react';
 
 interface Props {
+  challenges: CodingChallenge[];
   challengesCount: number;
   categoryStats: { total: number; completed: number; inProgress: number; notStarted: number; percent: number };
   selectedCategory: ChallengeCategory;
@@ -35,6 +37,7 @@ interface Props {
 }
 
 export const PracticeCatalogHeader: React.FC<Props> = ({
+  challenges,
   challengesCount,
   categoryStats,
   selectedCategory,
@@ -46,6 +49,9 @@ export const PracticeCatalogHeader: React.FC<Props> = ({
   statusFilter,
   onStatusFilterChange
 }) => {
+  const testingCount = countTestingChallenges(challenges);
+  const testingArchetypes = deriveTestingArchetypes(challenges);
+
   return (
     <div className="bg-white/95 border border-pastel-border/80 rounded-3xl p-5 sm:p-6 shadow-xs relative overflow-hidden">
       <div className="absolute top-0 right-0 w-80 h-80 bg-pastel-accentRose/10 rounded-full blur-3xl pointer-events-none" />
@@ -138,7 +144,7 @@ export const PracticeCatalogHeader: React.FC<Props> = ({
               <span className="text-xs font-bold text-pastel-text block group-hover:text-emerald-700 transition">
                 Testing & Mutation
               </span>
-              <span className="text-[11px] text-pastel-muted">42 каты (L0–L3)</span>
+              <span className="text-[11px] text-pastel-muted">{testingCount} каты (L0–L3)</span>
             </div>
           </div>
           <ArrowRight className="w-4 h-4 text-pastel-muted group-hover:text-emerald-600 transition group-hover:translate-x-0.5" />
@@ -304,7 +310,7 @@ export const PracticeCatalogHeader: React.FC<Props> = ({
             <Sparkles className="w-3 h-3 text-rose-500" />
             Архетипы:
           </span>
-          {TESTING_ARCHETYPES.map((arch) => {
+          {testingArchetypes.map((arch) => {
             const isSelected = selectedArchetype === arch.id;
             return (
               <button

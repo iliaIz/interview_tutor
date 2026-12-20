@@ -1,5 +1,6 @@
 import React from 'react';
-import { ChallengeCategory } from '../../types/practice';
+import { resolveCatalogMeta } from '@interview-prep/shared';
+import { ChallengeCategory, CodingChallenge } from '../../types/practice';
 import {
   Code2,
   Layers,
@@ -24,7 +25,7 @@ export const CATEGORIES: { id: ChallengeCategory; name: string; icon: React.Comp
   { id: 'design_patterns', name: 'Design Patterns', icon: Layers, badge: '7 Katas (SOTA 2026)' },
   { id: 'refactoring_kata', name: 'Refactoring Arena', icon: Shield, badge: '24 Katas (L0–L3)' },
   { id: 'spring_transactions', name: 'Spring Transactions Lab', icon: Database, badge: 'SOTA 2026' },
-  { id: 'testing_mutation', name: 'Testing & Mutation', icon: Bug, badge: '42 Katas (L0–L3)' },
+  { id: 'testing_mutation', name: 'Testing & Mutation', icon: Bug },
   { id: 'lld_bigtech', name: 'BigTech LLD', icon: Layers, badge: 'Яндекс/Озон' },
   { id: 'lld_fintech', name: 'FinTech & Ledger', icon: Crown, badge: 'Т-Банк/Stripe' },
   { id: 'lld_concurrency', name: 'Concurrency Lab', icon: Zap, badge: 'Loom/Threads' },
@@ -38,17 +39,78 @@ export const DESIGN_PATTERNS_ARCHETYPES = [
   { id: 'enterprise_gof', name: '🏛️ Enterprise Spring GoF (2)', badge: '🏛️ Spring AOP & DI', icon: Layers, match: ['dp_06', 'dp_07', 'spring_proxy', 'decorator_audit'] }
 ];
 
-export const TESTING_ARCHETYPES = [
-  { id: 'all', name: 'Все (42 каты)', badge: '🏆 Все уровни', icon: Sparkles, match: [] },
-  { id: 'l0_primitives', name: '🟢 L0: Primitives (6)', badge: '🟢 База', icon: CheckCircle2, match: ['prim_01', 'prim_02', 'prim_03', 'prim_04', 'prim_05', 'prim_06'] },
-  { id: 'l1_reverse', name: '🟡 L1: Reverse Testing (6)', badge: '🟡 Code Defenders', icon: Crosshair, match: ['rev_01', 'rev_02', 'rev_03', 'rev_04', 'rev_05', 'rev_06'] },
-  { id: 'legacy', name: 'Legacy Seams (5)', badge: '✂️ Seams', icon: Shield, match: ['trip_service_seam', 'gilded_rose_approval', 'overloaded_constructor', 'legacy_security_context', 'legacy_tax_engine'] },
-  { id: 'junit5', name: 'JUnit 5 & Boundaries (5)', badge: '🧪 Deep JUnit', icon: Terminal, match: ['financial_tx_validator', 'combinatorial_pricing', 'dynamic_rbac', 'banking_account_lifecycle', 'security_context_cleanup'] },
-  { id: 'mockito', name: 'Mockito 5 Verification (5)', badge: '🎭 Mockito 5', icon: CheckCircle2, match: ['strict_in_order_audit', 'async_event_dto_captor', 'spy_partial_mocking', 'resilient_cascading_retry', 'deterministic_time_mockstatic'] },
-  { id: 'fsm', name: 'State Machines & Retries (5)', badge: '🔄 Automata', icon: FlameIcon, match: ['order_state_machine', 'idempotent_account', 'resilience_circuit_breaker', 'sliding_window_rate_limiter', 'distributed_saga'] },
-  { id: 'concurrency', name: 'Concurrency & Loom (5)', badge: '⚡ Loom & Races', icon: Zap, match: ['awaitility_polling', 'race_condition_ledger', 'deadlock_provocation', 'virtual_thread_carrier_pinning', 'lock_free_ringbuffer'] },
-  { id: 'archunit', name: 'ArchUnit & Slices (5)', badge: '🏛️ ArchUnit', icon: Layers, match: ['archunit_layer_isolation', 'archunit_enterprise_api_governance', 'archunit_transactional_integrity', 'spring_webmvc_problem_detail', 'jackson_financial_pan_masking'] }
+export const TESTING_ARCHETYPE_PRESENTATION: Array<{
+  id: string;
+  label: string;
+  badge: string;
+  icon: React.ComponentType<any>;
+}> = [
+  { id: 'l0_primitives', label: '🟢 L0: Primitives', badge: '🟢 База', icon: CheckCircle2 },
+  { id: 'l1_reverse', label: '🟡 L1: Reverse Testing', badge: '🟡 Code Defenders', icon: Crosshair },
+  { id: 'legacy', label: 'Legacy Seams', badge: '✂️ Seams', icon: Shield },
+  { id: 'junit5', label: 'JUnit 5 & Boundaries', badge: '🧪 Deep JUnit', icon: Terminal },
+  { id: 'mockito', label: 'Mockito 5 Verification', badge: '🎭 Mockito 5', icon: CheckCircle2 },
+  { id: 'fsm', label: 'State Machines & Retries', badge: '🔄 Automata', icon: FlameIcon },
+  { id: 'concurrency', label: 'Concurrency & Loom', badge: '⚡ Loom & Races', icon: Zap },
+  { id: 'archunit', label: 'ArchUnit & Slices', badge: '🏛️ ArchUnit', icon: Layers }
 ];
+
+export interface TestingArchetypeOption {
+  id: string;
+  name: string;
+  badge: string;
+  icon: React.ComponentType<any>;
+  count: number;
+}
+
+function isTestingMutationChallenge(c: { category?: string; track?: string }): boolean {
+  return c.category === 'testing_mutation' || c.track === 'testing_mutation';
+}
+
+export function countTestingChallenges(challenges: Array<{ category?: string; track?: string }>): number {
+  return challenges.filter(isTestingMutationChallenge).length;
+}
+
+export function getTestingCategoryBadge(challenges: Array<{ category?: string; track?: string }>): string {
+  return `${countTestingChallenges(challenges)} Katas (L0-L3)`;
+}
+
+export function deriveTestingArchetypes(challenges: CodingChallenge[]): TestingArchetypeOption[] {
+  const counts = new Map<string, number>();
+  for (const challenge of challenges) {
+    if (!isTestingMutationChallenge(challenge)) continue;
+    try {
+      const meta = resolveCatalogMeta(challenge);
+      counts.set(meta.archetype, (counts.get(meta.archetype) || 0) + 1);
+    } catch {
+      // Unresolvable custom challenge is not counted or guessed.
+    }
+  }
+  const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
+  const options: TestingArchetypeOption[] = [{
+    id: 'all',
+    name: `Все (${total} каты)`,
+    badge: '🏆 Все уровни',
+    icon: Sparkles,
+    count: total
+  }];
+  const presentation = new Map<string, (typeof TESTING_ARCHETYPE_PRESENTATION)[number]>();
+  for (const p of TESTING_ARCHETYPE_PRESENTATION) presentation.set(p.id, p);
+  const orderedIds = [
+    ...TESTING_ARCHETYPE_PRESENTATION.map((p) => p.id).filter((id) => (counts.get(id) || 0) > 0),
+    ...[...counts.keys()].filter((id) => !presentation.has(id)).sort()
+  ];
+  for (const id of orderedIds) {
+    const meta = presentation.get(id) || { id, label: id, badge: id, icon: Sparkles };
+    const count = counts.get(id) || 0;
+    options.push({ id, name: `${meta.label} (${count})`, badge: meta.badge, icon: meta.icon, count });
+  }
+  return options;
+}
+
+export function getTestingArchetypeLabel(id: string): string {
+  return TESTING_ARCHETYPE_PRESENTATION.find((p) => p.id === id)?.label || id;
+}
 
 export const REFACTORING_ARCHETYPES = [
   { id: 'all', name: 'Все каты (26)', badge: '🏆 Все уровни (L0–L3)', icon: Sparkles, match: [] },
@@ -83,7 +145,15 @@ export function isChallengeInCategory(c: { id?: string; category?: string; track
 }
 
 export function isChallengeInArchetype(
-  c: { id: string; slug?: string; taskCode?: string; difficulty?: string },
+  c: {
+    id: string;
+    slug?: string;
+    taskCode?: string;
+    difficulty?: string;
+    catalogTier?: string;
+    archetype?: string;
+    capabilityTier?: string;
+  },
   category: ChallengeCategory,
   archetypeId: string
 ): boolean {
@@ -107,10 +177,11 @@ export function isChallengeInArchetype(
   }
 
   if (category === 'testing_mutation') {
-    const arch = TESTING_ARCHETYPES.find((a) => a.id === archetypeId);
-    if (!arch || arch.match.length === 0) return true;
-    const target = `${c.id} ${c.slug || ''} ${c.taskCode || ''}`.toLowerCase().replace(/-/g, '_');
-    return arch.match.some((m) => target.includes(m.toLowerCase().replace(/-/g, '_')));
+    try {
+      return resolveCatalogMeta(c).archetype === archetypeId;
+    } catch {
+      return false;
+    }
   }
 
   return true;

@@ -39,6 +39,9 @@ export interface PracticeChallengeItem {
   timeLimitMinutes: number;
   shortDescription: string;
   taskCode: string;
+  catalogTier?: string;
+  archetype?: string;
+  capabilityTier?: string;
   mutantsCount?: number;
   requiredMutationScore?: number;
   status: 'COMPLETED' | 'IN_PROGRESS' | 'FAILED' | 'NOT_STARTED';
@@ -85,7 +88,10 @@ export class PracticeChallengeCatalog {
     let query = `
       SELECT id, slug, title, category, track, badge, difficulty, target_stack, time_limit_minutes, short_description, task_code, updated_at,
         CASE WHEN json_valid(manifest_json) THEN COALESCE(json_array_length(manifest_json, '$.mutants'), 0) ELSE 0 END AS mutants_count,
-        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.requiredMutationScore') ELSE NULL END AS required_mutation_score
+        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.requiredMutationScore') ELSE NULL END AS required_mutation_score,
+        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.catalogTier') ELSE NULL END AS catalog_tier,
+        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.archetype') ELSE NULL END AS archetype,
+        CASE WHEN json_valid(manifest_json) THEN json_extract(manifest_json, '$.capabilityTier') ELSE NULL END AS capability_tier
       FROM coding_challenges`;
     const params: any[] = [];
     const whereClauses: string[] = [];
@@ -133,7 +139,9 @@ export class PracticeChallengeCatalog {
       const rawDiff = r.difficulty || 'Middle';
       const difficulty = rawDiff.charAt(0).toUpperCase() + rawDiff.slice(1).toLowerCase();
 
-      const { mutants_count, required_mutation_score, ...restRow } = r;
+      const {
+        mutants_count, required_mutation_score, catalog_tier, archetype, capability_tier, ...restRow
+      } = r;
 
       return {
         ...restRow,
@@ -143,6 +151,9 @@ export class PracticeChallengeCatalog {
         timeLimitMinutes: r.time_limit_minutes,
         targetStack: r.target_stack,
         shortDescription: r.short_description,
+        ...(typeof catalog_tier === 'string' && catalog_tier.length > 0 ? { catalogTier: catalog_tier } : {}),
+        ...(typeof archetype === 'string' && archetype.length > 0 ? { archetype } : {}),
+        ...(typeof capability_tier === 'string' && capability_tier.length > 0 ? { capabilityTier: capability_tier } : {}),
         ...(typeof mutants_count === 'number' && mutants_count > 0 ? { mutantsCount: mutants_count } : {}),
         ...(typeof required_mutation_score === 'number' ? { requiredMutationScore: required_mutation_score } : {}),
         isCompleted,

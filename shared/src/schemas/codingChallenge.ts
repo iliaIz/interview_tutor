@@ -174,6 +174,17 @@ export const CodingChallengeSchema = Type.Object({
   hints: Type.Optional(Type.Array(Type.String())),
   grade: Type.Optional(Type.String()),
   archetype: Type.Optional(Type.String()),
+  catalogTier: Type.Optional(Type.Union([
+    Type.Literal('L0'),
+    Type.Literal('L1'),
+    Type.Literal('L2'),
+    Type.Literal('L3')
+  ])),
+  capabilityTier: Type.Optional(Type.Union([
+    Type.Literal('in_sandbox_now'),
+    Type.Literal('generic_stub_enhancement'),
+    Type.Literal('real_classpath_spike')
+  ])),
   companyContext: Type.Optional(Type.String()),
   smellsChecklist: Type.Optional(Type.Array(CodeSmellItemSchema)),
   socraticProbes: Type.Optional(Type.Array(SocraticProbeSchema)),

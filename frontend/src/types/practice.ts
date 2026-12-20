@@ -115,6 +115,9 @@ export interface CodingChallenge {
   slug: string;
   title: string;
   taskCode?: string;
+  catalogTier?: string;
+  archetype?: string;
+  capabilityTier?: string;
   category: string;
   track?: string;
   badge: string;

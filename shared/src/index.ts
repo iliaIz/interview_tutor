@@ -5,6 +5,8 @@ export * from './schemas/codingChallenge';
 // Explicit re-export: the CJS barrel's `export *` is not statically analyzable by
 // Node's cjs-module-lexer, so ESM consumers (tsx frontend tests) cannot import this name.
 export { DEFAULT_REQUIRED_MUTATION_SCORE } from './schemas/codingChallenge';
+export * from './catalog/catalogMeta';
+export { resolveCatalogMeta, CATALOG_TIERS, CATALOG_CAPABILITY_TIERS } from './catalog/catalogMeta';
 export * from './schemas/telemetry';
 export * from './schemas/voiceEvents';
 export type {

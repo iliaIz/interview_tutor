@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { CodingChallenge, CodingChallengeSchema, Value } from '@interview-prep/shared';
+import { CodingChallenge, CodingChallengeSchema, Value, resolveCatalogMeta } from '@interview-prep/shared';
 import { resolveJsonCatalogPath } from '../../utils/pathResolver';
 
 /**
@@ -17,6 +17,65 @@ export interface LoadedChallengeCatalogs {
   refactoring: CodingChallenge[];
   designPatterns: CodingChallenge[];
   all: CodingChallenge[];
+}
+
+export interface MutationCatalogSummary {
+  totalChallenges: number;
+  shardCount: number;
+  tiers: Record<string, number>;
+  archetypes: Array<{ id: string; count: number }>;
+  capabilityTiers: Record<string, number>;
+  taskCode: { prefix: 'TST'; first: string; last: string; contiguous: boolean };
+  curriculumOrder: { first: number; last: number; contiguous: boolean };
+}
+
+export function deriveMutationCatalogSummary(
+  challenges: CodingChallenge[],
+  shardCount: number
+): MutationCatalogSummary {
+  const tiers: Record<string, number> = {};
+  const capabilityTiers: Record<string, number> = {};
+  const archetypeCounts = new Map<string, number>();
+
+  for (const challenge of challenges) {
+    const meta = resolveCatalogMeta(challenge);
+    tiers[meta.catalogTier] = (tiers[meta.catalogTier] || 0) + 1;
+    capabilityTiers[meta.capabilityTier] = (capabilityTiers[meta.capabilityTier] || 0) + 1;
+    archetypeCounts.set(meta.archetype, (archetypeCounts.get(meta.archetype) || 0) + 1);
+  }
+
+  const sorted = [...challenges].sort(
+    (a, b) => (a.curriculumOrder ?? Number.MAX_SAFE_INTEGER) - (b.curriculumOrder ?? Number.MAX_SAFE_INTEGER)
+  );
+  const orders = sorted.map((c) => c.curriculumOrder);
+  const orderContiguous = sorted.length > 0 && orders.every((order, i) => order === i + 1);
+  const taskCodeOf = (challenge: CodingChallenge, index: number): string => {
+    const order = typeof challenge.curriculumOrder === 'number' ? challenge.curriculumOrder : index + 1;
+    return challenge.taskCode || `TST-${String(order).padStart(2, '0')}`;
+  };
+  const codes = sorted.map((c, i) => taskCodeOf(c, i));
+  const codesContiguous = sorted.length > 0 && codes.every((code, i) => code === `TST-${String(i + 1).padStart(2, '0')}`);
+
+  return {
+    totalChallenges: challenges.length,
+    shardCount,
+    tiers,
+    archetypes: [...archetypeCounts.entries()]
+      .map(([id, count]) => ({ id, count }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    capabilityTiers,
+    taskCode: {
+      prefix: 'TST',
+      first: codes[0] || '',
+      last: codes[codes.length - 1] || '',
+      contiguous: codesContiguous && orderContiguous
+    },
+    curriculumOrder: {
+      first: orders[0] ?? 0,
+      last: orders[orders.length - 1] ?? 0,
+      contiguous: orderContiguous
+    }
+  };
 }
 
 export class ChallengeCatalogLoader {
@@ -90,11 +149,14 @@ export class ChallengeCatalogLoader {
   /**
    * Loads, filename-sorts, and TypeBox-validates all modular mutation shards under json/mutation_challenges/*.json.
    */
-  public static loadMutationChallenges(catalogDir?: string): CodingChallenge[] {
+  private static loadMutationChallengesWithShardCount(catalogDir?: string): {
+    challenges: CodingChallenge[];
+    shardCount: number;
+  } {
     const dirPath = ChallengeCatalogLoader.resolveCatalogFile('mutation_challenges', catalogDir);
     if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) {
       console.warn(`⚠️ [ChallengeCatalogLoader] Mutation catalog directory not found: ${dirPath}`);
-      return [];
+      return { challenges: [], shardCount: 0 };
     }
 
     const shardFiles = fs
@@ -111,7 +173,20 @@ export class ChallengeCatalogLoader {
       const shardPath = path.join(dirPath, shardFile);
       combined.push(...ChallengeCatalogLoader.parseAndValidateCatalogFile(shardPath, `mutation_challenges/${shardFile}`));
     }
-    return combined;
+    // Resolve effective metadata during load so unknown IDs without metadata fail validation.
+    for (const challenge of combined) {
+      resolveCatalogMeta(challenge);
+    }
+    return { challenges: combined, shardCount: shardFiles.length };
+  }
+
+  public static loadMutationChallenges(catalogDir?: string): CodingChallenge[] {
+    return ChallengeCatalogLoader.loadMutationChallengesWithShardCount(catalogDir).challenges;
+  }
+
+  public static loadMutationCatalogSummary(catalogDir?: string): MutationCatalogSummary {
+    const { challenges, shardCount } = ChallengeCatalogLoader.loadMutationChallengesWithShardCount(catalogDir);
+    return deriveMutationCatalogSummary(challenges, shardCount);
   }
 
   public static loadMachineCodingChallenges(catalogDir?: string): CodingChallenge[] {

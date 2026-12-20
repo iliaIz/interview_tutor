@@ -10,9 +10,9 @@ import { computeAnchorSnapshot, useCatalogScrollAnchor } from '../../hooks/useCa
 import { ChallengeCategory } from '../../types/practice';
 import {
   CATEGORIES,
-  TESTING_ARCHETYPES,
   REFACTORING_ARCHETYPES,
   DESIGN_PATTERNS_ARCHETYPES,
+  getTestingArchetypeLabel,
   StatusFilter
 } from './PracticeCatalogConstants';
 import { PracticeCatalogHeader } from './PracticeCatalogHeader';
@@ -24,12 +24,15 @@ function buildQueueLabel(cat: ChallengeCategory, arch: string, status: StatusFil
   const catObj = CATEGORIES.find((c) => c.id === cat);
   const parts: string[] = [catObj ? catObj.name : 'Все задачи'];
   if (arch && arch !== 'all') {
-    const archList = cat === 'testing_mutation' ? TESTING_ARCHETYPES
-      : cat === 'refactoring_kata' ? REFACTORING_ARCHETYPES
-      : cat === 'design_patterns' ? DESIGN_PATTERNS_ARCHETYPES
-      : [];
-    const archObj = archList.find((a) => a.id === arch);
-    if (archObj) parts.push(archObj.name);
+    if (cat === 'testing_mutation') {
+      parts.push(getTestingArchetypeLabel(arch));
+    } else {
+      const archList = cat === 'refactoring_kata' ? REFACTORING_ARCHETYPES
+        : cat === 'design_patterns' ? DESIGN_PATTERNS_ARCHETYPES
+        : [];
+      const archObj = archList.find((a) => a.id === arch);
+      if (archObj) parts.push(archObj.name);
+    }
   }
   if (status === 'not_started') parts.push('Не начатые');
   else if (status === 'in_progress') parts.push('В процессе');
@@ -210,6 +213,7 @@ export const PracticeCatalog: React.FC = () => {
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 font-sans animate-fade-in pb-24">
       {/* 1. Header Banner & Quick Filter Navigation */}
       <PracticeCatalogHeader
+        challenges={challenges}
         challengesCount={challenges.length}
         categoryStats={categoryStats}
         selectedCategory={selectedCategory}
