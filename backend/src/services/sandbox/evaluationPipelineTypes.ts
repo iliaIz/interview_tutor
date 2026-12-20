@@ -54,6 +54,9 @@ export interface EvaluationPipelinePayload {
   aiFeedback?: EvaluationAiFeedbackPayload;
   evaluation?: any;
   error?: string;
+  code?: 'ANALYSIS_UNAVAILABLE';
+  analysisStatus?: 'OK' | 'ANALYSIS_UNAVAILABLE';
+  attempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
 }
 
 /**
@@ -111,6 +114,9 @@ export interface CanonicalPersistedEvaluation {
   };
   sandboxResult?: SandboxExecutionResponse;
   astViolations?: EvaluationAstViolation[];
+  analysisStatus?: 'OK' | 'ANALYSIS_UNAVAILABLE';
+  errorCode?: 'ANALYSIS_UNAVAILABLE';
+  analysisAttempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
   mutationScore?: EvaluationMutationScorePayload;
   aiFeedback?: EvaluationAiFeedbackPayload;
   aiEvaluationResult?: EvaluationResult;

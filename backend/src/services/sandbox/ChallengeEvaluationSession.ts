@@ -20,6 +20,11 @@ import {
 import { ChallengeSubmissionRepository } from './ChallengeSubmissionRepository';
 import { JvmExecutionService, MutationExecutionRequest, SandboxExecutionRequest, SandboxExecutionResponse } from './JvmExecutionService';
 import { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
+import {
+  executeGate2StaticAnalysis,
+  summarizeAstViolations,
+  buildGate2Failure
+} from './Gate2StaticAnalysis';
 import { JvmMutationEngine } from './JvmMutationEngine';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
@@ -177,45 +182,28 @@ export class ChallengeEvaluationSession {
     // Gate 2: AST_INVARIANTS & Static Analysis
     yield { gate: 'AST_INVARIANTS', status: 'RUNNING', progressPercent: 30, timestamp: Date.now() };
     const constraints = (input as any).structuralConstraints || (manifest as any)?.structuralConstraints || (manifest as any)?.designPatternContext?.structuralConstraints;
-    const staticVerdict = staticAnalyzer(files, {
+    const staticVerdict = await executeGate2StaticAnalysis(staticAnalyzer, files, {
       structuralConstraints: constraints,
       isRefactoring,
       enforceTestQuality: true
     });
-
-    const astViolations: EvaluationAstViolation[] = staticVerdict.violations
-      .filter(v => v.category === 'AST_INVARIANT' || v.category === 'SECURITY')
-      .map(v => ({
-        rule: v.rule, line: v.line, message: `${v.message} (${v.file}:${v.line})`
-      }));
+    const astViolations: EvaluationAstViolation[] = summarizeAstViolations(staticVerdict);
 
     if (!staticVerdict.passed) {
       if (input.abortSignal?.aborted) return;
-      const blocking = staticVerdict.blockingFailure;
-      const score = blocking?.score ?? 30;
-      const errorMessage = blocking?.error || (astViolations[0]?.message || 'нарушение инвариантов');
-
-      const astEval = {
-        compilationStatus: { isCompilable: true, syntaxErrors: [] },
-        astViolations,
-        scoreBreakdown: { overallScore: score, summaryReview: errorMessage }
-      };
+      const failure = buildGate2Failure(staticVerdict, astViolations);
 
       repo.persistSubmission({
-        challengeId, userId, files, activePhase, status: 'FAILED', score,
-        evaluation: astEval,
+        challengeId, userId, files, activePhase, status: 'FAILED', score: failure.score,
+        evaluation: failure.evaluation,
         timeSpentSeconds
       });
 
-      this.terminalVerdict = { status: 'FAILED', score, evaluation: astEval, timeSpentSeconds };
-
-      yield {
-        gate: blocking?.gate === 'MUTATION_TESTS' ? 'MUTATION_TESTS' : 'AST_INVARIANTS',
-        status: 'FAILED',
-        progressPercent: 40,
-        payload: { astViolations, evaluation: astEval, error: errorMessage },
-        timestamp: Date.now()
+      this.terminalVerdict = {
+        status: 'FAILED', score: failure.score, evaluation: failure.evaluation, timeSpentSeconds
       };
+
+      yield failure.event;
       return;
     }
 

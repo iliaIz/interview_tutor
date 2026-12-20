@@ -124,6 +124,11 @@ function toCanonicalEvaluation(params: PersistSubmissionParams): CanonicalPersis
   const canonical: CanonicalPersistedEvaluation = { schemaVersion: 2, status, compilationStatus, scoreBreakdown };
   if (sandboxResult !== undefined) canonical.sandboxResult = sandboxResult;
   if (raw.astViolations !== undefined) canonical.astViolations = raw.astViolations as EvaluationAstViolation[];
+  if (raw.analysisStatus === 'OK' || raw.analysisStatus === 'ANALYSIS_UNAVAILABLE') {
+    canonical.analysisStatus = raw.analysisStatus;
+  }
+  if (raw.errorCode === 'ANALYSIS_UNAVAILABLE') canonical.errorCode = 'ANALYSIS_UNAVAILABLE';
+  if (Array.isArray(raw.analysisAttempts)) canonical.analysisAttempts = raw.analysisAttempts;
   if (raw.mutationScore !== undefined) canonical.mutationScore = raw.mutationScore as EvaluationMutationScorePayload;
   if (aiFeedback !== undefined) canonical.aiFeedback = aiFeedback;
   if (aiEvaluationResult !== undefined) canonical.aiEvaluationResult = aiEvaluationResult;

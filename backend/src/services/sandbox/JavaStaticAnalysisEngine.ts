@@ -1,6 +1,7 @@
-import { AstSecurityScanner, SecurityViolation } from './AstSecurityScanner';
-import { RefactoringAstVerifier, AstViolation } from './RefactoringAstVerifier';
-import { TestQualityScanner, TestQualityViolation } from './TestQualityScanner';
+import { AstSecurityScanner } from './AstSecurityScanner';
+import { RefactoringAstVerifier } from './RefactoringAstVerifier';
+import { TestQualityAnalyzerClient } from './TestQualityAnalyzerClient';
+import { AnalyzerChannelAttempt } from './testQualityTypes';
 import { AstBytecodeConstraint } from '@interview-prep/shared';
 
 export interface StaticAnalysisPolicy {
@@ -21,27 +22,30 @@ export interface StaticAnalysisViolation {
 export interface StaticAnalysisVerdict {
   passed: boolean;
   violations: StaticAnalysisViolation[];
+  analysisStatus: 'OK' | 'ANALYSIS_UNAVAILABLE';
   blockingFailure?: {
     gate: 'JVM_UNIT_TESTS' | 'AST_INVARIANTS' | 'MUTATION_TESTS';
     score: number;
     error: string;
+    code?: 'ANALYSIS_UNAVAILABLE';
+    attempts?: AnalyzerChannelAttempt[];
   };
 }
 
 /**
  * JavaStaticAnalysisEngine
- * Unified Pre-Execution Static Analysis Seam (Spec 24).
- * Performs zero-overhead (<5ms) synchronous static verification across:
+ * Unified Pre-Execution Static Analysis Seam (Spec 24, evolved by Spec 72).
+ * Performs:
  * 1. Security Scanner (dangerous OS/reflection/network calls)
  * 2. Structural AST Verifier (refactoring & design pattern constraints)
- * 3. Test Quality Scanner (flaky sleep, over-mocking, missing assertions)
- * Cognitive Bounding Limit: <= 250 lines (Rule 8).
+ * 3. Compiler-grade Test Quality Analyzer (async daemon/CLI, fail-closed)
+ * The legacy lexical TestQualityScanner is shadow-only and never satisfies the gate.
  */
 export class JavaStaticAnalysisEngine {
-  public static verify(
+  public static async verify(
     files: Array<{ path: string; content: string }>,
     policy: StaticAnalysisPolicy = {}
-  ): StaticAnalysisVerdict {
+  ): Promise<StaticAnalysisVerdict> {
     const violations: StaticAnalysisViolation[] = [];
 
     // 1. Fast Security AST Scan
@@ -60,6 +64,7 @@ export class JavaStaticAnalysisEngine {
       return {
         passed: false,
         violations,
+        analysisStatus: 'OK',
         blockingFailure: {
           gate: 'JVM_UNIT_TESTS',
           score: 0,
@@ -85,6 +90,7 @@ export class JavaStaticAnalysisEngine {
         return {
           passed: false,
           violations,
+          analysisStatus: 'OK',
           blockingFailure: {
             gate: 'AST_INVARIANTS',
             score: 30,
@@ -94,29 +100,73 @@ export class JavaStaticAnalysisEngine {
       }
     }
 
-    // 3. Test Quality Scan (Testing Anti-Patterns)
-    const hasTestFiles = files.some(f => f.path.toLowerCase().includes('test'));
-    if (policy.enforceTestQuality && hasTestFiles) {
-      const qualityResult = TestQualityScanner.scan(files);
-      const errors = (qualityResult.violations || []).filter(v => v.severity === 'ERROR');
-      if (errors.length > 0) {
-        for (const v of qualityResult.violations) {
-          violations.push({
-            category: 'TEST_QUALITY',
-            rule: v.rule,
-            file: v.file,
-            line: v.lineNumber,
-            message: v.message,
-            severity: v.severity
-          });
+    // 3. Compiler-Grade Test Quality Analysis (fail-closed)
+    if (policy.enforceTestQuality) {
+      let attempts: AnalyzerChannelAttempt[] = [];
+      let failureMessage: string | null = null;
+      let findings: Array<{
+        rule: string; file: string; lineNumber: number; snippet: string; message: string;
+        severity: 'ERROR' | 'WARNING';
+      }> | null = null;
+
+      try {
+        const outcome = await TestQualityAnalyzerClient.analyze({
+          operation: 'analyzeTestQuality',
+          files
+        });
+        attempts = outcome.attempts || [];
+        const response = outcome.response;
+        if (!response) {
+          failureMessage = outcome.error || 'Analyzer channels unavailable';
+        } else if (!response.ok) {
+          failureMessage = response.error || 'ANALYSIS_PARSE_FAILED';
+        } else {
+          findings = response.findings || [];
         }
+      } catch (err: any) {
+        failureMessage = err?.message || 'Analyzer invocation failed';
+        if (attempts.length === 0) {
+          attempts = [{ channel: 'daemon', error: failureMessage }];
+        }
+      }
+
+      if (failureMessage !== null || findings === null) {
+        const message = failureMessage || 'Analyzer channels unavailable';
+        const detail = attempts.map((a) => `${a.channel}: ${a.error}`).join('; ');
         return {
           passed: false,
           violations,
+          analysisStatus: 'ANALYSIS_UNAVAILABLE',
+          blockingFailure: {
+            gate: 'AST_INVARIANTS',
+            score: 0,
+            error: `ANALYSIS_UNAVAILABLE: ${message}${detail ? ` (${detail})` : ''}`,
+            code: 'ANALYSIS_UNAVAILABLE',
+            attempts
+          }
+        };
+      }
+
+      for (const f of findings) {
+        violations.push({
+          category: 'TEST_QUALITY',
+          rule: f.rule,
+          file: f.file,
+          line: f.lineNumber,
+          message: f.message,
+          severity: f.severity
+        });
+      }
+      const errors = findings.filter((f) => f.severity === 'ERROR');
+      if (errors.length > 0) {
+        return {
+          passed: false,
+          violations,
+          analysisStatus: 'OK',
           blockingFailure: {
             gate: 'MUTATION_TESTS',
             score: 20,
-            error: `Отклонено проверкой качества тестов: ${errors[0]?.message}`
+            error: `Отклонено проверкой качества тестов: ${errors[0].message}`
           }
         };
       }
@@ -124,7 +174,8 @@ export class JavaStaticAnalysisEngine {
 
     return {
       passed: true,
-      violations
+      violations,
+      analysisStatus: 'OK'
     };
   }
 }

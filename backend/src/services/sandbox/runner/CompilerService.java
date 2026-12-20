@@ -110,6 +110,10 @@ public class CompilerService {
     }
 
     public static String execute(String inputJson) {
+        String operation = SandboxJsonCodec.extractTopLevelString(inputJson, "operation");
+        if ("analyzeTestQuality".equals(operation)) {
+            return TestQualityAnalyzer.analyze(inputJson);
+        }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         if (sources.isEmpty()) {
             return "{\"isCompilable\":false,\"error\":\"No source files found in payload\"}";
