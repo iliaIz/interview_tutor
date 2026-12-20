@@ -236,7 +236,9 @@ async function runTests(): Promise<void> {
   assert.strictEqual(byRule(tautologyFindings, 'UNKNOWN_TEST').length, 0, 'Asserting tests must not be UNKNOWN_TEST');
   assert.strictEqual(byRule(tautologyFindings, 'RAW_JAVA_ASSERT').length, 0, 'JUnit APIs must not be RAW_JAVA_ASSERT');
 
-  const firstTautology = tautologyFindings.find((f) => f.snippet.includes('assertTrue(true)'));
+  const firstTautology = tautologyFindings.find(
+    (f) => f.rule === 'CONSTANT_TAUTOLOGY' && f.snippet.includes('assertTrue(true)')
+  );
   assert.ok(firstTautology, 'Must locate assertTrue(true) finding by snippet');
   assert.strictEqual(firstTautology!.rule, 'CONSTANT_TAUTOLOGY');
   assert.strictEqual(firstTautology!.file, tautologyPath);
