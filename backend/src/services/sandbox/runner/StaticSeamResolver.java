@@ -64,7 +64,7 @@ final class StaticSeamResolver {
                 if (imp.isStatic()) {
                     ctx.staticSingleImports.computeIfAbsent(member, k -> new ArrayList<>()).add(owner);
                 } else {
-                    ctx.singleTypeImports.computeIfAbsent(member, k -> new ArrayList<>()).add(owner);
+                    ctx.singleTypeImports.computeIfAbsent(member, k -> new ArrayList<>()).add(qualified);
                 }
             }
             new TreePathScanner<Void, Void>() {

@@ -124,8 +124,12 @@ final class StaticSeamTransform {
                 if (!edits.isEmpty()) transformed.put(key, applyEdits(sources.get(key), edits));
             }
             return new Result(transformed, null);
-        } catch (Exception ignored) {
-            return new Result(sources, null);
+        } catch (Exception failure) {
+            return new Result(
+                sources,
+                "STATIC_SEAM_UNRESOLVED: static seam transform failed: "
+                    + failure.getClass().getSimpleName() + ": " + failure.getMessage()
+            );
         }
     }
 

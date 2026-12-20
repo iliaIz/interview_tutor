@@ -705,6 +705,13 @@ public class Assertions {
 
     public static class DoubleAssert extends ObjectAssert<Double> {
         public DoubleAssert(Double actual) { super(actual); }
+        public DoubleAssert isPositive() {
+            isNotNull();
+            if (actual <= 0.0) {
+                throw new AssertionError("expected " + actual + " to be positive");
+            }
+            return this;
+        }
         public DoubleAssert isCloseTo(double expected, Offset<Double> offset) {
             isNotNull();
             if (Math.abs(actual - expected) > offset.getValue()) {
