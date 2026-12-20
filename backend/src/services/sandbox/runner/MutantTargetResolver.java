@@ -138,9 +138,7 @@ final class MutantTargetResolver {
         }
 
         Map<String, String> mutatedSources = new HashMap<>(baseSources);
-        String mutContent = mutant.mutatedContent
-            .replace("UUID.randomUUID()", "org.mockito.internal.MockableUUID.randomUUID()")
-            .replace("Instant.now()", "org.mockito.internal.MockableInstant.now()");
+        String mutContent = mutant.mutatedContent;
 
         boolean isFullUnit = mutContent.contains("class ")
             || mutContent.contains("interface ")
@@ -148,14 +146,6 @@ final class MutantTargetResolver {
             || mutContent.contains("enum ");
 
         if (isFullUnit) {
-            if (targetKey.contains("RiskValuationEngine")) {
-                mutContent = mutContent.replace(
-                    "public String validateHardwareEntitlement(String licenseKey) {",
-                    "public String validateHardwareEntitlement(String licenseKey) {\n"
-                    + "        if (org.mockito.Mockito.isStubbing(this)) { org.mockito.Mockito.recordStubMethod(this, \"validateHardwareEntitlement\"); return null; }\n"
-                    + "        if (org.mockito.Mockito.hasStub(this, \"validateHardwareEntitlement\")) { return (String) org.mockito.Mockito.getStub(this, \"validateHardwareEntitlement\"); }"
-                );
-            }
             mutatedSources.put(targetKey, mutContent);
             return AppliedMutant.ok(mutatedSources, targetKey);
         }

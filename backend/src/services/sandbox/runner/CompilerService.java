@@ -65,6 +65,7 @@ public class CompilerService {
         public boolean deadlockDetected;
         public boolean raceConditionDetected;
         public int concurrentThreadsRan;
+        public String staticSeamError;
 
         public String toJson() {
             StringBuilder json = new StringBuilder();
@@ -140,6 +141,16 @@ public class CompilerService {
             return res;
         }
 
+        StaticSeamTransform.Result seamResult = StaticSeamTransform.apply(sources);
+        if (seamResult.hasError()) {
+            res.isCompilable = false;
+            res.staticSeamError = seamResult.error;
+            res.syntaxErrors.add("{\"lineNumber\":1,\"errorMessage\":\""
+                + SandboxJsonCodec.escapeJson(seamResult.error) + "\"}");
+            return res;
+        }
+        Map<String, String> effectiveSources = seamResult.sources;
+
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         StandardJavaFileManager stdFileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8);
         Map<String, byte[]> byteCodes = null;
@@ -147,7 +158,7 @@ public class CompilerService {
 
         try (SandboxClassLoader.MemoryFileManager memoryFileManager = new SandboxClassLoader.MemoryFileManager(stdFileManager)) {
             List<JavaFileObject> compilationUnits = new ArrayList<>();
-            for (Map.Entry<String, String> entry : sources.entrySet()) {
+            for (Map.Entry<String, String> entry : effectiveSources.entrySet()) {
                 compilationUnits.add(new SandboxClassLoader.SourceJavaFileObject(entry.getKey(), entry.getValue()));
             }
 
@@ -214,7 +225,7 @@ public class CompilerService {
         for (String cName : byteCodes.keySet()) {
             try {
                 Class<?> cls = classLoader.loadClass(cName);
-                com.tngtech.archunit.core.importer.ClassFileImporter.registerClass(cls, sources.get(cName));
+                com.tngtech.archunit.core.importer.ClassFileImporter.registerClass(cls, effectiveSources.get(cName));
             } catch (Throwable ignored) {}
         }
 
@@ -224,7 +235,7 @@ public class CompilerService {
         AtomicInteger concurrentThreadsRan = new AtomicInteger(0);
 
         TestMethodSupport.RunContext ctx = new TestMethodSupport.RunContext(
-            sources, classLoader, isMutationPipeline, res,
+            effectiveSources, classLoader, isMutationPipeline, res,
             deadlockDetected, raceConditionDetected, concurrentThreadsRan
         );
         try (VirtualThreadPinningMonitor.Session ignored =

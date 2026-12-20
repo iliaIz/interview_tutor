@@ -45,11 +45,16 @@ final class MutationPipelineRunner {
             CompilerService.runCompilationAndTests(sources, true, challengeMode, null);
 
         if (!baseline.isCompilable || baseline.failedCount > 0) {
-            String err = !baseline.isCompilable
-                ? ("Compilation error: " + String.join(" | ", baseline.syntaxErrors))
-                : ("Tests failed on baseline code: " + baseline.testResults.stream()
+            String err;
+            if (baseline.staticSeamError != null) {
+                err = baseline.staticSeamError;
+            } else if (!baseline.isCompilable) {
+                err = "Compilation error: " + String.join(" | ", baseline.syntaxErrors);
+            } else {
+                err = "Tests failed on baseline code: " + baseline.testResults.stream()
                     .filter(t -> "FAILED".equals(t.get("status")))
-                    .findFirst().map(Object::toString).orElse("unknown failure"));
+                    .findFirst().map(Object::toString).orElse("unknown failure");
+            }
             return String.format(Locale.US,
                 "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"totalMutants\":%d,\"killedCount\":0,\"survivedCount\":%d,\"mutationScore\":0.0,\"executionTimeMs\":%d,\"mutantResults\":[]}",
                 SandboxJsonCodec.escapeJson(err), mutants.size(), mutants.size(), (System.currentTimeMillis() - startTime));
@@ -124,8 +129,12 @@ final class MutationPipelineRunner {
             );
             if (!mutantRun.isCompilable) {
                 em.stillborn = true;
-                em.failureReason = "Мутация привела к синтаксической ошибке компиляции (Stillborn Mutant)"
-                    + (!mutantRun.syntaxErrors.isEmpty() ? ": " + String.join("; ", mutantRun.syntaxErrors) : "");
+                if (mutantRun.staticSeamError != null) {
+                    em.failureReason = mutantRun.staticSeamError;
+                } else {
+                    em.failureReason = "Мутация привела к синтаксической ошибке компиляции (Stillborn Mutant)"
+                        + (!mutantRun.syntaxErrors.isEmpty() ? ": " + String.join("; ", mutantRun.syntaxErrors) : "");
+                }
             } else if (mutantRun.failedCount > 0) {
                 em.killed = true;
                 for (Map<String, Object> tr : mutantRun.testResults) {
