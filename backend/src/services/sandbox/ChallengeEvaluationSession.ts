@@ -23,6 +23,7 @@ import { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
 import {
   executeGate2StaticAnalysis,
   summarizeAstViolations,
+  summarizeQualityWarnings,
   buildGate2Failure
 } from './Gate2StaticAnalysis';
 import { JvmMutationEngine } from './JvmMutationEngine';
@@ -188,6 +189,7 @@ export class ChallengeEvaluationSession {
       enforceTestQuality: true
     });
     const astViolations: EvaluationAstViolation[] = summarizeAstViolations(staticVerdict);
+    const qualityWarnings = summarizeQualityWarnings(staticVerdict);
 
     if (!staticVerdict.passed) {
       if (input.abortSignal?.aborted) return;
@@ -207,7 +209,11 @@ export class ChallengeEvaluationSession {
       return;
     }
 
-    yield { gate: 'AST_INVARIANTS', status: 'PASSED', progressPercent: 40, payload: { astViolations: [] }, timestamp: Date.now() };
+    yield {
+      gate: 'AST_INVARIANTS', status: 'PASSED', progressPercent: 40,
+      payload: { astViolations: [], qualityWarnings },
+      timestamp: Date.now()
+    };
     if (input.abortSignal?.aborted) return;
 
     // Gate 3: MUTATION_TESTS

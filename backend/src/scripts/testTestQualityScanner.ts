@@ -43,9 +43,9 @@ class EmptyTest {
 
 const res2 = TestQualityScanner.scan([{ path: 'src/test/java/EmptyTest.java', content: potemkinCode }]);
 assert.strictEqual(res2.isValid, false, 'Empty test method must be invalid (Potemkin test)');
-const noAssertViolation = res2.violations.find((v) => v.rule === 'NO_ASSERTIONS');
-assert.ok(noAssertViolation, 'Must have NO_ASSERTIONS violation');
-assert.strictEqual(noAssertViolation?.severity, 'ERROR', 'NO_ASSERTIONS must have ERROR severity');
+const noAssertViolation = res2.violations.find((v) => v.rule === 'UNKNOWN_TEST');
+assert.ok(noAssertViolation, 'Must have UNKNOWN_TEST violation');
+assert.strictEqual(noAssertViolation?.severity, 'ERROR', 'UNKNOWN_TEST must have ERROR severity');
 console.log('✅ Test 2 Passed: Potemkin test rejected with ERROR severity');
 
 // 3. Flaky Sleep Test
@@ -65,7 +65,7 @@ class SleepTest {
 
 const res3 = TestQualityScanner.scan([{ path: 'src/test/java/SleepTest.java', content: sleepCode }]);
 assert.strictEqual(res3.isValid, false, 'Thread.sleep test must be invalid');
-assert.ok(res3.violations.some((v) => v.rule === 'FLAKY_SLEEP' && v.severity === 'ERROR'));
+assert.ok(res3.violations.some((v) => v.rule === 'THREAD_SLEEP' && v.severity === 'ERROR'));
 console.log('✅ Test 3 Passed: Flaky Thread.sleep rejected with ERROR severity');
 
 // 4. Over-Mocking Test
@@ -85,7 +85,7 @@ class OverMockTest {
 
 const res4 = TestQualityScanner.scan([{ path: 'src/test/java/OverMockTest.java', content: overMockCode }]);
 assert.strictEqual(res4.isValid, false, 'mock(List.class) must be invalid');
-assert.ok(res4.violations.some((v) => v.rule === 'OVER_MOCKING' && v.severity === 'ERROR'));
+assert.ok(res4.violations.some((v) => v.rule === 'DO_NOT_MOCK_VALUE_OR_COLLECTION' && v.severity === 'ERROR'));
 console.log('✅ Test 4 Passed: mock(List.class) over-mocking rejected with ERROR severity');
 
 // 5. MockMvc andExpect / andExpectAll support
@@ -153,7 +153,7 @@ assert.strictEqual(res7.isValid, true, 'assertAll / verifyNoInteractions / @Test
 assert.strictEqual(res7.violations.length, 0, 'Advanced verifiers must produce 0 violations');
 console.log('✅ Test 7 Passed: assertAll, verifyNoInteractions, verifyNoMoreInteractions, should(), @TestFactory accepted');
 
-// 8. Literal self-tautologies emit blocking TAUTOLOGY_ASSERTION ERROR (T12 contract)
+// 8. Literal self-tautologies emit blocking CONSTANT_TAUTOLOGY ERROR (T12 contract)
 const literalTautologyCode = `
 package com.example;
 import org.junit.jupiter.api.Test;
@@ -170,11 +170,11 @@ class LiteralTautologyTest {
 }
 `;
 const res8 = TestQualityScanner.scan([{ path: 'src/test/java/LiteralTautologyTest.java', content: literalTautologyCode }]);
-assert.strictEqual(res8.isValid, false, 'TAUTOLOGY_ASSERTION is ERROR in T12 so isValid must be false');
-const litErrors = res8.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'ERROR');
+assert.strictEqual(res8.isValid, false, 'CONSTANT_TAUTOLOGY is ERROR in T12 so isValid must be false');
+const litErrors = res8.violations.filter((v) => v.rule === 'CONSTANT_TAUTOLOGY' && v.severity === 'ERROR');
 assert.strictEqual(litErrors.length, 5, `Expected 5 literal tautology errors, got ${litErrors.length}`);
 assert.strictEqual(res8.summary.tautologyAssertionCount, 5);
-console.log('✅ Test 8 Passed: Literal self-tautologies rejected as TAUTOLOGY_ASSERTION ERROR');
+console.log('✅ Test 8 Passed: Literal self-tautologies rejected as CONSTANT_TAUTOLOGY ERROR');
 
 // 9. Standalone assertThat(<fixture>).isNotNull() as the ONLY assertion in @Test emits ERROR
 const standaloneNotNullCode = `
@@ -196,9 +196,9 @@ class StandaloneNotNullTest {
 `;
 const res9 = TestQualityScanner.scan([{ path: 'src/test/java/StandaloneNotNullTest.java', content: standaloneNotNullCode }]);
 assert.strictEqual(res9.isValid, false, 'Standalone isNotNull ERROR must set isValid=false');
-const notNullErrors = res9.violations.filter((v) => v.rule === 'TAUTOLOGY_ASSERTION' && v.severity === 'ERROR');
+const notNullErrors = res9.violations.filter((v) => v.rule === 'CONSTANT_TAUTOLOGY' && v.severity === 'ERROR');
 assert.strictEqual(notNullErrors.length, 2, `Expected 2 standalone isNotNull errors, got ${notNullErrors.length}`);
-console.log('✅ Test 9 Passed: Standalone assertThat(x).isNotNull() rejected as TAUTOLOGY_ASSERTION ERROR');
+console.log('✅ Test 9 Passed: Standalone assertThat(x).isNotNull() rejected as CONSTANT_TAUTOLOGY ERROR');
 
 // 10. Multi-assertion tests or chained assertions with isNotNull() must NOT be flagged
 const multiAssertionNotNullCode = `
@@ -247,10 +247,10 @@ class CommentedTest {
 }
 `;
 const res11 = TestQualityScanner.scan([{ path: 'src/test/java/CommentedTest.java', content: commentedTestCode }]);
-assert.strictEqual(res11.isValid, false, 'Commented-out assertion must fail with NO_ASSERTIONS');
-assert.ok(res11.violations.some((v) => v.rule === 'NO_ASSERTIONS' && v.severity === 'ERROR'));
+assert.strictEqual(res11.isValid, false, 'Commented-out assertion must fail with UNKNOWN_TEST');
+assert.ok(res11.violations.some((v) => v.rule === 'UNKNOWN_TEST' && v.severity === 'ERROR'));
 assert.strictEqual(res11.summary.tautologyAssertionCount, 0, 'Commented tautology must not be counted');
-console.log('✅ Test 11 Passed: Comments ignored for both NO_ASSERTIONS and TAUTOLOGY_ASSERTION');
+console.log('✅ Test 11 Passed: Comments ignored for both UNKNOWN_TEST and CONSTANT_TAUTOLOGY');
 
 // 12. Java 21 text blocks (""") before andExpect must not scramble string/brace state
 const textBlockCode = `
@@ -310,9 +310,9 @@ class ShouldHelperSpoofTest {
 }
 `;
 const res14 = TestQualityScanner.scan([{ path: 'src/test/java/ShouldHelperSpoofTest.java', content: shouldHelperSpoofCode }]);
-assert.strictEqual(res14.isValid, false, 'shouldAllowWithdrawal() without assertion must fail NO_ASSERTIONS');
-assert.ok(res14.violations.some((v) => v.rule === 'NO_ASSERTIONS'));
-console.log('✅ Test 14 Passed: should* domain helpers do not bypass NO_ASSERTIONS');
+assert.strictEqual(res14.isValid, false, 'shouldAllowWithdrawal() without assertion must fail UNKNOWN_TEST');
+assert.ok(res14.violations.some((v) => v.rule === 'UNKNOWN_TEST'));
+console.log('✅ Test 14 Passed: should* domain helpers do not bypass UNKNOWN_TEST');
 
 // 15. Tautology edge cases: .as(...)/.describedAs(...), lambda message suppliers, string-with-comma args
 const edgeTautologyCode = `

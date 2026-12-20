@@ -43,7 +43,7 @@
     "test:practice:jfr-pinning": "node tests/test_jfr_pinning_monitor.js",
     "pretest:mutation:stubs": "npm run build",
     "test:mutation:stubs": "node tests/test_mutation_runner.js && node tests/test_static_seam_transform.js",
-    "test:practice:scanner": "ts-node src/scripts/testTestQualityScanner.ts && ts-node src/scripts/testTestQualityAnalyzerRealWire.ts",
+    "test:practice:scanner": "ts-node src/scripts/testTestQualityScanner.ts && ts-node src/scripts/testTestQualityAnalyzerRealWire.ts && ts-node src/scripts/testTestQualityRuleFamilies.ts && ts-node src/scripts/testTestQualityShadowValidation.ts",
     "test:practice:ast-verifier": "ts-node src/scripts/testRefactoringAstVerifier.ts",
     "pretest:live:tool-isolation": "npm run build",
     "test:live:tool-isolation": "node tests/test_live_tool_silence_isolation.js && node tests/test_spec37_deadair_mutex_resumption.js && node tests/test_live_tool_executor_workspace.js && node tests/test_live_ground_truth_and_telemetry.js",

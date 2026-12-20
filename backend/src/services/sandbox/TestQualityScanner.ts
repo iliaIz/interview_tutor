@@ -5,9 +5,10 @@ import {
   splitTopLevelArgs,
   stripJavaSource
 } from './javaTestLexer';
+import { TestQualityRule } from './testQualityTypes';
 
 export interface TestQualityViolation {
-  rule: 'FLAKY_SLEEP' | 'NO_ASSERTIONS' | 'OVER_MOCKING' | 'IGNORED_TEST' | 'TAUTOLOGY_ASSERTION';
+  rule: TestQualityRule;
   file: string;
   lineNumber: number;
   snippet: string;
@@ -76,7 +77,7 @@ export class TestQualityScanner {
       seenOffsets.add(offset);
       const lineNumber = lineNumberAt(cleanNoStrings, offset);
       found.push({
-        rule: 'TAUTOLOGY_ASSERTION',
+        rule: 'CONSTANT_TAUTOLOGY',
         file: filePath,
         lineNumber,
         snippet: (rawLines[lineNumber - 1] ?? '').trim(),
@@ -196,7 +197,7 @@ export class TestQualityScanner {
         if (this.SLEEP_REGEX.test(cleanLine)) {
           flakySleepCount++;
           violations.push({
-            rule: 'FLAKY_SLEEP',
+            rule: 'THREAD_SLEEP',
             file: file.path,
             lineNumber: lineNum,
             snippet: rawLine.trim(),
@@ -208,7 +209,7 @@ export class TestQualityScanner {
         if (this.OVER_MOCK_REGEX.test(cleanLine)) {
           overMockingCount++;
           violations.push({
-            rule: 'OVER_MOCKING',
+            rule: 'DO_NOT_MOCK_VALUE_OR_COLLECTION',
             file: file.path,
             lineNumber: lineNum,
             snippet: rawLine.trim(),
@@ -220,7 +221,7 @@ export class TestQualityScanner {
         if (this.IGNORED_ANNOTATION_REGEX.test(cleanLine)) {
           ignoredTestCount++;
           violations.push({
-            rule: 'IGNORED_TEST',
+            rule: 'DISABLED_TEST',
             file: file.path,
             lineNumber: lineNum,
             snippet: rawLine.trim(),
@@ -242,7 +243,7 @@ export class TestQualityScanner {
         if (assertionMatches.length === 0) {
           noAssertionCount++;
           violations.push({
-            rule: 'NO_ASSERTIONS',
+            rule: 'UNKNOWN_TEST',
             file: file.path,
             lineNumber: lineNum,
             snippet: `void ${methodName}()`,
@@ -258,7 +259,7 @@ export class TestQualityScanner {
           const assertLine = lineNumberAt(cleanNoStrings, absOffset);
           tautologyAssertionCount++;
           violations.push({
-            rule: 'TAUTOLOGY_ASSERTION',
+            rule: 'CONSTANT_TAUTOLOGY',
             file: file.path,
             lineNumber: assertLine,
             snippet: (rawLines[assertLine - 1] ?? '').trim(),

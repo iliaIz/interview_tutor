@@ -233,6 +233,10 @@ final class TestQualityRuleInspector {
     }
 
     void report(String rule, Tree node, String message) {
+        report(rule, node, message, "ERROR");
+    }
+
+    void report(String rule, Tree node, String message, String severity) {
         long start = positions != null ? positions.getStartPosition(unit, node) : -1;
         long end = positions != null ? positions.getEndPosition(unit, node) : -1;
         long line = 1;
@@ -246,7 +250,7 @@ final class TestQualityRuleInspector {
             }
         } catch (Throwable ignored) {}
         findings.add(new TestQualityFinding(
-            rule, filePath, line, column, endLine, snippetAt(start), message, "ERROR"));
+            rule, filePath, line, column, endLine, snippetAt(start), message, severity));
     }
 
     private String snippetAt(long start) {

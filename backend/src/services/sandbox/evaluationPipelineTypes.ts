@@ -50,6 +50,7 @@ export interface EvaluationAiFeedbackPayload {
 export interface EvaluationPipelinePayload {
   testResults?: EvaluationTestResultsPayload;
   astViolations?: EvaluationAstViolation[];
+  qualityWarnings?: EvaluationAstViolation[];
   mutationScore?: EvaluationMutationScorePayload;
   aiFeedback?: EvaluationAiFeedbackPayload;
   evaluation?: any;

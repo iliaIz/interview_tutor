@@ -105,6 +105,18 @@ class TautologyGateTwoTest {
 }
 `;
 
+const warningOnlyTestSource = `package com.example;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+class WarningOnlyGateTwoTest {
+    @Test
+    void rouletteWarningsOnly() {
+        assertEquals(1, new Calc().compute());
+        assertTrue(new Calc().compute() > 0);
+    }
+}
+`;
+
 const brokenTestSource = `package com.example;
 class BrokenGateTwoTest {
     void broken( {
@@ -215,6 +227,25 @@ async function runTests() {
   assert.strictEqual(bothFailSession.getTerminalVerdict()?.score, 0);
   assert.ok(!bothFailEvents.some((e) => e.status === 'PASSED' && e.gate === 'AST_INVARIANTS'));
   console.log('  ✅ Both analyzer channels failing records daemon + cli attempts and fails closed');
+
+  // 5. WARNING findings do not block Gate 2 and are exposed in the PASSED payload
+  const warningSession = new ChallengeEvaluationSession({
+    submissionRepo: repo,
+    jvmRunner: passingJvmRunner(),
+    llmJudge: passingLlmJudge()
+  });
+  const warningEvents = await collectEvents(warningSession, [
+    { path: 'src/main/java/com/example/Calc.java', content: calcSource },
+    { path: 'src/test/java/com/example/WarningOnlyGateTwoTest.java', content: warningOnlyTestSource }
+  ]);
+  const warningGate2 = warningEvents.find((e) => e.gate === 'AST_INVARIANTS' && e.status === 'PASSED');
+  assert.ok(warningGate2, `WARNING-only test suite must pass Gate 2, events=${JSON.stringify(warningEvents.map((e) => [e.gate, e.status, e.payload?.error]))}`);
+  const qualityWarnings = warningGate2.payload?.qualityWarnings || [];
+  assert.ok(Array.isArray(qualityWarnings) && qualityWarnings.length >= 1, 'Gate 2 PASSED payload must expose qualityWarnings');
+  assert.strictEqual(qualityWarnings[0].rule, 'ASSERTION_ROULETTE');
+  assert.ok(qualityWarnings[0].message.includes('WarningOnlyGateTwoTest.java'), 'Warning must carry file location');
+  assert.strictEqual(warningSession.getTerminalVerdict()?.status, 'PASSED', 'WARNING findings must not penalize Gate 2');
+  console.log('  ✅ Gate 2 exposes TEST_QUALITY WARNING findings without blocking');
 
   console.log('\n🎉 All Spec 72 P1a Gate 2 real-wire analyzer tests PASSED!\n');
 }

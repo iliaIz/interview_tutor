@@ -167,8 +167,8 @@ class ZeroFalsePositiveTest {
         Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
         int sample = random.nextInt(10);
         Instant now = clock.instant();
-        assertTrue(sample >= 0);
-        assertEquals(0, now.compareTo(Instant.EPOCH));
+        assertTrue(sample >= 0, "seeded sample is non-negative");
+        assertEquals(0, now.compareTo(Instant.EPOCH), "fixed clock stays at epoch");
     }
     @ParameterizedTest
     void parameterizedBranches(int input) {
@@ -181,8 +181,8 @@ class ZeroFalsePositiveTest {
     @Test
     void equalsHashCodeReflexivityContract() {
         ValueObject value = new ValueObject("A", 1);
-        assertEquals(value, value);
-        org.assertj.core.api.Assertions.assertThat(value).isEqualTo(value);
+        assertEquals(value, value, "reflexive equality holds");
+        org.assertj.core.api.Assertions.assertThat(value).as("reflexive equality holds").isEqualTo(value);
     }
     @Test
     void typedExceptionOracle() {

@@ -27,7 +27,7 @@ async function runMasterVerification() {
   }];
   const scanSleep = TestQualityScanner.scan(sleepViolationCode);
   console.log('  * Flaky Sleep Blocked:', !scanSleep.isValid, 'Rule:', scanSleep.violations[0]?.rule);
-  if (scanSleep.isValid || scanSleep.violations[0]?.rule !== 'FLAKY_SLEEP') {
+  if (scanSleep.isValid || scanSleep.violations[0]?.rule !== 'THREAD_SLEEP') {
     throw new Error('TestQualityScanner failed to block Thread.sleep');
   }
 
@@ -36,8 +36,8 @@ async function runMasterVerification() {
     content: 'package com; public class SampleTest { @org.junit.jupiter.api.Test public void test() { int a = 5; } }'
   }];
   const scanAssert = TestQualityScanner.scan(noAssertCode);
-  console.log('  * Assertion-Free Test Flagged:', scanAssert.violations[0]?.rule === 'NO_ASSERTIONS');
-  if (scanAssert.violations[0]?.rule !== 'NO_ASSERTIONS') {
+  console.log('  * Assertion-Free Test Flagged:', scanAssert.violations[0]?.rule === 'UNKNOWN_TEST');
+  if (scanAssert.violations[0]?.rule !== 'UNKNOWN_TEST') {
     throw new Error('TestQualityScanner failed to flag test without assertions');
   }
 

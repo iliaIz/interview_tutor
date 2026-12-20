@@ -906,7 +906,7 @@ async function run() {
             status: 'FAILED',
             overallScore: 62,
             summaryReview: 'Gate 2 AST violation on line 14',
-            astViolations: [{ rule: 'TAUTOLOGY_ASSERTION', line: 14, message: 'Solo isNotNull assertion' }],
+            astViolations: [{ rule: 'CONSTANT_TAUTOLOGY', line: 14, message: 'Solo isNotNull assertion' }],
             concurrencyFindings: ['No carrier pinning']
           },
           persona: 'senior_socratic',
@@ -920,7 +920,7 @@ async function run() {
       assert.ok(killedPrompt.includes('МУТАЦИОННЫЙ ГЕЙТ: 100% мутантов убиты (0 выживших).'));
       assert.ok(killedPrompt.includes('overallScore: 62/100'));
       assert.ok(killedPrompt.includes('Gate 2 AST violation on line 14'));
-      assert.ok(killedPrompt.includes('[TAUTOLOGY_ASSERTION] (строка 14): Solo isNotNull assertion'));
+      assert.ok(killedPrompt.includes('[CONSTANT_TAUTOLOGY] (строка 14): Solo isNotNull assertion'));
       assert.ok(killedPrompt.includes('No carrier pinning'));
       console.log('✅ Spec 69 T2 EvaluationReport & honest mutationTelemetry prompt rendering: PASSED');
     }

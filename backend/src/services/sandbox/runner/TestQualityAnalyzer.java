@@ -1,8 +1,14 @@
 package com.assessment.sandbox;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
@@ -14,9 +20,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Compiler-grade test quality analyzer entry point (Spec 72 §4.1-4.2).
@@ -92,6 +101,15 @@ final class TestQualityAnalyzer {
             try {
                 trees = Trees.instance(javacTask);
             } catch (Throwable ignored) {}
+            Types types = null;
+            Elements elements = null;
+            try {
+                types = javacTask.getTypes();
+                elements = javacTask.getElements();
+            } catch (Throwable ignored) {}
+            Set<String> productionTypes = new HashSet<>();
+            Map<String, String> productionTypeKinds = new HashMap<>();
+            collectProductionTypes(parsed, pathByKey, trees, productionTypes, productionTypeKinds);
             List<TestQualityFinding> findings = new ArrayList<>();
             for (CompilationUnitTree unit : parsed) {
                 String key = sourceKey(unit);
@@ -99,7 +117,8 @@ final class TestQualityAnalyzer {
                 String path = pathByKey.get(key);
                 String content = contentByKey.getOrDefault(key, "");
                 if (path == null) continue;
-                findings.addAll(TestQualityAstScanner.scan(unit, path, content, trees));
+                findings.addAll(TestQualityAstScanner.scan(
+                    unit, path, content, trees, types, elements, productionTypes, productionTypeKinds));
             }
             findings.sort(Comparator
                 .comparing((TestQualityFinding f) -> f.file)
@@ -109,6 +128,39 @@ final class TestQualityAnalyzer {
             return success(findings);
         } catch (Throwable t) {
             return failure("ANALYZER_FAILURE: " + describe(t));
+        }
+    }
+
+    private static void collectProductionTypes(
+        Iterable<? extends CompilationUnitTree> parsed, Map<String, String> pathByKey, Trees trees,
+        Set<String> productionTypes, Map<String, String> productionTypeKinds
+    ) {
+        if (trees == null) return;
+        for (CompilationUnitTree unit : parsed) {
+            String key = sourceKey(unit);
+            if (key == null) continue;
+            String path = pathByKey.get(key);
+            if (path == null || TestQualityAstScanner.isTestFile(path)) continue;
+            try {
+                new TreePathScanner<Void, Void>() {
+                    @Override
+                    public Void visitClass(ClassTree node, Void p) {
+                        try {
+                            Element el = trees.getElement(getCurrentPath());
+                            if (el instanceof TypeElement te) {
+                                String qn = te.getQualifiedName().toString();
+                                String simple = te.getSimpleName().toString();
+                                String kind = te.getKind().name();
+                                productionTypes.add(qn);
+                                productionTypes.add(simple);
+                                productionTypeKinds.put(qn, kind);
+                                productionTypeKinds.putIfAbsent(simple, kind);
+                            }
+                        } catch (Throwable ignored) {}
+                        return super.visitClass(node, p);
+                    }
+                }.scan(unit, null);
+            } catch (Throwable ignored) {}
         }
     }
 

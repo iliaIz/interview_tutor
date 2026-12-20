@@ -26,14 +26,14 @@ async function runTests() {
     content: `package com; import org.junit.jupiter.api.Test;
     public class OrderTest { @Test public void testAsync() throws Exception { Thread.sleep(1000); org.junit.jupiter.api.Assertions.assertTrue(true); } }`
   }]);
-  assert(!scanSleep.isValid && scanSleep.violations[0]?.rule === 'FLAKY_SLEEP', 'Expected FLAKY_SLEEP');
+  assert(!scanSleep.isValid && scanSleep.violations[0]?.rule === 'THREAD_SLEEP', 'Expected THREAD_SLEEP');
 
   const scanAssert = TestQualityScanner.scan([{
     path: 'src/test/java/com/OrderTest.java',
     content: `package com; import org.junit.jupiter.api.Test;
     public class OrderTest { @Test public void testDoSomething() { var x = 1 + 1; } }`
   }]);
-  assert(scanAssert.violations[0]?.rule === 'NO_ASSERTIONS', 'Expected NO_ASSERTIONS');
+  assert(scanAssert.violations[0]?.rule === 'UNKNOWN_TEST', 'Expected UNKNOWN_TEST');
 
   console.log('=== 2. Weak vs Strong Mutation Score ===');
   const baseService = `package com.assessment.order;

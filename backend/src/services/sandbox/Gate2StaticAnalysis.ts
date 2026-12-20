@@ -50,6 +50,16 @@ export function summarizeAstViolations(staticVerdict: StaticAnalysisVerdict): Ev
     }));
 }
 
+export function summarizeQualityWarnings(staticVerdict: StaticAnalysisVerdict): EvaluationAstViolation[] {
+  return (staticVerdict.violations || [])
+    .filter((v) => v.category === 'TEST_QUALITY' && v.severity === 'WARNING')
+    .map((v) => ({
+      rule: v.rule,
+      line: v.line,
+      message: `${v.message} (${v.file}:${v.line})`
+    }));
+}
+
 export interface Gate2FailureOutcome {
   score: number;
   evaluation: Record<string, any>;
@@ -72,11 +82,13 @@ export function buildGate2Failure(
     ? `ANALYSIS_UNAVAILABLE: ${rawError}`
     : rawError;
 
+  const qualityWarnings = summarizeQualityWarnings(staticVerdict);
   const evaluation: Record<string, any> = {
     compilationStatus: { isCompilable: true, syntaxErrors: [] },
     astViolations,
     scoreBreakdown: { overallScore: score, summaryReview: errorMessage }
   };
+  if (qualityWarnings.length > 0) evaluation.qualityWarnings = qualityWarnings;
   if (analysisUnavailable) {
     evaluation.analysisStatus = 'ANALYSIS_UNAVAILABLE';
     evaluation.errorCode = 'ANALYSIS_UNAVAILABLE';
@@ -88,6 +100,7 @@ export function buildGate2Failure(
     evaluation,
     error: errorMessage
   };
+  if (qualityWarnings.length > 0) payload.qualityWarnings = qualityWarnings;
   if (analysisUnavailable) {
     payload.code = 'ANALYSIS_UNAVAILABLE';
     payload.analysisStatus = 'ANALYSIS_UNAVAILABLE';

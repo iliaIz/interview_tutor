@@ -15,6 +15,8 @@ import com.sun.source.util.Trees;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -51,16 +53,19 @@ final class TestQualityAstScanner {
         "hasSize", "hasMessage", "hasMessageContaining", "hasMessageStartingWith", "hasMessageEndingWith",
         "hasNoCause", "hasCauseInstanceOf", "hasRootCauseInstanceOf", "hasRootCauseMessage",
         "doesNotThrowAnyException", "isIn", "isNotIn", "allMatch", "anyMatch", "noneMatch",
-        "satisfies", "matches", "isEqualToIgnoringWhitespace", "isEqualToComparingFieldByField");
+        "satisfies", "matches", "isEqualToIgnoringWhitespace", "isEqualToComparingFieldByField",
+        "hasToString", "doesNotHaveToString");
 
     private TestQualityAstScanner() {}
 
     static List<TestQualityFinding> scan(
-        CompilationUnitTree unit, String filePath, String source, Trees trees
+        CompilationUnitTree unit, String filePath, String source, Trees trees,
+        Types types, Elements elements, Set<String> productionTypes, Map<String, String> productionTypeKinds
     ) {
         List<TestQualityFinding> findings = new ArrayList<>();
         if (unit == null) return findings;
-        new Scanner(unit, filePath, source == null ? "" : source, trees, isTestFile(filePath), findings).run();
+        new Scanner(unit, filePath, source == null ? "" : source, trees, types, elements,
+            productionTypes, productionTypeKinds, isTestFile(filePath), findings).run();
         return findings;
     }
 
@@ -109,9 +114,16 @@ final class TestQualityAstScanner {
 
     private static final class Scanner extends TreePathScanner<Void, Void> {
         private final CompilationUnitTree unit;
+        private final String filePath;
+        private final String source;
         private final Trees trees;
+        private final Types types;
+        private final Elements elements;
+        private final Set<String> productionTypes;
+        private final Map<String, String> productionTypeKinds;
         private final boolean testFile;
         private final TestQualityRuleInspector inspector;
+        private final List<TestQualityFinding> findings;
         private final List<MethodFact> methods = new ArrayList<>();
         private final List<DisabledClassSite> classDisabledSites = new ArrayList<>();
         private final Deque<MethodFact> methodStack = new ArrayDeque<>();
@@ -119,16 +131,25 @@ final class TestQualityAstScanner {
 
         Scanner(
             CompilationUnitTree unit, String filePath, String source, Trees trees,
-            boolean testFile, List<TestQualityFinding> findings
+            Types types, Elements elements, Set<String> productionTypes,
+            Map<String, String> productionTypeKinds, boolean testFile, List<TestQualityFinding> findings
         ) {
             this.unit = unit;
+            this.filePath = filePath;
+            this.source = source;
             this.trees = trees;
+            this.types = types;
+            this.elements = elements;
+            this.productionTypes = productionTypes;
+            this.productionTypeKinds = productionTypeKinds;
             this.testFile = testFile;
+            this.findings = findings;
             this.inspector = new TestQualityRuleInspector(unit, filePath, source, trees, findings);
         }
 
         void run() {
             scan(unit, null);
+            if (testFile) inspectRuleFamilies();
             for (DisabledClassSite site : classDisabledSites) {
                 boolean reported = false;
                 for (MethodFact fact : methods) {
@@ -152,6 +173,16 @@ final class TestQualityAstScanner {
                         "Test '" + fact.name + "' has no recognized assertion or verification");
                 }
             }
+        }
+
+        private void inspectRuleFamilies() {
+            TestQualityAstSupport support = new TestQualityAstSupport(
+                unit, filePath, source, trees, types, elements, productionTypes, productionTypeKinds, findings);
+            TestQualityExceptionInspector.inspect(support);
+            TestQualityMockingInspector.inspect(support);
+            TestQualityGatingInspector.inspect(support);
+            TestQualitySensitiveEqualityInspector.inspect(support);
+            TestQualityRouletteInspector.inspect(support);
         }
 
         private void propagateHelperVerification() {
