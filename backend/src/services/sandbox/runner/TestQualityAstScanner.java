@@ -146,7 +146,9 @@ final class TestQualityAstScanner {
             for (MethodFact fact : methods) {
                 if (!testFile || !fact.isTest || fact.isDisabled()) continue;
                 if (!fact.hasVerification) {
-                    inspector.report("UNKNOWN_TEST", fact.tree,
+                    com.sun.source.tree.Tree location =
+                        fact.tree.getReturnType() != null ? fact.tree.getReturnType() : fact.tree;
+                    inspector.report("UNKNOWN_TEST", location,
                         "Test '" + fact.name + "' has no recognized assertion or verification");
                 }
             }
