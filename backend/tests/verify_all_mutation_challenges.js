@@ -1,12 +1,18 @@
 /**
- * Pre-Flight Verification Test for All 42 Mutation Challenges (Spec 57 JSON Catalog Cutover)
- * Enforces Zero-Stillborn Mutants, CodingChallengeSchema validation, Archetype completeness,
- * and Full-Unit Mutation Standards (SOTA Late 2026).
+ * Pre-Flight Verification Test for All Mutation Challenges (Spec 57 + Spec 73 T09)
+ * Manifest-driven: zero fixed shard/kata totals. Enforces Zero-Stillborn Mutants,
+ * CodingChallengeSchema validation, contiguous order/task codes, resolved catalog
+ * metadata, thresholds, golden overlays, and baseline snapshot subset guard.
  */
 
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const {
+  loadMutationCatalogBaseline,
+  compareMutationCatalogToBaseline,
+  formatAddedIds
+} = require('./mutation_catalog_baseline');
 
 let sharedModule;
 try {
@@ -14,101 +20,142 @@ try {
 } catch {
   sharedModule = require('../../shared/dist');
 }
-const { Value, CodingChallengeSchema } = sharedModule;
+const { Value, CodingChallengeSchema, resolveCatalogMeta, CATALOG_TIERS, CATALOG_CAPABILITY_TIERS } = sharedModule;
 
-function loadMutationChallenges() {
+const SHARD_DIR = path.resolve(__dirname, '../../json/mutation_challenges');
+
+function deriveSummaryFallback(challenges, shardCount) {
+  const tiers = {};
+  const capabilityTiers = {};
+  const archetypeCounts = new Map();
+  for (const c of challenges) {
+    const meta = resolveCatalogMeta(c);
+    tiers[meta.catalogTier] = (tiers[meta.catalogTier] || 0) + 1;
+    capabilityTiers[meta.capabilityTier] = (capabilityTiers[meta.capabilityTier] || 0) + 1;
+    archetypeCounts.set(meta.archetype, (archetypeCounts.get(meta.archetype) || 0) + 1);
+  }
+  const sorted = [...challenges].sort((a, b) => (a.curriculumOrder ?? Number.MAX_SAFE_INTEGER) - (b.curriculumOrder ?? Number.MAX_SAFE_INTEGER));
+  const orders = sorted.map((c) => c.curriculumOrder);
+  const orderContiguous = sorted.length > 0 && orders.every((o, i) => o === i + 1);
+  const codes = sorted.map((c, i) => c.taskCode || `TST-${String(c.curriculumOrder ?? i + 1).padStart(2, '0')}`);
+  const codesContiguous = sorted.length > 0 && codes.every((code, i) => code === `TST-${String(i + 1).padStart(2, '0')}`);
+  return {
+    totalChallenges: challenges.length,
+    shardCount,
+    tiers,
+    archetypes: [...archetypeCounts.entries()].map(([id, count]) => ({ id, count })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    capabilityTiers,
+    taskCode: { prefix: 'TST', first: codes[0] || '', last: codes[codes.length - 1] || '', contiguous: codesContiguous && orderContiguous },
+    curriculumOrder: { first: orders[0] ?? 0, last: orders[orders.length - 1] ?? 0, contiguous: orderContiguous }
+  };
+}
+
+function loadCatalog() {
+  assert.ok(fs.existsSync(SHARD_DIR) && fs.statSync(SHARD_DIR).isDirectory(), 'json/mutation_challenges directory must exist');
+  const shardFiles = fs
+    .readdirSync(SHARD_DIR)
+    .filter((f) => f.endsWith('.json'))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  assert.ok(shardFiles.length >= 1, 'At least one mutation shard file must be parsed');
+  const shardArrays = shardFiles.map((file) => {
+    const parsed = JSON.parse(fs.readFileSync(path.join(SHARD_DIR, file), 'utf-8'));
+    assert.ok(Array.isArray(parsed), `mutation_challenges/${file} must be a JSON array`);
+    return parsed;
+  });
+
   const distLoaderPath = path.resolve(__dirname, '../dist/services/db/ChallengeCatalogLoader.js');
   if (fs.existsSync(distLoaderPath)) {
     const { ChallengeCatalogLoader } = require(distLoaderPath);
-    return ChallengeCatalogLoader.loadMutationChallenges();
+    const challenges = ChallengeCatalogLoader.loadMutationChallenges();
+    const summary = ChallengeCatalogLoader.loadMutationCatalogSummary();
+    const parsedCount = shardArrays.reduce((sum, arr) => sum + arr.length, 0);
+    assert.strictEqual(
+      challenges.length,
+      parsedCount,
+      `Loader returned ${challenges.length} katas but shard arrays contain ${parsedCount}`
+    );
+    return { challenges, summary, shardFiles };
   }
-  const shardDir = path.resolve(__dirname, '../../json/mutation_challenges');
-  assert.ok(fs.existsSync(shardDir) && fs.statSync(shardDir).isDirectory(), 'json/mutation_challenges directory must exist');
-  const shardFiles = fs.readdirSync(shardDir).filter(f => f.endsWith('.json')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  assert.ok(shardFiles.length === 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
-  return shardFiles.flatMap(f => {
-    const items = JSON.parse(fs.readFileSync(path.join(shardDir, f), 'utf-8'));
-    assert.ok(Array.isArray(items), `mutation_challenges/${f} must be a JSON array`);
-    return items;
-  });
+
+  const challenges = shardArrays.flat();
+  for (const challenge of challenges) {
+    assert.ok(
+      Value.Check(CodingChallengeSchema, challenge),
+      `Challenge '${challenge?.id ?? 'unknown'}' failed CodingChallengeSchema validation`
+    );
+  }
+  return { challenges, summary: deriveSummaryFallback(challenges, shardFiles.length), shardFiles };
 }
 
-const ARCHETYPE_EXPECTED_IDS = {
-  legacy_seams: [
-    'kata_test_trip_service_seam',
-    'kata_test_gilded_rose_approval',
-    'kata_test_overloaded_constructor_clock_seam',
-    'kata_test_legacy_security_context_seam',
-    'kata_test_legacy_tax_engine_golden_master'
-  ],
-  junit5_boundaries: [
-    'kata_test_financial_tx_validator',
-    'kata_test_combinatorial_pricing_discounts',
-    'kata_test_dynamic_rbac_matrix_testfactory',
-    'kata_test_banking_account_lifecycle_nested',
-    'kata_test_security_context_cleanup_extension'
-  ],
-  mockito_verification: [
-    'kata_test_strict_in_order_audit',
-    'kata_test_async_event_dto_captor',
-    'kata_test_spy_partial_mocking_var',
-    'kata_test_resilient_cascading_retry',
-    'kata_test_deterministic_time_mockstatic_uuid'
-  ],
-  state_machines: [
-    'kata_test_order_state_machine_dynamic',
-    'kata_test_idempotent_account_service',
-    'kata_test_resilience_circuit_breaker',
-    'kata_test_sliding_window_rate_limiter',
-    'kata_test_distributed_saga_orchestrator'
-  ],
-  concurrency_loom: [
-    'kata_test_awaitility_polling_stability',
-    'kata_test_race_condition_ledger_transfer',
-    'kata_test_deadlock_provocation_ordered_locking',
-    'kata_test_virtual_thread_carrier_pinning',
-    'kata_test_lock_free_ringbuffer_contention'
-  ],
-  archunit_slices: [
-    'kata_test_archunit_layer_isolation',
-    'kata_test_archunit_enterprise_api_governance',
-    'kata_test_archunit_transactional_integrity',
-    'kata_test_spring_webmvc_problem_detail',
-    'kata_test_jackson_financial_pan_masking'
-  ]
-};
-
-const ALL_MUTATION_CHALLENGES = loadMutationChallenges();
-const L0_PRIMITIVES_CHALLENGES = ALL_MUTATION_CHALLENGES.filter(c => c.id.startsWith('kata_prim_'));
-const L1_REVERSE_TESTING_CHALLENGES = ALL_MUTATION_CHALLENGES.filter(c => c.id.startsWith('kata_rev_'));
-const COMBAT_MUTATION_CHALLENGES = ALL_MUTATION_CHALLENGES.filter(c => c.id.startsWith('kata_test_'));
+const { challenges: ALL_MUTATION_CHALLENGES, summary: SUMMARY, shardFiles: SHARD_FILES } = loadCatalog();
+const baseline = loadMutationCatalogBaseline();
 
 console.log('========================================================================');
-console.log('🧪 PRE-FLIGHT VERIFICATION: ALL 42 MUTATION CHALLENGES & ZERO-STILLBORN');
+console.log('?? PRE-FLIGHT VERIFICATION: ALL MUTATION CHALLENGES & ZERO-STILLBORN');
 console.log('========================================================================\n');
 
-// 1. Assert Total Challenge Counts Across Tiers
-console.log('Checking catalog sizes...');
-console.log(`  - L0 Primitives: ${L0_PRIMITIVES_CHALLENGES.length} (expected 6)`);
-console.log(`  - L1 Reverse Testing: ${L1_REVERSE_TESTING_CHALLENGES.length} (expected 6)`);
-console.log(`  - L3 Combat Challenges: ${COMBAT_MUTATION_CHALLENGES.length} (expected 30)`);
-console.log(`  - Total Challenges: ${ALL_MUTATION_CHALLENGES.length} (expected 42)`);
-
-assert.strictEqual(L0_PRIMITIVES_CHALLENGES.length, 6, 'Expected exactly 6 L0 Primitives challenges');
-assert.strictEqual(L1_REVERSE_TESTING_CHALLENGES.length, 6, 'Expected exactly 6 L1 Reverse Testing challenges');
-assert.strictEqual(COMBAT_MUTATION_CHALLENGES.length, 30, 'Expected exactly 30 L3 Combat challenges');
-assert.strictEqual(ALL_MUTATION_CHALLENGES.length, 42, 'Expected exactly 42 total mutation challenges');
-
-// 1.1 Assert deterministic curriculum ordering and the explicit mutation contract (Spec 67 T12)
-const orderedChallenges = [...ALL_MUTATION_CHALLENGES].sort(
-  (a, b) => (a.curriculumOrder ?? 9999) - (b.curriculumOrder ?? 9999)
+// 1. Manifest-derived counts (no fixed totals)
+console.log('Derived catalog summary:');
+console.log(`  - Shards parsed: ${SHARD_FILES.length}`);
+console.log(`  - Total Challenges: ${SUMMARY.totalChallenges}`);
+console.log(`  - Tiers: ${JSON.stringify(SUMMARY.tiers)}`);
+console.log(`  - Capability tiers: ${JSON.stringify(SUMMARY.capabilityTiers)}`);
+for (const arch of SUMMARY.archetypes) {
+  console.log(`  - Archetype ${arch.id}: ${arch.count}`);
+}
+assert.ok(ALL_MUTATION_CHALLENGES.length > 0, 'Mutation catalog must not be empty');
+assert.strictEqual(SUMMARY.shardCount, SHARD_FILES.length, 'summary.shardCount must equal parsed shard count');
+assert.strictEqual(SUMMARY.totalChallenges, ALL_MUTATION_CHALLENGES.length, 'summary.totalChallenges must equal loaded katas');
+assert.ok(SUMMARY.archetypes.length > 0, 'At least one archetype must be declared');
+assert.ok(SUMMARY.archetypes.every((a) => a.count >= 1), 'Every declared archetype must have at least one kata');
+assert.strictEqual(SUMMARY.taskCode.contiguous, true, 'Task codes must be contiguous TST-01..TST-N');
+assert.strictEqual(SUMMARY.curriculumOrder.contiguous, true, 'curriculumOrder must be contiguous 1..N');
+assert.strictEqual(SUMMARY.taskCode.first, 'TST-01', 'First task code must be TST-01');
+assert.strictEqual(
+  SUMMARY.taskCode.last,
+  `TST-${String(SUMMARY.totalChallenges).padStart(2, '0')}`,
+  'Last task code must align with total challenge count'
 );
+assert.strictEqual(SUMMARY.curriculumOrder.first, 1, 'First curriculumOrder must be 1');
+assert.strictEqual(SUMMARY.curriculumOrder.last, SUMMARY.totalChallenges, 'Last curriculumOrder must equal total count');
+
+// 1.1 Unique ids/taskCodes, contiguous ordering and code alignment
+const orderedChallenges = [...ALL_MUTATION_CHALLENGES].sort(
+  (a, b) => (a.curriculumOrder ?? Number.MAX_SAFE_INTEGER) - (b.curriculumOrder ?? Number.MAX_SAFE_INTEGER)
+);
+const seenIds = new Set();
+const seenTaskCodes = new Set();
 orderedChallenges.forEach((challenge, index) => {
+  assert.ok(challenge.id, `Challenge at order index ${index} must have an id`);
+  assert.ok(!seenIds.has(challenge.id), `Duplicate challenge id '${challenge.id}'`);
+  seenIds.add(challenge.id);
   assert.strictEqual(
     challenge.curriculumOrder,
     index + 1,
     `Challenge ${challenge.id} must have contiguous curriculumOrder ${index + 1} (got ${challenge.curriculumOrder})`
   );
+  const expectedTaskCode = `TST-${String(index + 1).padStart(2, '0')}`;
+  assert.strictEqual(
+    typeof challenge.taskCode,
+    'string',
+    `Challenge ${challenge.id} must declare an explicit taskCode`
+  );
+  assert.strictEqual(
+    challenge.taskCode,
+    expectedTaskCode,
+    `Challenge ${challenge.id} taskCode '${challenge.taskCode}' must align with curriculumOrder (${expectedTaskCode})`
+  );
+  assert.ok(!seenTaskCodes.has(challenge.taskCode), `Duplicate taskCode '${challenge.taskCode}'`);
+  seenTaskCodes.add(challenge.taskCode);
+
+  const meta = resolveCatalogMeta(challenge);
+  assert.ok(CATALOG_TIERS.includes(meta.catalogTier), `Challenge ${challenge.id} resolved invalid tier '${meta.catalogTier}'`);
+  assert.ok(typeof meta.archetype === 'string' && meta.archetype.length > 0, `Challenge ${challenge.id} resolved empty archetype`);
+  assert.ok(
+    CATALOG_CAPABILITY_TIERS.includes(meta.capabilityTier),
+    `Challenge ${challenge.id} resolved invalid capabilityTier '${meta.capabilityTier}'`
+  );
+
   assert.strictEqual(
     typeof challenge.requiredMutationScore,
     'number',
@@ -130,15 +177,16 @@ orderedChallenges.forEach((challenge, index) => {
     );
   }
 });
-console.log(`✅ Curriculum ordering contiguous 1..${orderedChallenges.length}; thresholds and golden overlays explicit.`);
+console.log(`? Curriculum ordering contiguous 1..${orderedChallenges.length}; task codes and resolved metadata valid.`);
 
-const combatIdSet = new Set(COMBAT_MUTATION_CHALLENGES.map(c => c.id));
-for (const [archetype, expectedIds] of Object.entries(ARCHETYPE_EXPECTED_IDS)) {
-  assert.strictEqual(expectedIds.length, 5, `Archetype ${archetype} must define 5 katas`);
-  for (const id of expectedIds) {
-    assert.ok(combatIdSet.has(id), `Missing ${archetype} combat kata '${id}' in mutation_challenges/*.json`);
-  }
+// 1.2 Baseline snapshot subset guard (removals/identity changes fail; additions pass and print ADDED)
+const { failures: baselineFailures, addedIds } = compareMutationCatalogToBaseline(ALL_MUTATION_CHALLENGES, baseline);
+if (baselineFailures.length > 0) {
+  console.error('? BASELINE SNAPSHOT FAILURES:');
+  for (const failure of baselineFailures) console.error(`  - ${failure}`);
+  assert.fail(`Baseline snapshot guard failed with ${baselineFailures.length} violation(s)`);
 }
+console.log(`? Baseline snapshot guard passed (baseline=${baseline.totalChallenges}). ${formatAddedIds(addedIds)}`);
 
 // 2. Validate Every Challenge Schema, Structure, and Mutant Integrity
 let totalMutantsChecked = 0;
@@ -175,7 +223,7 @@ for (const challenge of ALL_MUTATION_CHALLENGES) {
 
     assert.ok(
       isFullUnit,
-      `Challenge ${challenge.id} mutant ${mutant.id} must be a self-contained full compilation unit (Spec 67 T12: 100% isFullUnit)`
+      `Challenge ${challenge.id} mutant ${mutant.id} must be a self-contained full compilation unit (Spec 67: 100% isFullUnit)`
     );
     fullUnitMutantsCount++;
     assert(mutant.mutatedContent.includes('class ') || mutant.mutatedContent.includes('record ') || mutant.mutatedContent.includes('interface '),
@@ -186,10 +234,10 @@ for (const challenge of ALL_MUTATION_CHALLENGES) {
 assert.strictEqual(
   fullUnitMutantsCount,
   totalMutantsChecked,
-  `Spec 67 T12 requires isFullUnit on 100% of mutants (${fullUnitMutantsCount}/${totalMutantsChecked})`
+  `Spec 67 requires isFullUnit on 100% of mutants (${fullUnitMutantsCount}/${totalMutantsChecked})`
 );
 
-console.log(`\n✅ Checked ${ALL_MUTATION_CHALLENGES.length} challenges with ${totalMutantsChecked} mutants.`);
+console.log(`\n? Checked ${ALL_MUTATION_CHALLENGES.length} challenges with ${totalMutantsChecked} mutants.`);
 console.log(`   - Self-contained Full Units: ${fullUnitMutantsCount}`);
 console.log('   - Structural, Archetype & TypeBox Contract Integrity: 100% Validated');
 
@@ -208,5 +256,5 @@ assert(m1.mutatedContent.includes('originalPrice.add(discount)'), 'PRIM-01 mutan
 assert(m2.mutatedContent.includes('class DiscountCalculator'), 'PRIM-01 mutant 2 must be full class');
 assert(m2.mutatedContent.includes('return BigDecimal.ZERO;'), 'PRIM-01 mutant 2 must have ZERO mutation');
 
-console.log('✅ PRIM-01 Scalar Assertions verified: both mutants defined as self-contained compilable classes.');
-console.log('\n🎉 ALL PRE-FLIGHT CHECKS PASSED SUCCESSFULLY!\n');
+console.log('? PRIM-01 Scalar Assertions verified: both mutants defined as self-contained compilable classes.');
+console.log('\n?? ALL PRE-FLIGHT CHECKS PASSED SUCCESSFULLY!\n');

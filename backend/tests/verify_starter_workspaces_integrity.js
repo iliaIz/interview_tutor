@@ -3,7 +3,7 @@
  * Enforces TypeBox CodingChallengeSchema parity and Zero-Stillborn Starter Invariants across JSON catalogs:
  * 1. Machine Coding & Alfa Digital: Student-editable files must be TDD stubs (throw UnsupportedOperationException).
  * 2. Raiffeisen Track: sparse-vector must be a stub; code review katas must preserve interview defects.
- * 3. Mutation Katas: schema + 42-kata count + test-suite presence (starter honesty is
+ * 3. Mutation Katas: schema + baseline-derived count + test-suite presence (starter honesty is
  *    enforced on the real wire by verify_mutation_golden_gate.js).
  *
  * Works before or after `backend` TypeScript build (reads root `json/` and `@interview-prep/shared` directly).
@@ -13,6 +13,11 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
+const {
+  loadMutationCatalogBaseline,
+  compareMutationCatalogToBaseline,
+  formatAddedIds
+} = require('./mutation_catalog_baseline');
 
 let sharedModule;
 try {
@@ -20,7 +25,7 @@ try {
 } catch {
   sharedModule = require('../../shared/dist');
 }
-const { Value, CodingChallengeSchema } = sharedModule;
+const { Value, CodingChallengeSchema, resolveCatalogMeta } = sharedModule;
 
 const ROOT_DIR = path.resolve(__dirname, '../..');
 const MC_JSON_PATH = path.join(ROOT_DIR, 'json/machine_coding_challenges.json');
@@ -153,19 +158,34 @@ function loadMutationChallenges() {
   }
   assert.ok(fs.existsSync(MUT_DIR_PATH) && fs.statSync(MUT_DIR_PATH).isDirectory(), `Missing JSON catalog directory: ${MUT_DIR_PATH}`);
   const shardFiles = fs.readdirSync(MUT_DIR_PATH).filter(f => f.endsWith('.json')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  assert.strictEqual(shardFiles.length, 8, `Expected 8 mutation shard files, found ${shardFiles.length}`);
-  return shardFiles.flatMap(shard =>
+  assert.ok(shardFiles.length >= 1, `Expected at least one mutation shard file, found ${shardFiles.length}`);
+  const combined = shardFiles.flatMap(shard =>
     loadAndValidateJsonCatalog(path.join(MUT_DIR_PATH, shard), `mutation_challenges/${shard}`)
   );
+  for (const item of combined) {
+    resolveCatalogMeta(item);
+  }
+  return combined;
 }
 
-// 3. Audit Mutation Katas (TST-01..TST-42)
+// 3. Audit Mutation Katas (TST-01..TST-N derived from loaded catalog)
 //    Starter honesty (surviving mutants) is enforced end-to-end on the real wire by
 //    tests/verify_mutation_golden_gate.js (starter score < requiredMutationScore).
 if (!filterArg || filterArg === 'mutation') {
-  console.log('\n--- 3. Mutation Testing Katas (Schema, Count & Test Suite Presence) ---');
+  console.log('\n--- 3. Mutation Testing Katas (Schema, Baseline Count & Test Suite Presence) ---');
+  const baseline = loadMutationCatalogBaseline();
   const mutChallenges = loadMutationChallenges();
-  assert.strictEqual(mutChallenges.length, 42, 'mutation_challenges/*.json must contain 42 challenges');
+  console.log(`  Derived mutation katas: ${mutChallenges.length} (baseline snapshot: ${baseline.totalChallenges})`);
+  assert.ok(
+    mutChallenges.length >= baseline.totalChallenges,
+    `mutation_challenges/*.json must contain at least ${baseline.totalChallenges} challenges (loaded ${mutChallenges.length})`
+  );
+  const { failures: baselineFailures, addedIds } = compareMutationCatalogToBaseline(mutChallenges, baseline);
+  if (baselineFailures.length > 0) {
+    for (const failure of baselineFailures) console.error(`  ? [BASELINE] ${failure}`);
+    assert.fail(`Baseline snapshot guard failed with ${baselineFailures.length} violation(s)`);
+  }
+  console.log(`  ${formatAddedIds(addedIds)}`);
 
   for (const c of mutChallenges) {
     const testFiles = (c.workspaceFiles || []).filter(f => f.path && f.path.endsWith('Test.java'));

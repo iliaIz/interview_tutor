@@ -1,0 +1,97 @@
+/**
+ * mutation_catalog_baseline.js
+ * Shared baseline snapshot guard for Spec 73 T09 verification scripts.
+ * Baseline: backend/tests/fixtures/mutation_catalog_baseline.json (captured from main @ fcdc269).
+ * Runtime behavior never reads this snapshot; verification only.
+ */
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+let sharedModule;
+try {
+  sharedModule = require('@interview-prep/shared');
+} catch {
+  sharedModule = require('../../shared/dist');
+}
+const { resolveCatalogMeta } = sharedModule;
+
+const BASELINE_PATH = path.resolve(__dirname, 'fixtures/mutation_catalog_baseline.json');
+
+function loadMutationCatalogBaseline(baselinePath = BASELINE_PATH) {
+  assert.ok(fs.existsSync(baselinePath), `Missing mutation catalog baseline snapshot: ${baselinePath}`);
+  const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf-8'));
+  assert.strictEqual(baseline.schemaVersion, 1, 'Baseline snapshot schemaVersion must be 1');
+  assert.strictEqual(typeof baseline.capturedFromCommit, 'string', 'Baseline snapshot must record capturedFromCommit');
+  assert.ok(Number.isInteger(baseline.shardCount) && baseline.shardCount >= 1, 'Baseline snapshot must record shardCount');
+  assert.ok(Array.isArray(baseline.katas), 'Baseline snapshot katas must be an array');
+  assert.strictEqual(
+    baseline.totalChallenges,
+    baseline.katas.length,
+    'Baseline snapshot totalChallenges must equal katas.length'
+  );
+  const ids = new Set(baseline.katas.map((k) => k.id));
+  assert.strictEqual(ids.size, baseline.katas.length, 'Baseline snapshot kata ids must be unique');
+  return baseline;
+}
+
+/**
+ * Compares the loaded catalog against every baseline entry by id and identity fields.
+ * Returns per-kata failures (removals / identity changes) and ADDED ids.
+ */
+function compareMutationCatalogToBaseline(challenges, baseline) {
+  const failures = [];
+  const currentById = new Map(challenges.map((c) => [c.id, c]));
+  if (challenges.length < baseline.totalChallenges) {
+    failures.push(`Loaded catalog count ${challenges.length} is below baseline snapshot count ${baseline.totalChallenges}`);
+  }
+  for (const expected of baseline.katas) {
+    const current = currentById.get(expected.id);
+    if (!current) {
+      failures.push(`Missing baseline kata '${expected.id}' (${expected.taskCode})`);
+      continue;
+    }
+    let meta;
+    try {
+      meta = resolveCatalogMeta(current);
+    } catch (err) {
+      failures.push(`Baseline kata '${expected.id}' cannot resolve catalog metadata: ${err.message}`);
+      continue;
+    }
+    if (current.taskCode !== expected.taskCode) {
+      failures.push(`Kata '${expected.id}' taskCode changed: expected '${expected.taskCode}', got '${current.taskCode}'`);
+    }
+    if (current.curriculumOrder !== expected.curriculumOrder) {
+      failures.push(`Kata '${expected.id}' curriculumOrder changed: expected ${expected.curriculumOrder}, got ${current.curriculumOrder}`);
+    }
+    if (meta.catalogTier !== expected.catalogTier) {
+      failures.push(`Kata '${expected.id}' catalogTier changed: expected '${expected.catalogTier}', got '${meta.catalogTier}'`);
+    }
+    if (meta.archetype !== expected.archetype) {
+      failures.push(`Kata '${expected.id}' archetype changed: expected '${expected.archetype}', got '${meta.archetype}'`);
+    }
+    if (current.requiredMutationScore !== expected.requiredMutationScore) {
+      failures.push(
+        `Kata '${expected.id}' requiredMutationScore changed: expected ${expected.requiredMutationScore}, got ${current.requiredMutationScore}`
+      );
+    }
+  }
+  const baselineIds = new Set(baseline.katas.map((k) => k.id));
+  const addedIds = challenges
+    .filter((c) => !baselineIds.has(c.id))
+    .map((c) => c.id)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { failures, addedIds };
+}
+
+function formatAddedIds(addedIds) {
+  return addedIds.length > 0 ? `ADDED (${addedIds.length}): ${addedIds.join(', ')}` : 'ADDED: none';
+}
+
+module.exports = {
+  BASELINE_PATH,
+  loadMutationCatalogBaseline,
+  compareMutationCatalogToBaseline,
+  formatAddedIds
+};

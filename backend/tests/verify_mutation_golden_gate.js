@@ -1,5 +1,5 @@
 /**
- * Two-Sided Real-Wire Golden Gate for the 42 Testing & Mutation katas (Spec 67 T12 / #256).
+ * Two-Sided Real-Wire Golden Gate for the Testing & Mutation katas (Spec 67 T12 / #256, Spec 73 T09).
  *
  * For every kata ordered by `curriculumOrder` this gate executes JvmMutationEngine.execute(...)
  * against the real ResidentSandboxDaemon / CompilerService twice:
@@ -18,8 +18,9 @@
  *     further katas because the shared daemon state is no longer trustworthy.
  *   - The ResidentSandboxDaemon is shared infrastructure and is NEVER stopped by this gate;
  *     cleanup only releases this process's timers and forces exit if a stuck socket survives.
- *   - Reads the 8 mutation shards through ChallengeCatalogLoader (dist), so `npm run build`
- *     must precede this script.
+ *   - Reads all mutation shards through ChallengeCatalogLoader (dist), so `npm run build`
+ *     must precede this script. Totals derive from the loaded catalog and the golden
+ *     baseline snapshot count (Spec 73 §4.6-4.7).
  *
  * Cognitive limit: <= 350 lines.
  */
@@ -29,8 +30,9 @@ const path = require('path');
 const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngine');
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
+const { loadMutationCatalogBaseline } = require('./mutation_catalog_baseline');
 
-const TOTAL_KATAS = 42;
+const baseline = loadMutationCatalogBaseline();
 const GOLDEN_SCORE = 100;
 const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
 
@@ -127,17 +129,17 @@ async function runPass(kata, pass, files) {
   };
 }
 
-function formatKataLine(entry) {
+function formatKataLine(entry, totalKatas) {
   const icon = entry.failures.length === 0 ? '✓' : '✗';
   const starter = entry.passes.find((p) => p.pass === 'starter');
   const golden = entry.passes.find((p) => p.pass === 'golden');
   const fmt = (p) => (p ? `${p.latencyMs}ms ${p.evidence.split(' ')[0].replace('score=', '')}` : 'skipped');
-  return `[${String(entry.order).padStart(2, '0')}/${TOTAL_KATAS}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}`;
+  return `[${String(entry.order).padStart(2, '0')}/${totalKatas}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}`;
 }
 
-function printSummary(results, totalLatencyMs, aborted) {
+function printSummary(results, totalLatencyMs, aborted, totalKatas) {
   console.log('\n========================================================================');
-  console.log('📊 MUTATION GOLDEN GATE SUMMARY (42 katas, two-sided real wire)');
+  console.log(`📊 MUTATION GOLDEN GATE SUMMARY (${totalKatas} katas, two-sided real wire)`);
   console.log('========================================================================');
   console.table(
     results.map((r) => ({
@@ -169,15 +171,19 @@ async function main() {
   const katas = all
     .slice()
     .sort((a, b) => (a.curriculumOrder ?? 9999) - (b.curriculumOrder ?? 9999));
+  const totalKatas = katas.length;
 
   console.log('========================================================================');
-  console.log('🧪 MUTATION GOLDEN GATE: 42 STARTER + 42 GOLDEN REAL-WIRE RUNS');
+  console.log(`🧪 MUTATION GOLDEN GATE: ${totalKatas} STARTER + ${totalKatas} GOLDEN REAL-WIRE RUNS`);
   console.log('========================================================================');
-
+  console.log(`   Baseline snapshot count: ${baseline.totalChallenges}`);
   const results = [];
   const globalFailures = [];
-  if (katas.length !== TOTAL_KATAS) {
-    globalFailures.push(`Expected ${TOTAL_KATAS} katas, loaded ${katas.length}`);
+  if (totalKatas === 0) {
+    globalFailures.push('Loaded mutation catalog is empty');
+  }
+  if (totalKatas < baseline.totalChallenges) {
+    globalFailures.push(`Loaded catalog count ${totalKatas} is below baseline snapshot count ${baseline.totalChallenges}`);
   }
   for (let i = 0; i < katas.length; i++) {
     if (katas[i].curriculumOrder !== i + 1) {
@@ -201,7 +207,7 @@ async function main() {
       entry.status = 'SKIPPED';
       entry.failures.push('skipped after watchdog abort');
       results.push(entry);
-      console.log(`[${String(entry.order).padStart(2, '0')}/${TOTAL_KATAS}] - ${entry.id} | SKIPPED (watchdog abort)`);
+      console.log(`[${String(entry.order).padStart(2, '0')}/${totalKatas}] - ${entry.id} | SKIPPED (watchdog abort)`);
       continue;
     }
 
@@ -219,7 +225,7 @@ async function main() {
     for (const pass of entry.passes) entry.failures.push(...pass.failures);
     if (entry.failures.length > 0) entry.status = 'FAIL';
     results.push(entry);
-    console.log(formatKataLine(entry));
+    console.log(formatKataLine(entry, totalKatas));
   }
 
   const totalLatencyMs = Date.now() - startedAt;
@@ -229,7 +235,7 @@ async function main() {
   }
 
   const hasFailures = globalFailures.length > 0 || results.some((r) => r.status !== 'PASS');
-  printSummary(results, totalLatencyMs, aborted);
+  printSummary(results, totalLatencyMs, aborted, totalKatas);
   return hasFailures ? 1 : 0;
 }
 

@@ -1,6 +1,11 @@
 const assert = require('assert');
 const path = require('path');
-const { db, seedCodingChallenges } = require('../dist/services/db');
+const { db, seedCodingChallenges, ChallengeCatalogLoader } = require('../dist/services/db');
+const {
+  loadMutationCatalogBaseline,
+  compareMutationCatalogToBaseline,
+  formatAddedIds
+} = require('./mutation_catalog_baseline');
 
 console.log('Testing coding_challenges schema and data integrity...');
 
@@ -12,23 +17,38 @@ const totalCount = db.prepare('SELECT count(*) as count FROM coding_challenges')
 console.log(`Total coding challenges in DB: ${totalCount}`);
 assert.strictEqual(totalCount, 135, 'Expected 135 total challenges');
 
-// 2. Check task_code population
+// 2. Check task_code population (TST totals derive from the validated mutation catalog, Spec 73 T09)
+const mutationCatalog = ChallengeCatalogLoader.loadMutationChallenges();
+const mutationSummary = ChallengeCatalogLoader.loadMutationCatalogSummary();
+const baseline = loadMutationCatalogBaseline();
+const expectedTstCount = mutationCatalog.length;
+const lastTstCode = `TST-${String(expectedTstCount).padStart(2, '0')}`;
+assert.strictEqual(mutationSummary.totalChallenges, expectedTstCount, 'Mutation summary total must equal loaded catalog length');
+assert.ok(mutationSummary.taskCode.contiguous, 'Derived mutation summary must report contiguous TST codes');
+const baselineComparison = compareMutationCatalogToBaseline(mutationCatalog, baseline);
+const { failures: baselineFailures, addedIds } = baselineComparison;
+console.log(`Derived TST catalog count: ${expectedTstCount} (baseline snapshot: ${baseline.totalChallenges}); ${formatAddedIds(addedIds)}`);
+if (baselineFailures.length > 0) {
+  for (const failure of baselineFailures) console.error(`  - ${failure}`);
+  assert.fail(`Baseline snapshot guard failed with ${baselineFailures.length} violation(s)`);
+}
+
 const tstCount = db.prepare("SELECT count(*) as count FROM coding_challenges WHERE task_code LIKE 'TST-%'").get().count;
 console.log(`Testing Katas with TST-xx: ${tstCount}`);
-assert.strictEqual(tstCount, 42, 'Expected 42 TST katas');
+assert.strictEqual(tstCount, expectedTstCount, `Expected ${expectedTstCount} TST katas`);
 
-// 2.1 TST codes must be exactly contiguous TST-01..TST-42 and match each kata's curriculumOrder (Spec 67 T12)
+// 2.1 TST codes must be exactly contiguous TST-01..TST-N and match each kata's curriculumOrder (Spec 67 T12)
 const tstRows = db.prepare("SELECT task_code, manifest_json FROM coding_challenges WHERE task_code LIKE 'TST-%'").all();
 const actualTstCodes = tstRows.map(r => r.task_code).sort();
-const expectedTstCodes = Array.from({ length: 42 }, (_, i) => `TST-${String(i + 1).padStart(2, '0')}`);
-assert.deepStrictEqual(actualTstCodes, expectedTstCodes, 'TST codes must be exactly contiguous TST-01..TST-42');
+const expectedTstCodes = Array.from({ length: expectedTstCount }, (_, i) => `TST-${String(i + 1).padStart(2, '0')}`);
+assert.deepStrictEqual(actualTstCodes, expectedTstCodes, `TST codes must be exactly contiguous TST-01..${lastTstCode}`);
 for (const row of tstRows) {
   const manifest = JSON.parse(row.manifest_json);
   assert.strictEqual(typeof manifest.curriculumOrder, 'number', `Kata ${manifest.id} must declare a numeric curriculumOrder`);
   const expectedCode = `TST-${String(manifest.curriculumOrder).padStart(2, '0')}`;
   assert.strictEqual(row.task_code, expectedCode, `Task code ${row.task_code} must match curriculumOrder ${manifest.curriculumOrder} of ${manifest.id}`);
 }
-console.log('TST-01..TST-42 contiguous and aligned with curriculumOrder.');
+console.log(`TST-01..${lastTstCode} contiguous and aligned with curriculumOrder.`);
 
 const lldCount = db.prepare("SELECT count(*) as count FROM coding_challenges WHERE task_code LIKE 'LLD-%'").get().count;
 console.log(`LLD Challenges with LLD-xx: ${lldCount}`);
