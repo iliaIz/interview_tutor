@@ -288,7 +288,7 @@ final class TestQualityAstScanner {
 
     private static String simpleAnnotationName(AnnotationTree ann) {
         if (ann == null) return "";
-        ExpressionTree type = ann.getAnnotationType();
+        com.sun.source.tree.Tree type = ann.getAnnotationType();
         if (type instanceof IdentifierTree id) return id.getName().toString();
         if (type instanceof MemberSelectTree ms) return ms.getIdentifier().toString();
         return type != null ? type.toString() : "";
