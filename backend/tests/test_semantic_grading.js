@@ -76,9 +76,11 @@ const CRASH_MUTANT = billingMutant(
   `${GUARD}\n        return (amount - code) / 0;`
 );
 
+// Interruptible hang: an uninterruptible busy loop leaks a pinned carrier thread in the
+// resident daemon and starves subsequent baseline runs (observed on CI at test 6).
 const TIMEOUT_MUTANT = billingMutant(
   'm_infinite_loop',
-  `${GUARD}\n        while (true) { }`
+  `${GUARD}\n        try { Thread.sleep(60000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n        return amount - code;`
 );
 
 const STILLBORN_MUTANT = billingMutant(
