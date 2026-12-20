@@ -13,8 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -60,6 +58,9 @@ public class CompilerService {
         public long executionTimeMs;
         public int passedCount;
         public int failedCount;
+        public int executedTestCount;
+        public int skippedCount;
+        public int abortedCount;
         public List<String> syntaxErrors = new ArrayList<>();
         public List<Map<String, Object>> testResults = new ArrayList<>();
         public boolean deadlockDetected;
@@ -86,6 +87,9 @@ public class CompilerService {
                 .append(",\"totalTests\":").append(passedCount + failedCount)
                 .append(",\"passedCount\":").append(passedCount)
                 .append(",\"failedCount\":").append(failedCount)
+                .append(",\"executedTestCount\":").append(executedTestCount)
+                .append(",\"skippedCount\":").append(skippedCount)
+                .append(",\"abortedCount\":").append(abortedCount)
                 .append(",\"testResults\":[");
 
             for (int i = 0; i < testResults.size(); i++) {
@@ -247,38 +251,11 @@ public class CompilerService {
             NestedTestExecutor.executeAllTestClasses(byteCodes, ctx);
         }
 
-        if (res.testResults.isEmpty()) {
-            verifyFallbackStructure(byteCodes, classLoader, res);
-        }
-
         res.executionTimeMs = System.currentTimeMillis() - testStart;
         res.deadlockDetected = deadlockDetected.get();
         res.raceConditionDetected = raceConditionDetected.get();
         res.concurrentThreadsRan = concurrentThreadsRan.get();
         return res;
-    }
-
-    private static void verifyFallbackStructure(
-        Map<String, byte[]> byteCodes,
-        ClassLoader classLoader,
-        ExecutionResult res
-    ) {
-        List<String> sortedNames = new ArrayList<>(byteCodes.keySet());
-        Collections.sort(sortedNames);
-        for (String className : sortedNames) {
-            if (!className.endsWith("Test") && !className.contains("$")) {
-                try {
-                    Class<?> cls = classLoader.loadClass(className);
-                    Map<String, Object> autoTest = new HashMap<>();
-                    autoTest.put("testName", "VerifyClassStructure_" + cls.getSimpleName());
-                    autoTest.put("status", "PASSED");
-                    autoTest.put("durationMs", 1);
-                    res.testResults.add(autoTest);
-                    res.passedCount++;
-                    break;
-                } catch (Throwable ignored) {}
-            }
-        }
     }
 
     public static String executeMutationPipeline(Map<String, String> sources, List<MutantSpec> mutants) {

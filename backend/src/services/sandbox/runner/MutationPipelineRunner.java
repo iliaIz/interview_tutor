@@ -2,9 +2,12 @@ package com.assessment.sandbox;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -16,18 +19,30 @@ import java.util.concurrent.TimeoutException;
  * Virtual-thread mutation testing orchestrator.
  * Runs baseline pass first, then evaluates each mutant with bounded javac concurrency
  * and explicit isMutationPipeline propagation (zero ThreadLocal).
+ * Outcomes are attributed honestly: explicit assertion kills (1.0), crash-only kills (0.5),
+ * timeouts/aborts/survivals (0.0); a timeout never becomes a kill.
  */
 final class MutationPipelineRunner {
 
     private MutationPipelineRunner() {}
+
+    private static final Set<String> EXPLICIT_KILL_TYPES = Set.of(
+        "AssertionError", "AssertionFailedError", "MultipleFailuresError", "MockitoAssertionError"
+    );
 
     private static final class EvaluatedMutant {
         final int index;
         final CompilerService.MutantSpec spec;
         boolean killed;
         boolean stillborn;
+        boolean timedOut;
+        boolean aborted;
+        String killAttribution;
+        double killWeight;
         String killedBy;
         String failureReason;
+        String stillbornReason;
+        final Set<String> failedTestNames = new LinkedHashSet<>();
 
         EvaluatedMutant(int index, CompilerService.MutantSpec spec) {
             this.index = index;
@@ -56,8 +71,12 @@ final class MutationPipelineRunner {
                     .findFirst().map(Object::toString).orElse("unknown failure");
             }
             return String.format(Locale.US,
-                "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"totalMutants\":%d,\"killedCount\":0,\"survivedCount\":%d,\"mutationScore\":0.0,\"executionTimeMs\":%d,\"mutantResults\":[]}",
-                SandboxJsonCodec.escapeJson(err), mutants.size(), mutants.size(), (System.currentTimeMillis() - startTime));
+                "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"totalMutants\":%d,"
+                    + "\"killedCount\":0,\"survivedCount\":%d,\"stillbornCount\":0,\"explicitKills\":0,"
+                    + "\"crashKills\":0,\"timedOutCount\":0,\"abortedCount\":0,\"mutationScore\":0.0,"
+                    + "\"killMatrix\":{},\"executionTimeMs\":%d,\"mutantResults\":[]}",
+                SandboxJsonCodec.escapeJson(err), mutants.size(), mutants.size(),
+                (System.currentTimeMillis() - startTime));
         }
 
         List<EvaluatedMutant> evaluatedList = evaluateAllMutants(sources, mutants, challengeMode);
@@ -90,13 +109,14 @@ final class MutationPipelineRunner {
                 } catch (TimeoutException te) {
                     f.cancel(true);
                     EvaluatedMutant em = new EvaluatedMutant(i, mutants.get(i));
-                    em.killed = true;
-                    em.killedBy = "ExecutionTimeout";
+                    em.timedOut = true;
+                    em.killWeight = 0.0;
                     em.failureReason = "Мутант превысил лимит времени выполнения (timeout)";
                     evaluatedList.add(em);
                 } catch (Exception ex) {
                     EvaluatedMutant em = new EvaluatedMutant(i, mutants.get(i));
                     em.stillborn = true;
+                    em.stillbornReason = "EVALUATION_ERROR";
                     em.failureReason = "Ошибка оценки мутанта: " + ex.getMessage();
                     evaluatedList.add(em);
                 }
@@ -105,6 +125,27 @@ final class MutationPipelineRunner {
             pool.shutdownNow();
         }
         return evaluatedList;
+    }
+
+    private static boolean isExplicitAssertionFailure(Object failureType) {
+        if (failureType == null) return false;
+        String type = String.valueOf(failureType);
+        if (EXPLICIT_KILL_TYPES.contains(type)) return true;
+        return type.endsWith("AssertionError") || type.endsWith("AssertionFailedError")
+            || type.endsWith("MultipleFailuresError") || type.endsWith("MockitoAssertionError");
+    }
+
+    private static String extractStillbornReason(String message, String fallback) {
+        if (message == null || message.isBlank()) return fallback;
+        int colon = message.indexOf(':');
+        String head = colon > 0 ? message.substring(0, colon).trim() : message.trim();
+        if (head.matches("[A-Z][A-Z_]+")) return head;
+        if (message.contains("STATIC_SEAM_UNRESOLVED")) return "STATIC_SEAM_UNRESOLVED";
+        if (message.contains("STATIC_SEAM_AMBIGUOUS")) return "STATIC_SEAM_AMBIGUOUS";
+        if (message.contains("AMBIGUOUS_TARGET")) return "AMBIGUOUS_TARGET";
+        if (message.contains("TARGET_FILE_UNMAPPED")) return "TARGET_FILE_UNMAPPED";
+        if (message.contains("LINE_PATCH_OUT_OF_RANGE")) return "LINE_PATCH_OUT_OF_RANGE";
+        return fallback;
     }
 
     private static EvaluatedMutant evaluateSingleMutant(
@@ -121,6 +162,7 @@ final class MutationPipelineRunner {
             if (applied.stillbornError != null) {
                 em.stillborn = true;
                 em.failureReason = applied.stillbornError;
+                em.stillbornReason = extractStillbornReason(applied.stillbornError, "STILLBORN");
                 return em;
             }
 
@@ -131,24 +173,65 @@ final class MutationPipelineRunner {
                 em.stillborn = true;
                 if (mutantRun.staticSeamError != null) {
                     em.failureReason = mutantRun.staticSeamError;
+                    em.stillbornReason = extractStillbornReason(mutantRun.staticSeamError, "STATIC_SEAM_UNRESOLVED");
                 } else {
                     em.failureReason = "Мутация привела к синтаксической ошибке компиляции (Stillborn Mutant)"
                         + (!mutantRun.syntaxErrors.isEmpty() ? ": " + String.join("; ", mutantRun.syntaxErrors) : "");
+                    em.stillbornReason = "COMPILATION_ERROR";
                 }
-            } else if (mutantRun.failedCount > 0) {
-                em.killed = true;
-                for (Map<String, Object> tr : mutantRun.testResults) {
-                    if ("FAILED".equals(tr.get("status"))) {
-                        em.killedBy = String.valueOf(tr.get("testName"));
-                        em.failureReason = String.valueOf(tr.get("failureReason"));
+                return em;
+            }
+
+            List<Map<String, Object>> timeoutFailures = new ArrayList<>();
+            List<Map<String, Object>> realFailures = new ArrayList<>();
+            List<Map<String, Object>> abortedResults = new ArrayList<>();
+            for (Map<String, Object> tr : mutantRun.testResults) {
+                Object status = tr.get("status");
+                if ("FAILED".equals(status) || "ERROR".equals(status)) {
+                    if ("TIMEOUT".equals(tr.get("failureType"))) {
+                        timeoutFailures.add(tr);
+                    } else {
+                        realFailures.add(tr);
+                    }
+                } else if ("ABORTED".equals(status)) {
+                    abortedResults.add(tr);
+                }
+            }
+
+            if (!realFailures.isEmpty()) {
+                boolean explicit = false;
+                for (Map<String, Object> tr : realFailures) {
+                    if (isExplicitAssertionFailure(tr.get("failureType"))) {
+                        explicit = true;
                         break;
                     }
                 }
+                Map<String, Object> primary = realFailures.get(0);
+                em.killed = true;
+                em.killAttribution = explicit ? "EXPLICIT" : "CRASH";
+                em.killWeight = explicit ? 1.0 : 0.5;
+                em.killedBy = String.valueOf(primary.get("testName"));
+                em.failureReason = String.valueOf(primary.get("failureReason"));
+                for (Map<String, Object> tr : realFailures) {
+                    em.failedTestNames.add(String.valueOf(tr.get("testName")));
+                }
+            } else if (!timeoutFailures.isEmpty()) {
+                em.timedOut = true;
+                em.killWeight = 0.0;
+                em.failureReason = String.valueOf(timeoutFailures.get(0).get("failureReason"));
+            } else if (!abortedResults.isEmpty()) {
+                em.aborted = true;
+                em.killWeight = 0.0;
+                em.failureReason = String.valueOf(abortedResults.get(0).get("failureReason"));
             }
             return em;
         } finally {
             compilerThrottle.release();
         }
+    }
+
+    private static String mutantIdOf(EvaluatedMutant em, int position) {
+        return em.spec.id != null ? em.spec.id : ("m" + (position + 1));
     }
 
     private static String formatResultJson(
@@ -158,37 +241,82 @@ final class MutationPipelineRunner {
     ) {
         int killedCount = 0;
         int stillbornCount = 0;
+        int explicitKills = 0;
+        int crashKills = 0;
+        int timedOutCount = 0;
+        int abortedCount = 0;
+        Map<String, List<String>> killMatrix = new TreeMap<>();
         StringBuilder mutantResultsJson = new StringBuilder();
 
         for (int i = 0; i < evaluatedList.size(); i++) {
             EvaluatedMutant em = evaluatedList.get(i);
-            if (em.killed) killedCount++;
-            else if (em.stillborn) stillbornCount++;
+            String mutantId = mutantIdOf(em, i);
+            String mutantIdEscaped = SandboxJsonCodec.escapeJson(mutantId);
+            if (em.stillborn) {
+                stillbornCount++;
+            } else if (em.killed) {
+                killedCount++;
+                if ("EXPLICIT".equals(em.killAttribution)) explicitKills++;
+                else crashKills++;
+                for (String testName : em.failedTestNames) {
+                    killMatrix.computeIfAbsent(testName, k -> new ArrayList<>()).add(mutantId);
+                }
+            }
+            if (em.timedOut) timedOutCount++;
+            if (em.aborted) abortedCount++;
 
             String status = em.stillborn ? "STILLBORN" : (em.killed ? "KILLED" : "SURVIVED");
-            String mutantId = SandboxJsonCodec.escapeJson(em.spec.id != null ? em.spec.id : ("m" + (i + 1)));
             if (i > 0) mutantResultsJson.append(",");
-            mutantResultsJson.append("{\"id\":\"").append(mutantId).append("\",")
-                .append("\"mutantId\":\"").append(mutantId).append("\",")
+            mutantResultsJson.append("{\"id\":\"").append(mutantIdEscaped).append("\",")
+                .append("\"mutantId\":\"").append(mutantIdEscaped).append("\",")
                 .append("\"name\":\"").append(SandboxJsonCodec.escapeJson(em.spec.name != null ? em.spec.name : "Mutator")).append("\",")
                 .append("\"file\":\"").append(SandboxJsonCodec.escapeJson(em.spec.file != null ? em.spec.file.replace('\\', '/') : "")).append("\",")
                 .append("\"line\":").append(em.spec.line).append(",")
-                .append("\"status\":\"").append(status).append("\"");
+                .append("\"status\":\"").append(status).append("\",")
+                .append("\"killWeight\":").append(String.format(Locale.US, "%.1f", em.killWeight));
+            if (em.killAttribution != null) {
+                mutantResultsJson.append(",\"killAttribution\":\"").append(em.killAttribution).append("\"");
+            }
             if (em.killedBy != null) {
                 mutantResultsJson.append(",\"killedBy\":\"").append(SandboxJsonCodec.escapeJson(em.killedBy)).append("\"");
             }
             if (em.failureReason != null) {
                 mutantResultsJson.append(",\"failureReason\":\"").append(SandboxJsonCodec.escapeJson(em.failureReason)).append("\"");
             }
+            if (em.stillbornReason != null) {
+                mutantResultsJson.append(",\"stillbornReason\":\"").append(SandboxJsonCodec.escapeJson(em.stillbornReason)).append("\"");
+            }
+            if (em.timedOut) mutantResultsJson.append(",\"timedOut\":true");
+            if (em.aborted) mutantResultsJson.append(",\"aborted\":true");
             mutantResultsJson.append("}");
         }
+
+        StringBuilder killMatrixJson = new StringBuilder("{");
+        boolean firstEntry = true;
+        for (Map.Entry<String, List<String>> entry : killMatrix.entrySet()) {
+            if (!firstEntry) killMatrixJson.append(",");
+            firstEntry = false;
+            killMatrixJson.append("\"").append(SandboxJsonCodec.escapeJson(entry.getKey())).append("\":[");
+            List<String> ids = entry.getValue();
+            for (int j = 0; j < ids.size(); j++) {
+                if (j > 0) killMatrixJson.append(",");
+                killMatrixJson.append("\"").append(SandboxJsonCodec.escapeJson(ids.get(j))).append("\"");
+            }
+            killMatrixJson.append("]");
+        }
+        killMatrixJson.append("}");
 
         int validMutants = totalMutants - stillbornCount;
         int survivedCount = Math.max(0, validMutants - killedCount);
         double score = validMutants > 0 ? ((double) killedCount / validMutants) * 100.0 : 0.0;
 
         return String.format(Locale.US,
-            "{\"isMutationRun\":true,\"baselinePassed\":true,\"totalMutants\":%d,\"validMutants\":%d,\"killedCount\":%d,\"survivedCount\":%d,\"stillbornCount\":%d,\"mutationScore\":%.1f,\"executionTimeMs\":%d,\"mutantResults\":[%s]}",
-            totalMutants, validMutants, killedCount, survivedCount, stillbornCount, score, totalTimeMs, mutantResultsJson);
+            "{\"isMutationRun\":true,\"baselinePassed\":true,\"totalMutants\":%d,\"validMutants\":%d,"
+                + "\"killedCount\":%d,\"survivedCount\":%d,\"stillbornCount\":%d,"
+                + "\"explicitKills\":%d,\"crashKills\":%d,\"timedOutCount\":%d,\"abortedCount\":%d,"
+                + "\"mutationScore\":%.1f,\"killMatrix\":%s,\"executionTimeMs\":%d,\"mutantResults\":[%s]}",
+            totalMutants, validMutants, killedCount, survivedCount, stillbornCount,
+            explicitKills, crashKills, timedOutCount, abortedCount,
+            score, killMatrixJson, totalTimeMs, mutantResultsJson);
     }
 }

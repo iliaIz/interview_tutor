@@ -22,6 +22,11 @@ export interface MutantResult {
   status: 'KILLED' | 'SURVIVED' | 'STILLBORN';
   killedBy?: string;
   failureReason?: string;
+  killAttribution?: 'EXPLICIT' | 'CRASH';
+  killWeight?: number;
+  timedOut?: boolean;
+  aborted?: boolean;
+  stillbornReason?: string;
   mutatorType?: string;
   description?: string;
   mutatedContent?: string;
@@ -46,6 +51,11 @@ export interface MutationExecutionResponse {
   killedCount: number;
   survivedCount: number;
   stillbornCount?: number;
+  explicitKills?: number;
+  crashKills?: number;
+  timedOutCount?: number;
+  abortedCount?: number;
+  killMatrix?: Record<string, string[]>;
   mutationScore: number;
   passedThreshold: boolean;
   requiredScore: number;
@@ -202,6 +212,11 @@ export class JvmMutationEngine {
           status: raw.status,
           killedBy: raw.killedBy,
           failureReason: raw.failureReason,
+          killAttribution: raw.killAttribution === 'EXPLICIT' || raw.killAttribution === 'CRASH' ? raw.killAttribution : undefined,
+          killWeight: typeof raw.killWeight === 'number' ? raw.killWeight : undefined,
+          timedOut: raw.timedOut === true ? true : undefined,
+          aborted: raw.aborted === true ? true : undefined,
+          stillbornReason: typeof raw.stillbornReason === 'string' ? raw.stillbornReason : undefined,
           mutatorType: matchingDef?.mutatorType,
           description: matchingDef?.description,
           mutatedContent: matchingDef?.mutatedContent,
@@ -217,6 +232,11 @@ export class JvmMutationEngine {
         killedCount: parsed.killedCount || 0,
         survivedCount: parsed.survivedCount || 0,
         stillbornCount: parsed.stillbornCount || 0,
+        explicitKills: parsed.explicitKills || 0,
+        crashKills: parsed.crashKills || 0,
+        timedOutCount: parsed.timedOutCount || 0,
+        abortedCount: parsed.abortedCount || 0,
+        killMatrix: parsed.killMatrix && typeof parsed.killMatrix === 'object' ? parsed.killMatrix : {},
         mutationScore: score,
         passedThreshold: Boolean(parsed.baselinePassed) && (score >= requiredScore),
         requiredScore,

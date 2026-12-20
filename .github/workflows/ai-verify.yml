@@ -132,6 +132,7 @@ jobs:
           node tests/test_compiler_service_json_unicode.js
           node tests/test_parameterized_tests.js
           node tests/test_sandbox_runner.js
+          node tests/test_evaluation_core_counters.js
 
       - name: Run Practice LLD Resilience & Fault-Injection Tests
         working-directory: backend

@@ -242,17 +242,43 @@ final class TestMethodSupport {
         }
     }
 
+    static boolean isAssumptionAborted(Throwable error) {
+        Throwable cur = error;
+        int guard = 0;
+        while (cur != null && guard++ < 32) {
+            String name = cur.getClass().getSimpleName();
+            if ("TestAbortedException".equals(name) || "AssumptionViolatedException".equals(name)) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    private static String failureTypeOf(Throwable error) {
+        if (error == null) return "UNKNOWN";
+        String name = error.getClass().getSimpleName();
+        return name == null || name.isBlank() ? error.getClass().getName() : name;
+    }
+
     static void recordFailure(String testName, Throwable error, CompilerService.ExecutionResult res, long startMs) {
         Map<String, Object> testRes = new HashMap<>();
         testRes.put("testName", testName);
-        testRes.put("status", "FAILED");
         String msg = error != null && error.getMessage() != null
             ? error.getMessage()
             : (error != null ? error.getClass().getSimpleName() : "Unknown failure");
         testRes.put("failureReason", msg.replace("\"", "'").replace("\n", " ").replace("\r", " "));
+        if (isAssumptionAborted(error)) {
+            testRes.put("status", "ABORTED");
+            res.abortedCount++;
+        } else {
+            testRes.put("status", "FAILED");
+            testRes.put("failureType", failureTypeOf(error));
+            res.failedCount++;
+            res.executedTestCount++;
+        }
         testRes.put("durationMs", System.currentTimeMillis() - startMs);
         res.testResults.add(testRes);
-        res.failedCount++;
     }
 
     static void recordOutcome(
@@ -263,21 +289,33 @@ final class TestMethodSupport {
     ) {
         if (outcome.timedOut) {
             testRes.put("status", "FAILED");
+            testRes.put("failureType", "TIMEOUT");
             testRes.put("failureReason", "Превышен лимит времени выполнения (2500ms) / Execution timeout (2500ms)");
             res.failedCount++;
+            res.executedTestCount++;
         } else if (outcome.error != null) {
-            testRes.put("status", "FAILED");
             String msg = outcome.error.getMessage() != null
                 ? outcome.error.getMessage() : outcome.error.getClass().getSimpleName();
             testRes.put("failureReason", msg.replace("\"", "'").replace("\n", " ").replace("\r", " "));
-            res.failedCount++;
+            if (isAssumptionAborted(outcome.error)) {
+                testRes.put("status", "ABORTED");
+                res.abortedCount++;
+            } else {
+                testRes.put("status", "FAILED");
+                testRes.put("failureType", failureTypeOf(outcome.error));
+                res.failedCount++;
+                res.executedTestCount++;
+            }
         } else if (outcome.completed) {
             testRes.put("status", "PASSED");
             res.passedCount++;
+            res.executedTestCount++;
         } else {
             testRes.put("status", "FAILED");
+            testRes.put("failureType", "UNKNOWN");
             testRes.put("failureReason", "Тест не завершился успешно.");
             res.failedCount++;
+            res.executedTestCount++;
         }
         testRes.put("durationMs", System.currentTimeMillis() - startMs);
         res.testResults.add(testRes);

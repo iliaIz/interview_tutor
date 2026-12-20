@@ -28,7 +28,7 @@ export interface SandboxExecutionRequest {
 
 export interface TestCaseResult {
   testName: string;
-  status: 'PASSED' | 'FAILED' | 'ERROR';
+  status: 'PASSED' | 'FAILED' | 'ERROR' | 'ABORTED';
   durationMs: number;
   failureReason?: string;
 }
@@ -47,6 +47,9 @@ export interface SandboxExecutionResponse {
   totalDurationMs: number;
   passedCount: number;
   failedCount: number;
+  executedTestCount?: number;
+  skippedCount?: number;
+  abortedCount?: number;
   testResults: TestCaseResult[];
   concurrencyHarness?: ConcurrencyReport;
   syntaxErrors?: Array<{ lineNumber: number; errorMessage: string }>;
@@ -127,6 +130,9 @@ export class JvmExecutionService {
         totalDurationMs: parsed.totalDurationMs || (Date.now() - startTime),
         passedCount: parsed.passedCount || 0,
         failedCount: parsed.failedCount || 0,
+        executedTestCount: typeof parsed.executedTestCount === 'number' ? parsed.executedTestCount : undefined,
+        skippedCount: typeof parsed.skippedCount === 'number' ? parsed.skippedCount : undefined,
+        abortedCount: typeof parsed.abortedCount === 'number' ? parsed.abortedCount : undefined,
         testResults: parsed.testResults || [],
         concurrencyHarness,
         syntaxErrors: parsed.syntaxErrors,

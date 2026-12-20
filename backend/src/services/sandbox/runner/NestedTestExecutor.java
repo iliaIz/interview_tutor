@@ -34,7 +34,11 @@ final class NestedTestExecutor {
                 || cls.getEnclosingClass() != null) {
                 continue;
             }
-            if (!isTopLevelTestClass(className, cls) || TestMethodSupport.hasAnnotation(cls, "Disabled")) {
+            if (!isTopLevelTestClass(className, cls)) {
+                continue;
+            }
+            if (TestMethodSupport.hasAnnotation(cls, "Disabled")) {
+                ctx.res.skippedCount += countTestMethods(cls);
                 continue;
             }
 
@@ -69,6 +73,32 @@ final class NestedTestExecutor {
         return false;
     }
 
+    private static boolean isTestMethodCandidate(Method method) {
+        if (method.isSynthetic() || method.isBridge()) return false;
+        if (TestMethodSupport.hasAnnotation(method, "Test")
+            || TestMethodSupport.hasAnnotation(method, "ParameterizedTest")
+            || TestMethodSupport.hasAnnotation(method, "RepeatedTest")
+            || TestMethodSupport.hasAnnotation(method, "TestFactory")) {
+            return true;
+        }
+        return method.getParameterCount() == 0
+            && (method.getName().startsWith("test") || method.getName().endsWith("Test"));
+    }
+
+    private static int countTestMethods(Class<?> cls) {
+        int count = 0;
+        for (Method method : cls.getDeclaredMethods()) {
+            if (isTestMethodCandidate(method)) count++;
+        }
+        for (Class<?> nested : cls.getDeclaredClasses()) {
+            if (!nested.isSynthetic() && !nested.isAnonymousClass() && !nested.isLocalClass()
+                && TestMethodSupport.hasAnnotation(nested, "Nested")) {
+                count += countTestMethods(nested);
+            }
+        }
+        return count;
+    }
+
     private static void executeClassHierarchy(
         List<Class<?>> classChain,
         String topLevelSource,
@@ -76,14 +106,24 @@ final class NestedTestExecutor {
         TestMethodSupport.RunContext ctx
     ) {
         Class<?> currentClass = classChain.get(classChain.size() - 1);
-        if (TestMethodSupport.hasAnnotation(currentClass, "Disabled")) return;
+        if (TestMethodSupport.hasAnnotation(currentClass, "Disabled")) {
+            ctx.res.skippedCount += countTestMethods(currentClass);
+            return;
+        }
 
         Method[] declaredMethods = currentClass.getDeclaredMethods();
         Arrays.sort(declaredMethods, Comparator.comparing(Method::getName));
         for (Method method : declaredMethods) {
-            if (!method.isSynthetic() && !method.isBridge() && !TestMethodSupport.hasAnnotation(method, "Disabled")) {
-                executeMethod(classChain, method, topLevelSource, namePrefix, ctx);
+            if (!isTestMethodCandidate(method)) continue;
+            if (TestMethodSupport.hasAnnotation(method, "Disabled")) {
+                if (TestMethodSupport.getRepeatedCount(method) > 1) {
+                    ctx.res.skippedCount += TestMethodSupport.getRepeatedCount(method);
+                } else {
+                    ctx.res.skippedCount++;
+                }
+                continue;
             }
+            executeMethod(classChain, method, topLevelSource, namePrefix, ctx);
         }
 
         Class<?>[] declaredClasses = currentClass.getDeclaredClasses();
@@ -225,11 +265,14 @@ final class NestedTestExecutor {
         if (ctx.deadlockDetected.get()) {
             testRes.put("failureReason", "Обнаружен взаимный дедлок (Deadlock) между потоками!");
             ctx.res.failedCount++;
+            ctx.res.executedTestCount++;
         } else if (ctx.raceConditionDetected.get()) {
             testRes.put("failureReason", "Обнаружена гонка данных (Race Condition) при 100 параллельных потоках!");
             ctx.res.failedCount++;
+            ctx.res.executedTestCount++;
         } else {
             ctx.res.passedCount++;
+            ctx.res.executedTestCount++;
         }
         testRes.put("durationMs", System.currentTimeMillis() - mStart);
         ctx.res.testResults.add(testRes);
