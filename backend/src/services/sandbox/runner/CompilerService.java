@@ -118,6 +118,9 @@ public class CompilerService {
         if ("analyzeTestQuality".equals(operation)) {
             return TestQualityAnalyzer.analyze(inputJson);
         }
+        if ("analyzeOracles".equals(operation)) {
+            return OracleDiversityAnalyzer.analyze(inputJson);
+        }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         if (sources.isEmpty()) {
             return "{\"isCompilable\":false,\"error\":\"No source files found in payload\"}";

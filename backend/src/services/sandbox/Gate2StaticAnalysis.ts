@@ -5,6 +5,7 @@ import type {
   EvaluationPipelineEvent,
   EvaluationPipelinePayload
 } from './evaluationPipelineTypes';
+import type { TestQualityFinding, TestQualityRule } from './testQualityTypes';
 
 type StaticAnalyzerFn = (
   files: EvaluationCodeFile[],
@@ -57,6 +58,20 @@ export function summarizeQualityWarnings(staticVerdict: StaticAnalysisVerdict): 
       rule: v.rule,
       line: v.line,
       message: `${v.message} (${v.file}:${v.line})`
+    }));
+}
+
+/** Maps Gate 2 TEST_QUALITY violations into the additive TestQualityFinding payload shape. */
+export function mapGate2QualityFindings(staticVerdict: StaticAnalysisVerdict): TestQualityFinding[] {
+  return (staticVerdict.violations || [])
+    .filter((v) => v.category === 'TEST_QUALITY')
+    .map((v) => ({
+      rule: v.rule as TestQualityRule,
+      file: v.file,
+      lineNumber: v.line,
+      snippet: '',
+      message: v.message,
+      severity: v.severity
     }));
 }
 

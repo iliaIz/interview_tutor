@@ -24,8 +24,10 @@ import {
   executeGate2StaticAnalysis,
   summarizeAstViolations,
   summarizeQualityWarnings,
-  buildGate2Failure
+  buildGate2Failure,
+  mapGate2QualityFindings
 } from './Gate2StaticAnalysis';
+import type { TestQualityFinding } from './testQualityTypes';
 import { JvmMutationEngine } from './JvmMutationEngine';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
@@ -77,6 +79,7 @@ export class ChallengeEvaluationSession {
     sandboxResult: SandboxExecutionResponse;
     astViolations: EvaluationAstViolation[];
     mutationScorePayload: EvaluationMutationScorePayload;
+    qualityFindings?: TestQualityFinding[];
     score: number;
     errorMessage: string;
   }): EvaluationPipelineEvent {
@@ -88,6 +91,9 @@ export class ChallengeEvaluationSession {
         testCases: params.sandboxResult.testResults || []
       },
       mutationScore: params.mutationScorePayload,
+      ...(params.qualityFindings && params.qualityFindings.length > 0
+        ? { qualityFindings: params.qualityFindings }
+        : {}),
       scoreBreakdown: { overallScore: params.score, summaryReview: params.errorMessage }
     };
     params.repo.persistSubmission({
@@ -220,19 +226,42 @@ export class ChallengeEvaluationSession {
     yield { gate: 'MUTATION_TESTS', status: 'RUNNING', progressPercent: 50, timestamp: Date.now() };
     const mutants = manifest?.mutants;
     let mutationScorePayload: EvaluationMutationScorePayload | undefined;
+    let gate3QualityFindings: TestQualityFinding[] = [];
     let mutationPassed = !(mutants && mutants.length > 0);
 
     if (mutants && mutants.length > 0) {
       const requiredScore = manifest?.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
+      const gradingContract = manifest?.gradingContract === 'semantic_v2' ? 'semantic_v2' : 'legacy_percentage';
       try {
-        const mutResult = await mutationRunner({ challengeId, files, mutants, requiredScore, skipPreScan: true });
+        const mutResult = await mutationRunner({
+          challengeId,
+          files,
+          mutants,
+          requiredScore,
+          gradingContract,
+          oracleDimensions: manifest?.oracleDimensions,
+          skipPreScan: true
+        });
         const totalMutants = mutResult?.totalMutants ?? 0;
         const hasZeroMutants = totalMutants <= 0;
         const mutScore = hasZeroMutants ? 0 : (mutResult?.mutationScore ?? 0);
+        gate3QualityFindings = Array.isArray(mutResult?.qualityFindings)
+          ? mutResult.qualityFindings
+          : mapGate2QualityFindings(staticVerdict);
         mutationScorePayload = {
           killedMutants: mutResult?.killedCount ?? 0,
           totalMutants,
-          percentage: mutScore
+          percentage: mutScore,
+          ...(mutResult?.gradingContract !== undefined ? { gradingContract: mutResult.gradingContract } : {}),
+          ...(mutResult?.rawKillPercentage !== undefined ? { rawKillPercentage: mutResult.rawKillPercentage } : {}),
+          ...(mutResult?.explicitKills !== undefined ? { explicitKills: mutResult.explicitKills } : {}),
+          ...(mutResult?.crashKills !== undefined ? { crashKills: mutResult.crashKills } : {}),
+          ...(mutResult?.timedOutCount !== undefined ? { timedOutCount: mutResult.timedOutCount } : {}),
+          ...(mutResult?.abortedCount !== undefined ? { abortedCount: mutResult.abortedCount } : {}),
+          ...(mutResult?.oracleDiversity !== undefined ? { oracleDiversity: mutResult.oracleDiversity } : {}),
+          ...(mutResult?.warningPenalty !== undefined ? { warningPenalty: mutResult.warningPenalty } : {}),
+          ...(mutResult?.killMatrix !== undefined ? { killMatrix: mutResult.killMatrix } : {}),
+          ...(gate3QualityFindings.length > 0 ? { qualityFindings: gate3QualityFindings } : {})
         };
 
         const failedExecution = hasZeroMutants || Boolean(mutResult?.error) || !mutResult?.passedThreshold;
@@ -245,7 +274,8 @@ export class ChallengeEvaluationSession {
               : `Мутационное тестирование не пройдено (${mutScore}% < ${requiredScore}%)`);
           yield this.recordGate3Failure({
             repo, challengeId, userId, files, activePhase, timeSpentSeconds,
-            sandboxResult, astViolations, mutationScorePayload, score: mutScore, errorMessage: mutError
+            sandboxResult, astViolations, mutationScorePayload, qualityFindings: gate3QualityFindings,
+            score: mutScore, errorMessage: mutError
           });
           return;
         }
@@ -333,7 +363,11 @@ export class ChallengeEvaluationSession {
     try {
       repo.persistSubmission({
         challengeId, userId, files, activePhase, status: finalStatus, score: finalScore,
-        evaluation: { sandboxResult, astViolations, mutationScore: mutationScorePayload, aiFeedback: aiFeedbackPayload, aiEvaluationResult },
+        evaluation: {
+          sandboxResult, astViolations, mutationScore: mutationScorePayload,
+          ...(gate3QualityFindings.length > 0 ? { qualityFindings: gate3QualityFindings } : {}),
+          aiFeedback: aiFeedbackPayload, aiEvaluationResult
+        },
         timeSpentSeconds
       });
 

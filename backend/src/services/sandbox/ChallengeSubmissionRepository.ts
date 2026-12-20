@@ -130,6 +130,7 @@ function toCanonicalEvaluation(params: PersistSubmissionParams): CanonicalPersis
   if (raw.errorCode === 'ANALYSIS_UNAVAILABLE') canonical.errorCode = 'ANALYSIS_UNAVAILABLE';
   if (Array.isArray(raw.analysisAttempts)) canonical.analysisAttempts = raw.analysisAttempts;
   if (raw.mutationScore !== undefined) canonical.mutationScore = raw.mutationScore as EvaluationMutationScorePayload;
+  if (Array.isArray(raw.qualityFindings)) canonical.qualityFindings = raw.qualityFindings;
   if (aiFeedback !== undefined) canonical.aiFeedback = aiFeedback;
   if (aiEvaluationResult !== undefined) canonical.aiEvaluationResult = aiEvaluationResult;
   return canonical;

@@ -4,6 +4,7 @@ import type { MutationExecutionRequest, MutationExecutionResponse } from './JvmM
 import type { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
 import type { EvaluationRequest, EvaluationResult } from '../codeEvaluatorTypes';
 import type { ChallengeSubmissionRepository } from './ChallengeSubmissionRepository';
+import type { GradingContract, TestQualityFinding } from './testQualityTypes';
 
 /**
  * Stages/Gates executed during the multi-pass challenge evaluation pipeline.
@@ -38,6 +39,16 @@ export interface EvaluationMutationScorePayload {
   killedMutants: number;
   totalMutants: number;
   percentage: number;
+  gradingContract?: GradingContract;
+  rawKillPercentage?: number;
+  explicitKills?: number;
+  crashKills?: number;
+  timedOutCount?: number;
+  abortedCount?: number;
+  oracleDiversity?: number;
+  warningPenalty?: number;
+  killMatrix?: Record<string, string[]>;
+  qualityFindings?: TestQualityFinding[];
 }
 
 export interface EvaluationAiFeedbackPayload {
@@ -119,6 +130,7 @@ export interface CanonicalPersistedEvaluation {
   errorCode?: 'ANALYSIS_UNAVAILABLE';
   analysisAttempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
   mutationScore?: EvaluationMutationScorePayload;
+  qualityFindings?: TestQualityFinding[];
   aiFeedback?: EvaluationAiFeedbackPayload;
   aiEvaluationResult?: EvaluationResult;
   scoreBreakdown: {

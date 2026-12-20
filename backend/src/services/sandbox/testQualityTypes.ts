@@ -1,15 +1,11 @@
+import type { GradingContract, OracleDimension } from '@interview-prep/shared';
+
+export type { GradingContract, OracleDimension };
+
 /**
  * Compiler-grade test quality analyzer contracts (Spec 72 §4.1-4.2).
  * Shared by the daemon/CLI analyzer client, JavaStaticAnalysisEngine, and Gate 2.
  */
-
-export type GradingContract = 'legacy_percentage' | 'semantic_v2';
-
-export type OracleDimension =
-  | 'VALUE_STATE_EQUALITY'
-  | 'TYPED_NEGATIVE_EXCEPTION'
-  | 'BOUNDARY_PARAMETERIZED_INPUT'
-  | 'SELECTIVE_NON_STUBBED_INTERACTION';
 
 export type TestQualityRule =
   | 'TAUTOLOGICAL_SELF_ASSERTION'
@@ -55,6 +51,26 @@ export interface AnalyzeTestQualityResponse {
   ok: boolean;
   findings: TestQualityFinding[];
   parseErrors?: TestQualityParseError[];
+  error?: string;
+}
+
+export interface AnalyzeOraclesRequest {
+  operation: 'analyzeOracles';
+  files: Array<{ path: string; content: string }>;
+  oracleDimensions?: OracleDimension[];
+}
+
+export interface AnalyzeOraclesResponse {
+  ok: boolean;
+  applicable: OracleDimension[];
+  exercised: OracleDimension[];
+  invalidDeclared?: string[];
+  error?: string;
+}
+
+export interface OracleAnalysisResult {
+  response: AnalyzeOraclesResponse | null;
+  attempts: AnalyzerChannelAttempt[];
   error?: string;
 }
 

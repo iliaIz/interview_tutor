@@ -120,6 +120,20 @@ export const CodingChallengeDesignPatternContextSchema = Type.Object({
 
 export const DEFAULT_REQUIRED_MUTATION_SCORE = 80;
 
+export const GradingContractSchema = Type.Union([
+  Type.Literal('legacy_percentage'),
+  Type.Literal('semantic_v2')
+]);
+export type GradingContract = Static<typeof GradingContractSchema>;
+
+export const OracleDimensionSchema = Type.Union([
+  Type.Literal('VALUE_STATE_EQUALITY'),
+  Type.Literal('TYPED_NEGATIVE_EXCEPTION'),
+  Type.Literal('BOUNDARY_PARAMETERIZED_INPUT'),
+  Type.Literal('SELECTIVE_NON_STUBBED_INTERACTION')
+]);
+export type OracleDimension = Static<typeof OracleDimensionSchema>;
+
 export const CodingChallengeSchema = Type.Object({
   id: Type.String({ minLength: 1 }),
   slug: Type.String({ minLength: 1 }),
@@ -149,6 +163,8 @@ export const CodingChallengeSchema = Type.Object({
   idiomRequirements: Type.Optional(JavaIdiomRequirementsSchema),
   challengeMode: Type.Optional(Type.Union([Type.Literal('machine_coding'), Type.Literal('write_the_tests')])),
   requiredMutationScore: Type.Optional(Type.Number()),
+  gradingContract: Type.Optional(GradingContractSchema),
+  oracleDimensions: Type.Optional(Type.Array(OracleDimensionSchema)),
   mutants: Type.Optional(Type.Array(ChallengeMutantSchema)),
   scoringWeights: Type.Optional(ChallengeScoringWeightsSchema),
   astRules: Type.Optional(Type.Array(Type.String())),

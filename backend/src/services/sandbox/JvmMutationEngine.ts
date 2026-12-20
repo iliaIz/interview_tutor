@@ -1,6 +1,16 @@
 import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import { AstSecurityScanner } from './AstSecurityScanner';
 import { TestQualityScanner, TestQualityViolation } from './TestQualityScanner';
+import { TestQualityAnalyzerClient } from './TestQualityAnalyzerClient';
+import { OracleAnalyzerClient } from './OracleAnalyzerClient';
+import { GradingContract, OracleDimension, TestQualityFinding } from './testQualityTypes';
+import {
+  computeOracleDiversity,
+  computeSemanticScore,
+  countErrorFindings,
+  countScoringWarnings,
+  evaluateSemanticHardGates
+} from './SemanticGrading';
 import { JvmDaemonClient } from './JvmDaemonClient';
 
 export interface MutantDefinition {
@@ -39,6 +49,8 @@ export interface MutationExecutionRequest {
   files: Array<{ path: string; content: string }>;
   mutants: MutantDefinition[];
   requiredScore?: number;
+  gradingContract?: GradingContract;
+  oracleDimensions?: OracleDimension[];
   timeoutMs?: number;
   skipPreScan?: boolean;
 }
@@ -56,19 +68,95 @@ export interface MutationExecutionResponse {
   timedOutCount?: number;
   abortedCount?: number;
   killMatrix?: Record<string, string[]>;
+  gradingContract?: GradingContract;
+  rawKillPercentage?: number;
   mutationScore: number;
   passedThreshold: boolean;
   requiredScore: number;
+  oracleDiversity?: number;
+  warningPenalty?: number;
+  qualityFindings?: TestQualityFinding[];
   executionTimeMs: number;
   mutantResults: MutantResult[];
   qualityViolations?: TestQualityViolation[];
   error?: string;
 }
 
+function normalizeMutants(request: MutationExecutionRequest): MutantDefinition[] {
+  return (request.mutants || []).map((m) => {
+    let mutatedContent = m.mutatedContent;
+    if (
+      mutatedContent &&
+      !mutatedContent.includes('class ') &&
+      !mutatedContent.includes('interface ') &&
+      !mutatedContent.includes('record ') &&
+      !mutatedContent.includes('enum ')
+    ) {
+      const targetFile = request.files.find(
+        (f) => f.path === m.file || f.path.endsWith(m.file) || m.file.endsWith(f.path)
+      );
+      if (targetFile && m.line > 0) {
+        const lines = targetFile.content.split('\n');
+        const lineIdx = m.line - 1;
+        if (lineIdx >= 0 && lineIdx < lines.length) {
+          lines[lineIdx] = mutatedContent;
+          mutatedContent = lines.join('\n');
+        }
+      }
+    }
+    return { ...m, mutatedContent };
+  });
+}
+
+function enrichMutants(request: MutationExecutionRequest, rawResults: any[]): MutantResult[] {
+  return (rawResults || []).map((raw: any) => {
+    const id = raw.id || raw.mutantId;
+    const matchingDef = request.mutants?.find((m) => m.id === id);
+
+    let remediationHint = '';
+    if (raw.status === 'SURVIVED') {
+      const type = (matchingDef?.mutatorType || '').toLowerCase();
+      const name = (matchingDef?.name || '').toLowerCase();
+
+      if (type.includes('boundary') || name.includes('<=') || name.includes('>=')) {
+        remediationHint = 'Граничное условие: протестируйте пограничные значения (0, min, max, точный лимит).';
+      } else if (type.includes('void') || name.includes('void')) {
+        remediationHint = 'Побочный эффект: проверьте вызов метода через verify(mock, times(1)).';
+      } else if (type.includes('null') || name.includes('null')) {
+        remediationHint = 'Защита от null: передайте null или пустую коллекцию и проверьте реакцию.';
+      } else if (type.includes('negate') || name.includes('invert')) {
+        remediationHint = 'Инверсия условия: убедитесь, что обе ветви (true и false) покрыты отдельными тестами.';
+      } else {
+        remediationHint = 'Напишите целенаправленный assertion, проверяющий поведение именно этой строки.';
+      }
+    }
+
+    return {
+      id,
+      mutantId: id,
+      name: raw.name || matchingDef?.name || 'Mutant',
+      file: raw.file || matchingDef?.file || 'Unknown',
+      line: raw.line || matchingDef?.line || 0,
+      status: raw.status,
+      killedBy: raw.killedBy,
+      failureReason: raw.failureReason,
+      killAttribution: raw.killAttribution === 'EXPLICIT' || raw.killAttribution === 'CRASH' ? raw.killAttribution : undefined,
+      killWeight: typeof raw.killWeight === 'number' ? raw.killWeight : undefined,
+      timedOut: raw.timedOut === true ? true : undefined,
+      aborted: raw.aborted === true ? true : undefined,
+      stillbornReason: typeof raw.stillbornReason === 'string' ? raw.stillbornReason : undefined,
+      mutatorType: matchingDef?.mutatorType,
+      description: matchingDef?.description,
+      mutatedContent: matchingDef?.mutatedContent,
+      remediationHint
+    };
+  });
+}
+
 /**
  * JvmMutationEngine.ts
  * Executes Resident In-Memory Mutation Testing Pipeline (< 120ms).
- * Single responsibility: security validation, test quality gating, mutant execution orchestration, and metric enrichment.
+ * Single responsibility: security validation, test quality gating, semantic/legacy scoring, and metric enrichment.
  * Cognitive bounding limit: <= 350 lines.
  */
 export class JvmMutationEngine {
@@ -76,27 +164,84 @@ export class JvmMutationEngine {
     JvmDaemonClient.ensureCompiled();
     const startTime = Date.now();
     const requiredScore = request.requiredScore ?? DEFAULT_REQUIRED_MUTATION_SCORE;
+    const gradingContract: GradingContract =
+      request.gradingContract === 'semantic_v2' ? 'semantic_v2' : 'legacy_percentage';
+    const isSemantic = gradingContract === 'semantic_v2';
+    const totalRequested = request.mutants?.length || 0;
+
+    const fail = (
+      error: string,
+      extra: Partial<MutationExecutionResponse> = {}
+    ): MutationExecutionResponse => ({
+      isMutationRun: true,
+      baselinePassed: false,
+      totalMutants: totalRequested,
+      validMutants: 0,
+      killedCount: 0,
+      survivedCount: totalRequested,
+      stillbornCount: 0,
+      explicitKills: 0,
+      crashKills: 0,
+      timedOutCount: 0,
+      abortedCount: 0,
+      killMatrix: {},
+      gradingContract,
+      rawKillPercentage: 0,
+      mutationScore: 0,
+      passedThreshold: false,
+      requiredScore,
+      oracleDiversity: 0,
+      warningPenalty: 0,
+      qualityFindings: [],
+      executionTimeMs: Date.now() - startTime,
+      mutantResults: [],
+      ...extra,
+      error
+    });
 
     let qualityViolations: TestQualityViolation[] = [];
+    let qualityFindings: TestQualityFinding[] = [];
+    let oracleApplicable: OracleDimension[] = [];
+    let oracleExercised: OracleDimension[] = [];
 
-    if (!request.skipPreScan) {
+    if (isSemantic) {
+      // Semantic contract: security scan + compiler-grade quality + oracle diversity (fail-closed).
+      const secResult = AstSecurityScanner.scan(request.files);
+      if (!secResult.isSafe) {
+        return fail(`Нарушение политики безопасности: ${secResult.violations[0].message}`);
+      }
+      const qualityOutcome = await TestQualityAnalyzerClient.analyze({
+        operation: 'analyzeTestQuality',
+        files: request.files
+      });
+      const qualityResponse = qualityOutcome.response;
+      if (!qualityResponse || !qualityResponse.ok) {
+        const reason = qualityResponse?.error || qualityOutcome.error || 'Analyzer channels unavailable';
+        return fail(`ANALYSIS_UNAVAILABLE: ${reason}`);
+      }
+      qualityFindings = qualityResponse.findings || [];
+
+      const oracleOutcome = await OracleAnalyzerClient.analyze({
+        operation: 'analyzeOracles',
+        files: request.files,
+        oracleDimensions: request.oracleDimensions
+      });
+      const oracleResponse = oracleOutcome.response;
+      if (!oracleResponse || !oracleResponse.ok) {
+        const reason = oracleResponse?.error || oracleOutcome.error || 'Oracle analyzer channels unavailable';
+        return fail(`ANALYSIS_UNAVAILABLE: ${reason}`);
+      }
+      const invalidDeclared = oracleResponse.invalidDeclared || [];
+      if (invalidDeclared.length > 0) {
+        return fail(`ORACLE_DIMENSIONS_INVALID: ${invalidDeclared.join(', ')}`);
+      }
+      oracleApplicable = oracleResponse.applicable || [];
+      oracleExercised = oracleResponse.exercised || [];
+    } else if (!request.skipPreScan) {
       // 1. AST Security Check
       const secResult = AstSecurityScanner.scan(request.files);
       if (!secResult.isSafe) {
-        const primaryViolation = secResult.violations[0];
-        return {
-          isMutationRun: true,
-          baselinePassed: false,
-          totalMutants: request.mutants?.length || 0,
-          killedCount: 0,
-          survivedCount: request.mutants?.length || 0,
-          mutationScore: 0,
-          passedThreshold: false,
-          requiredScore,
-          executionTimeMs: Date.now() - startTime,
-          mutantResults: [],
-          error: `Нарушение политики безопасности: ${primaryViolation.message}`
-        };
+        return fail(`Нарушение политики безопасности: ${secResult.violations[0].message}`);
       }
 
       // 2. AST Test Quality Check (Anti-Patterns & Potemkin Tests)
@@ -104,162 +249,100 @@ export class JvmMutationEngine {
       qualityViolations = qualityResult.violations;
       if (!qualityResult.isValid) {
         const blocking = qualityResult.violations.find((v) => v.severity === 'ERROR');
-        return {
-          isMutationRun: true,
-          baselinePassed: false,
-          totalMutants: request.mutants?.length || 0,
-          killedCount: 0,
-          survivedCount: request.mutants?.length || 0,
-          mutationScore: 0,
-          passedThreshold: false,
-          requiredScore,
-          executionTimeMs: Date.now() - startTime,
-          mutantResults: [],
-          qualityViolations,
-          error: `Антипаттерн тестирования: ${blocking?.message || 'Обнаружены критические ошибки тест-дизайна'}`
-        };
+        return fail(
+          `Антипаттерн тестирования: ${blocking?.message || 'Обнаружены критические ошибки тест-дизайна'}`,
+          { qualityViolations }
+        );
       }
     }
 
     // 3. Run Mutation Compiler (Hot Daemon -> Fallback CLI)
-    const normalizedMutants = (request.mutants || []).map((m) => {
-      let mutatedContent = m.mutatedContent;
-      if (
-        mutatedContent &&
-        !mutatedContent.includes('class ') &&
-        !mutatedContent.includes('interface ') &&
-        !mutatedContent.includes('record ') &&
-        !mutatedContent.includes('enum ')
-      ) {
-        const targetFile = request.files.find(
-          (f) => f.path === m.file || f.path.endsWith(m.file) || m.file.endsWith(f.path)
-        );
-        if (targetFile && m.line > 0) {
-          const lines = targetFile.content.split('\n');
-          const lineIdx = m.line - 1;
-          if (lineIdx >= 0 && lineIdx < lines.length) {
-            lines[lineIdx] = mutatedContent;
-            mutatedContent = lines.join('\n');
-          }
-        }
-      }
-      return {
-        ...m,
-        mutatedContent
-      };
-    });
-
     const payloadJson = JSON.stringify({
       files: request.files,
-      mutants: normalizedMutants
+      mutants: normalizeMutants(request)
     });
     const timeoutMs = request.timeoutMs || 8000;
     const { output, error } = await JvmDaemonClient.runCompiler(payloadJson, timeoutMs);
 
     if (error) {
-      return {
-        isMutationRun: true,
-        baselinePassed: false,
-        totalMutants: request.mutants?.length || 0,
-        killedCount: 0,
-        survivedCount: request.mutants?.length || 0,
-        mutationScore: 0,
-        passedThreshold: false,
-        requiredScore,
-        executionTimeMs: Date.now() - startTime,
-        mutantResults: [],
-        qualityViolations,
-        error
-      };
+      return fail(error, { qualityViolations });
     }
 
     try {
       const parsed = JSON.parse(output);
-
-      const score = typeof parsed.mutationScore === 'number'
+      const rawKillPercentage = typeof parsed.mutationScore === 'number'
         ? parsed.mutationScore
         : parseFloat(parsed.mutationScore || '0');
 
-      // Map and enrich mutant results with metadata and remediation hints
-      const enrichedMutants: MutantResult[] = (parsed.mutantResults || []).map((raw: any) => {
-        const id = raw.id || raw.mutantId;
-        const matchingDef = request.mutants?.find((m) => m.id === id);
+      const enrichedMutants = enrichMutants(request, parsed.mutantResults);
+      const explicitKills = parsed.explicitKills || 0;
+      const crashKills = parsed.crashKills || 0;
+      const stillbornCount = parsed.stillbornCount || 0;
+      const totalMutants = parsed.totalMutants || totalRequested;
+      const validMutants = parsed.validMutants !== undefined ? parsed.validMutants : totalMutants;
+      const baselinePassed = Boolean(parsed.baselinePassed);
+      const killMatrix = parsed.killMatrix && typeof parsed.killMatrix === 'object' ? parsed.killMatrix : {};
 
-        let remediationHint = '';
-        if (raw.status === 'SURVIVED') {
-          const type = (matchingDef?.mutatorType || '').toLowerCase();
-          const name = (matchingDef?.name || '').toLowerCase();
-
-          if (type.includes('boundary') || name.includes('<=') || name.includes('>=')) {
-            remediationHint = 'Граничное условие: протестируйте пограничные значения (0, min, max, точный лимит).';
-          } else if (type.includes('void') || name.includes('void')) {
-            remediationHint = 'Побочный эффект: проверьте вызов метода через verify(mock, times(1)).';
-          } else if (type.includes('null') || name.includes('null')) {
-            remediationHint = 'Защита от null: передайте null или пустую коллекцию и проверьте реакцию.';
-          } else if (type.includes('negate') || name.includes('invert')) {
-            remediationHint = 'Инверсия условия: убедитесь, что обе ветви (true и false) покрыты отдельными тестами.';
-          } else {
-            remediationHint = 'Напишите целенаправленный assertion, проверяющий поведение именно этой строки.';
-          }
-        }
-
-        return {
-          id,
-          mutantId: id,
-          name: raw.name || matchingDef?.name || 'Mutant',
-          file: raw.file || matchingDef?.file || 'Unknown',
-          line: raw.line || matchingDef?.line || 0,
-          status: raw.status,
-          killedBy: raw.killedBy,
-          failureReason: raw.failureReason,
-          killAttribution: raw.killAttribution === 'EXPLICIT' || raw.killAttribution === 'CRASH' ? raw.killAttribution : undefined,
-          killWeight: typeof raw.killWeight === 'number' ? raw.killWeight : undefined,
-          timedOut: raw.timedOut === true ? true : undefined,
-          aborted: raw.aborted === true ? true : undefined,
-          stillbornReason: typeof raw.stillbornReason === 'string' ? raw.stillbornReason : undefined,
-          mutatorType: matchingDef?.mutatorType,
-          description: matchingDef?.description,
-          mutatedContent: matchingDef?.mutatedContent,
-          remediationHint
-        };
-      });
-
-      return {
+      const response: MutationExecutionResponse = {
         isMutationRun: true,
-        baselinePassed: Boolean(parsed.baselinePassed),
-        totalMutants: parsed.totalMutants || (request.mutants?.length || 0),
-        validMutants: parsed.validMutants !== undefined ? parsed.validMutants : (parsed.totalMutants || 0),
+        baselinePassed,
+        totalMutants,
+        validMutants,
         killedCount: parsed.killedCount || 0,
         survivedCount: parsed.survivedCount || 0,
-        stillbornCount: parsed.stillbornCount || 0,
-        explicitKills: parsed.explicitKills || 0,
-        crashKills: parsed.crashKills || 0,
+        stillbornCount,
+        explicitKills,
+        crashKills,
         timedOutCount: parsed.timedOutCount || 0,
         abortedCount: parsed.abortedCount || 0,
-        killMatrix: parsed.killMatrix && typeof parsed.killMatrix === 'object' ? parsed.killMatrix : {},
-        mutationScore: score,
-        passedThreshold: Boolean(parsed.baselinePassed) && (score >= requiredScore),
+        killMatrix,
+        gradingContract,
+        rawKillPercentage,
+        mutationScore: rawKillPercentage,
+        passedThreshold: baselinePassed && rawKillPercentage >= requiredScore,
         requiredScore,
+        oracleDiversity: 0,
+        warningPenalty: 0,
         executionTimeMs: parsed.executionTimeMs || (Date.now() - startTime),
         mutantResults: enrichedMutants,
         qualityViolations,
+        qualityFindings,
         error: parsed.error
       };
+
+      if (isSemantic) {
+        const gates = evaluateSemanticHardGates({
+          baselinePassed,
+          baselineExecutedTestCount: typeof parsed.baselineExecutedTestCount === 'number' ? parsed.baselineExecutedTestCount : 0,
+          baselineSkippedCount: typeof parsed.baselineSkippedCount === 'number' ? parsed.baselineSkippedCount : 0,
+          baselineAbortedCount: typeof parsed.baselineAbortedCount === 'number' ? parsed.baselineAbortedCount : 0,
+          errorFindingCount: countErrorFindings(qualityFindings),
+          stillbornCount
+        });
+        const oracleDiversity = computeOracleDiversity(oracleApplicable, oracleExercised);
+        const scoreResult = computeSemanticScore({
+          explicitKills,
+          crashKills,
+          validMutants,
+          oracleDiversity,
+          warningCount: countScoringWarnings(qualityFindings)
+        });
+        response.mutationScore = scoreResult.score;
+        response.oracleDiversity = scoreResult.oracleDiversity;
+        response.warningPenalty = scoreResult.warningPenalty;
+        response.passedThreshold = gates.passed && baselinePassed && scoreResult.score >= requiredScore;
+        if (!gates.passed) {
+          const gateSummary = `SEMANTIC_HARD_GATE_FAILED: ${gates.errorCodes.join(', ')}`;
+          response.error = response.error ? `${response.error}; ${gateSummary}` : gateSummary;
+        }
+      }
+
+      return response;
     } catch {
-      return {
-        isMutationRun: true,
-        baselinePassed: false,
-        totalMutants: request.mutants?.length || 0,
-        killedCount: 0,
-        survivedCount: request.mutants?.length || 0,
-        mutationScore: 0,
-        passedThreshold: false,
-        requiredScore,
-        executionTimeMs: Date.now() - startTime,
-        mutantResults: [],
-        qualityViolations,
-        error: `Ошибка парсинга вывода мутационного раннера: ${output.slice(0, 300)}`
-      };
+      return fail(
+        `Ошибка парсинга вывода мутационного раннера: ${output.slice(0, 300)}`,
+        { qualityViolations }
+      );
     }
   }
 }

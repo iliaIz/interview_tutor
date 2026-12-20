@@ -74,14 +74,16 @@ final class MutationPipelineRunner {
                 "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"totalMutants\":%d,"
                     + "\"killedCount\":0,\"survivedCount\":%d,\"stillbornCount\":0,\"explicitKills\":0,"
                     + "\"crashKills\":0,\"timedOutCount\":0,\"abortedCount\":0,\"mutationScore\":0.0,"
+                    + "\"baselineExecutedTestCount\":%d,\"baselineSkippedCount\":%d,\"baselineAbortedCount\":%d,"
                     + "\"killMatrix\":{},\"executionTimeMs\":%d,\"mutantResults\":[]}",
                 SandboxJsonCodec.escapeJson(err), mutants.size(), mutants.size(),
+                baseline.executedTestCount, baseline.skippedCount, baseline.abortedCount,
                 (System.currentTimeMillis() - startTime));
         }
 
         List<EvaluatedMutant> evaluatedList = evaluateAllMutants(sources, mutants, challengeMode);
         evaluatedList.sort(Comparator.comparingInt(a -> a.index));
-        return formatResultJson(mutants.size(), evaluatedList, System.currentTimeMillis() - startTime);
+        return formatResultJson(mutants.size(), evaluatedList, System.currentTimeMillis() - startTime, baseline);
     }
 
     private static List<EvaluatedMutant> evaluateAllMutants(
@@ -237,7 +239,8 @@ final class MutationPipelineRunner {
     private static String formatResultJson(
         int totalMutants,
         List<EvaluatedMutant> evaluatedList,
-        long totalTimeMs
+        long totalTimeMs,
+        CompilerService.ExecutionResult baseline
     ) {
         int killedCount = 0;
         int stillbornCount = 0;
@@ -314,9 +317,13 @@ final class MutationPipelineRunner {
             "{\"isMutationRun\":true,\"baselinePassed\":true,\"totalMutants\":%d,\"validMutants\":%d,"
                 + "\"killedCount\":%d,\"survivedCount\":%d,\"stillbornCount\":%d,"
                 + "\"explicitKills\":%d,\"crashKills\":%d,\"timedOutCount\":%d,\"abortedCount\":%d,"
-                + "\"mutationScore\":%.1f,\"killMatrix\":%s,\"executionTimeMs\":%d,\"mutantResults\":[%s]}",
+                + "\"mutationScore\":%.1f,"
+                + "\"baselineExecutedTestCount\":%d,\"baselineSkippedCount\":%d,\"baselineAbortedCount\":%d,"
+                + "\"killMatrix\":%s,\"executionTimeMs\":%d,\"mutantResults\":[%s]}",
             totalMutants, validMutants, killedCount, survivedCount, stillbornCount,
             explicitKills, crashKills, timedOutCount, abortedCount,
-            score, killMatrixJson, totalTimeMs, mutantResultsJson);
+            score,
+            baseline.executedTestCount, baseline.skippedCount, baseline.abortedCount,
+            killMatrixJson, totalTimeMs, mutantResultsJson);
     }
 }
