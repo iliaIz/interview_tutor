@@ -19,7 +19,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class MutableClockFidelityTest {
@@ -44,23 +47,21 @@ public class MutableClockFidelityTest {
 
         CountDownLatch ready = new CountDownLatch(1);
         CountDownLatch go = new CountDownLatch(1);
-        AtomicReference<Instant> observed = new AtomicReference<>();
-        Thread reader = new Thread(() -> {
-            ready.countDown();
-            try {
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Instant> observed = pool.submit(() -> {
+                ready.countDown();
                 go.await();
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
-            observed.set(clock.instant());
-        }, "mutable-clock-reader");
-        reader.start();
-        ready.await();
-        clock.advanceMillis(5);
-        go.countDown();
-        reader.join(2000);
-        assertFalse(reader.isAlive(), "reader thread must terminate");
-        assertEquals(start.plusMillis(5), observed.get(), "state changes must be visible across threads");
+                return clock.instant();
+            });
+            ready.await();
+            clock.advanceMillis(5);
+            go.countDown();
+            assertEquals(start.plusMillis(5), observed.get(2, TimeUnit.SECONDS),
+                "state changes must be visible across threads");
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
