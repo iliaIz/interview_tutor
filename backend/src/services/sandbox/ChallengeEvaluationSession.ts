@@ -247,11 +247,11 @@ export class ChallengeEvaluationSession {
         const totalMutants = mutResult?.totalMutants ?? 0;
         const hasZeroMutants = totalMutants <= 0;
         const mutScore = hasZeroMutants ? 0 : (mutResult?.mutationScore ?? 0);
-        // Legacy engine results always carry an empty qualityFindings array (Gate 2 already ran here),
-        // so fall back to Gate 2 findings when the engine did not supply its own.
-        const engineFindings = Array.isArray(mutResult?.qualityFindings) ? mutResult.qualityFindings : [];
-        gate3QualityFindings = engineFindings.length > 0
-          ? engineFindings
+        // Only map Gate 2 findings when the engine omitted the field entirely. An explicit empty
+        // array from the legacy engine is intentional: the legacy contract must not carry
+        // compiler-grade qualityFindings in mutationScore (locked by T06 dual-contract test).
+        gate3QualityFindings = Array.isArray(mutResult?.qualityFindings)
+          ? mutResult.qualityFindings
           : mapGate2QualityFindings(staticVerdict);
         mutationScorePayload = {
           killedMutants: mutResult?.killedCount ?? 0,
