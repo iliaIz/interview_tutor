@@ -89,14 +89,15 @@ function mutant() {
   };
 }
 
-async function runEngine(testSource) {
+async function runEngine(testSource, gradingContract) {
   return JvmMutationEngine.execute({
     files: [
       { path: SERVICE_PATH, content: SERVICE },
       { path: TEST_PATH, content: testSource }
     ],
     mutants: [mutant()],
-    requiredScore: 80
+    requiredScore: 80,
+    ...(gradingContract ? { gradingContract } : {})
   });
 }
 
@@ -116,7 +117,9 @@ async function testGoldenGateRules() {
   assert(rawScan.violations.some((v) => v.severity === 'ERROR' && v.rule === 'CONSTANT_TAUTOLOGY'),
     `expected CONSTANT_TAUTOLOGY ERROR, got ${JSON.stringify(rawScan.violations)}`);
 
-  const rawResponse = await runEngine(RAW_TEST);
+  // Review-repair manifests are semantic_v2; the semantic engine reports ERROR findings
+  // through qualityFindings/hard gates instead of aborting before baseline execution.
+  const rawResponse = await runEngine(RAW_TEST, 'semantic_v2');
   assert.strictEqual(rawResponse.baselinePassed, true, `starter baseline failed: ${rawResponse.error}`);
   assert(rawResponse.mutationScore < 80, `weak starter score must be < 80, got ${rawResponse.mutationScore}`);
 

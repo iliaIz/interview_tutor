@@ -78,7 +78,8 @@ async function runPass(kata, pass, files) {
       challengeId: kata.id,
       files,
       mutants: kata.mutants,
-      requiredScore: required
+      requiredScore: required,
+      ...(kata.gradingContract ? { gradingContract: kata.gradingContract } : {})
     })
   );
   const latencyMs = Date.now() - startedAt;
