@@ -137,7 +137,7 @@ export const OracleDimensionSchema = Type.Union([
 ]);
 export type OracleDimension = Static<typeof OracleDimensionSchema>;
 
-export const CodingChallengeSchema = Type.Object({
+const CodingChallengeProperties = {
   id: Type.String({ minLength: 1 }),
   slug: Type.String({ minLength: 1 }),
   title: Type.String({ minLength: 1 }),
@@ -190,6 +190,29 @@ export const CodingChallengeSchema = Type.Object({
   socraticProbes: Type.Optional(Type.Array(SocraticProbeSchema)),
   barRaiserQuestions: Type.Optional(Type.Array(BarRaiserQuestionSchema)),
   structuralConstraints: Type.Optional(AstBytecodeConstraintSchema),
-  designPatternContext: Type.Optional(CodingChallengeDesignPatternContextSchema)
-});
-export type CodingChallenge = Static<typeof CodingChallengeSchema>;
+  designPatternContext: Type.Optional(CodingChallengeDesignPatternContextSchema),
+  starterTestMode: Type.Optional(Type.Literal('review_repair')),
+  assertionProbeRequired: Type.Optional(Type.Boolean()),
+  refactorResilienceProbe: Type.Optional(Type.Boolean())
+};
+
+const CodingChallengeObjectSchema = Type.Object(CodingChallengeProperties);
+
+/**
+ * Spec 74 4.1: `starterTestMode: 'review_repair'` is valid only when the manifest also
+ * declares `gradingContract: 'semantic_v2'` and `catalogTier: 'L3'`. All other combinations
+ * (including absent/false) fail closed while preserving legacy manifests unchanged.
+ */
+export const CodingChallengeSchema = Type.Union([
+  Type.Object({
+    ...CodingChallengeProperties,
+    starterTestMode: Type.Optional(Type.Never())
+  }),
+  Type.Object({
+    ...CodingChallengeProperties,
+    starterTestMode: Type.Literal('review_repair'),
+    gradingContract: Type.Literal('semantic_v2'),
+    catalogTier: Type.Literal('L3')
+  })
+]);
+export type CodingChallenge = Static<typeof CodingChallengeObjectSchema>;

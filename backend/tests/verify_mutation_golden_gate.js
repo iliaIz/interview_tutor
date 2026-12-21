@@ -31,9 +31,14 @@ const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngin
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
 const { loadMutationCatalogBaseline } = require('./mutation_catalog_baseline');
+const {
+  GOLDEN_SCORE,
+  stillbornCountOf,
+  survivedIdsOf,
+  evaluatePass
+} = require('./golden_gate_rules');
 
 const baseline = loadMutationCatalogBaseline();
-const GOLDEN_SCORE = 100;
 const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
 
 /** Overlays golden files onto the starter workspace by path: replace existing, append missing. */
@@ -43,26 +48,6 @@ function mergeReferenceSolution(workspaceFiles, referenceSolutionFiles) {
     byPath.set(golden.path, { path: golden.path, content: golden.content });
   }
   return [...byPath.values()];
-}
-
-function stillbornCountOf(response) {
-  if (typeof response.stillbornCount === 'number') return response.stillbornCount;
-  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').length;
-}
-
-function stillbornIdsOf(response) {
-  return (response.mutantResults || []).filter((m) => m.status === 'STILLBORN').map((m) => m.mutantId);
-}
-
-function survivedIdsOf(response) {
-  return (response.mutantResults || []).filter((m) => m.status === 'SURVIVED').map((m) => m.mutantId);
-}
-
-function scannerFailureDetail(scan) {
-  return scan.violations
-    .filter((v) => v.severity === 'ERROR')
-    .map((v) => `${v.rule}@${v.file}:${v.lineNumber} (${v.snippet})`)
-    .join('; ');
 }
 
 async function withWatchdog(label, factory) {
@@ -97,36 +82,11 @@ async function runPass(kata, pass, files) {
     })
   );
   const latencyMs = Date.now() - startedAt;
-  const failures = [];
-
-  if (!scan.isValid) {
-    failures.push(`[${pass}] scanner rejected suite: ${scannerFailureDetail(scan) || 'unknown ERROR'}`);
+  const result = evaluatePass({ kata, pass, scan, response, latencyMs });
+  for (const defect of result.expectedStarterDefects) {
+    console.log(`   [${kata.id}:starter] EXPECTED starter defect (review_repair): ${defect}`);
   }
-  if (!response.baselinePassed) {
-    failures.push(`[${pass}] baseline failed: ${response.error || 'baseline test suite does not pass'}`);
-  }
-  const stillborn = stillbornCountOf(response);
-  if (stillborn > 0) {
-    failures.push(`[${pass}] stillbornCount=${stillborn} (${stillbornIdsOf(response).join(', ')})`);
-  }
-
-  if (pass === 'starter') {
-    if (typeof required !== 'number') {
-      failures.push(`[${pass}] requiredMutationScore is not explicit on kata (got ${required})`);
-    } else if (!(response.mutationScore < required)) {
-      failures.push(`[${pass}] mutationScore=${response.mutationScore} must be < requiredMutationScore=${required}`);
-    }
-  } else if (response.mutationScore !== GOLDEN_SCORE) {
-    const survived = survivedIdsOf(response);
-    failures.push(`[${pass}] mutationScore=${response.mutationScore} must equal ${GOLDEN_SCORE}${survived.length ? ` (survived: ${survived.join(', ')})` : ''}`);
-  }
-
-  return {
-    pass,
-    latencyMs,
-    failures,
-    evidence: `score=${response.mutationScore}% killed=${response.killedCount}/${response.totalMutants} stillborn=${stillborn}`
-  };
+  return result;
 }
 
 function formatKataLine(entry, totalKatas) {
@@ -134,7 +94,10 @@ function formatKataLine(entry, totalKatas) {
   const starter = entry.passes.find((p) => p.pass === 'starter');
   const golden = entry.passes.find((p) => p.pass === 'golden');
   const fmt = (p) => (p ? `${p.latencyMs}ms ${p.evidence.split(' ')[0].replace('score=', '')}` : 'skipped');
-  return `[${String(entry.order).padStart(2, '0')}/${totalKatas}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}`;
+  const expected = starter && starter.expectedStarterDefects && starter.expectedStarterDefects.length
+    ? ` | expected starter defects: ${starter.expectedStarterDefects.join('; ')}`
+    : '';
+  return `[${String(entry.order).padStart(2, '0')}/${totalKatas}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}${expected}`;
 }
 
 function printSummary(results, totalLatencyMs, aborted, totalKatas) {
