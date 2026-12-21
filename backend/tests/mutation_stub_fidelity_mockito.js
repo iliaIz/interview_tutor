@@ -72,8 +72,8 @@ public class MockitoStrictnessFidelityTest {
     @Test
     public void stubLevelLenientSuppressesOnlyThatStubbing() {
         Collaborator c = strictMock();
-        Mockito.lenient().when(c.fetch("lazy")).thenReturn("L");
         Mockito.when(c.fetch("used")).thenReturn("U");
+        Mockito.lenient().doReturn("L").when(c).fetch("lazy");
         assertEquals("U", c.fetch("used"));
         Mockito.finishSession();
     }
@@ -143,8 +143,8 @@ public class MockitoSettingsExtensionFidelityTest {
             message = ex.getMessage();
         }
         assertTrue(threw, "strict session must reject unused inherited-strict stub");
-        assertTrue(message.contains("[v]"), message);
-        assertFalse(message.contains("[u]"), "lenient per-mock stub must be ignored: " + message);
+        assertTrue(message.contains("fetch(v)"), message);
+        assertFalse(message.contains("fetch(u)"), "lenient per-mock stub must be ignored: " + message);
     }
 }`
   }]);

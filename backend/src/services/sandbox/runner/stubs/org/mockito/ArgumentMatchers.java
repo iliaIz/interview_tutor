@@ -84,8 +84,10 @@ public class ArgumentMatchers {
     }
 
     public static <T> T assertArgMatches(Predicate<T> predicate, String description) {
-        Mockito.registerMatcher(new ArgumentMatcherAdapter<>(
-            argument -> predicate.test(argument), description != null ? description : "assertArgMatches(...)"));
+        final Predicate<T> check = predicate;
+        Mockito.registerMatcher(new ArgumentMatcherAdapter<T>(
+            (T argument) -> check.test(argument),
+            description != null ? description : "assertArgMatches(...)"));
         return null;
     }
 
