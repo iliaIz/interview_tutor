@@ -30,6 +30,7 @@ import {
 import type { TestQualityFinding } from './testQualityTypes';
 import { JvmMutationEngine } from './JvmMutationEngine';
 import { resolveManifestMutationDefaults } from './MutationContractResolver';
+import { evaluateAssertionProbeGate } from './AssertionProbeGate';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
 export interface TerminalEvaluationVerdict {
@@ -86,32 +87,20 @@ export class ChallengeEvaluationSession {
   }): EvaluationPipelineEvent {
     const mutEval = {
       compilationStatus: { isCompilable: true, syntaxErrors: params.sandboxResult.syntaxErrors || [] },
-      virtualExecutionResult: {
-        passCount: params.sandboxResult.passedCount || 0,
-        failCount: params.sandboxResult.failedCount || 0,
-        testCases: params.sandboxResult.testResults || []
-      },
+      virtualExecutionResult: { passCount: params.sandboxResult.passedCount || 0, failCount: params.sandboxResult.failedCount || 0, testCases: params.sandboxResult.testResults || [] },
       mutationScore: params.mutationScorePayload,
-      ...(params.qualityFindings && params.qualityFindings.length > 0
-        ? { qualityFindings: params.qualityFindings }
-        : {}),
+      ...(params.qualityFindings && params.qualityFindings.length > 0 ? { qualityFindings: params.qualityFindings } : {}),
       scoreBreakdown: { overallScore: params.score, summaryReview: params.errorMessage }
     };
     params.repo.persistSubmission({
-      challengeId: params.challengeId,
-      userId: params.userId,
-      files: params.files,
-      activePhase: params.activePhase,
-      status: 'FAILED',
-      score: params.score,
+      challengeId: params.challengeId, userId: params.userId, files: params.files, activePhase: params.activePhase,
+      status: 'FAILED', score: params.score,
       evaluation: { sandboxResult: params.sandboxResult, astViolations: params.astViolations, ...mutEval },
       timeSpentSeconds: params.timeSpentSeconds
     });
     this.terminalVerdict = { status: 'FAILED', score: params.score, evaluation: mutEval, timeSpentSeconds: params.timeSpentSeconds };
     return {
-      gate: 'MUTATION_TESTS',
-      status: 'FAILED',
-      progressPercent: 60,
+      gate: 'MUTATION_TESTS', status: 'FAILED', progressPercent: 60,
       payload: { mutationScore: params.mutationScorePayload, evaluation: mutEval, error: params.errorMessage },
       timestamp: Date.now()
     };
@@ -154,37 +143,38 @@ export class ChallengeEvaluationSession {
     const failedCount = sandboxResult.failedCount || 0;
     const totalCount = sandboxResult.testResults?.length || (passedCount + failedCount);
     const testResultsPayload: EvaluationTestResultsPayload = { passed: passedCount, failed: failedCount, total: totalCount };
-    const testsPassed = Boolean(sandboxResult.isCompilable && failedCount === 0 && sandboxResult.success);
+    const probeGate = evaluateAssertionProbeGate(manifest, sandboxResult);
+    const testsPassed = Boolean(sandboxResult.isCompilable && failedCount === 0 && sandboxResult.success && probeGate.passed);
 
     if (!testsPassed) {
       if (input.abortSignal?.aborted) return;
+      const probeFailed = !probeGate.passed && Boolean(sandboxResult.isCompilable && failedCount === 0 && sandboxResult.success);
       const failEval = {
         compilationStatus: { isCompilable: sandboxResult.isCompilable, syntaxErrors: sandboxResult.syntaxErrors || [] },
         virtualExecutionResult: { passCount: passedCount, failCount: failedCount, testCases: sandboxResult.testResults || [] },
-        scoreBreakdown: { overallScore: 0, summaryReview: sandboxResult.error || 'Решение не прошло тесты в JVM песочнице.' }
+        ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}),
+        scoreBreakdown: { overallScore: 0, summaryReview: probeFailed ? probeGate.error! : (sandboxResult.error || 'Решение не прошло тесты в JVM песочнице.') }
       };
-
-      repo.persistSubmission({
-        challengeId, userId, files, activePhase, status: 'FAILED', score: 0,
-        evaluation: failEval,
-        timeSpentSeconds
-      });
-
+      repo.persistSubmission({ challengeId, userId, files, activePhase, status: 'FAILED', score: 0, evaluation: failEval, timeSpentSeconds });
       this.terminalVerdict = { status: 'FAILED', score: 0, evaluation: failEval, timeSpentSeconds };
-
       yield {
         gate: 'JVM_UNIT_TESTS', status: 'FAILED', progressPercent: 20,
         payload: {
           testResults: testResultsPayload,
           evaluation: failEval,
-          error: sandboxResult.error || (sandboxResult.isCompilable ? `${failedCount} test(s) failed` : 'Compilation failed')
+          ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}),
+          ...(probeGate.code ? { code: probeGate.code } : {}),
+          error: probeFailed ? probeGate.error! : (sandboxResult.error || (sandboxResult.isCompilable ? `${failedCount} test(s) failed` : 'Compilation failed'))
         },
         timestamp: Date.now()
       };
       return;
     }
 
-    yield { gate: 'JVM_UNIT_TESTS', status: 'PASSED', progressPercent: 20, payload: { testResults: testResultsPayload }, timestamp: Date.now() };
+    yield {
+      gate: 'JVM_UNIT_TESTS', status: 'PASSED', progressPercent: 20, timestamp: Date.now(),
+      payload: { testResults: testResultsPayload, ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}) }
+    };
     if (input.abortSignal?.aborted) return;
 
     // Gate 2: AST_INVARIANTS & Static Analysis
@@ -257,6 +247,7 @@ export class ChallengeEvaluationSession {
           killedMutants: mutResult?.killedCount ?? 0,
           totalMutants,
           percentage: mutScore,
+          ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}),
           ...(mutResult?.gradingContract !== undefined ? { gradingContract: mutResult.gradingContract } : {}),
           ...(mutResult?.rawKillPercentage !== undefined ? { rawKillPercentage: mutResult.rawKillPercentage } : {}),
           ...(mutResult?.explicitKills !== undefined ? { explicitKills: mutResult.explicitKills } : {}),

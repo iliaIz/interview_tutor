@@ -1,4 +1,4 @@
-import type { CodingChallenge } from '@interview-prep/shared';
+import type { BaselineAssertionProbe, CodingChallenge } from '@interview-prep/shared';
 import type { SandboxExecutionRequest, SandboxExecutionResponse } from './JvmExecutionService';
 import type { MutationExecutionRequest, MutationExecutionResponse } from './JvmMutationEngine';
 import type { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
@@ -49,6 +49,7 @@ export interface EvaluationMutationScorePayload {
   warningPenalty?: number;
   killMatrix?: Record<string, string[]>;
   qualityFindings?: TestQualityFinding[];
+  assertionProbe?: BaselineAssertionProbe;
 }
 
 export interface EvaluationAiFeedbackPayload {
@@ -66,7 +67,8 @@ export interface EvaluationPipelinePayload {
   aiFeedback?: EvaluationAiFeedbackPayload;
   evaluation?: any;
   error?: string;
-  code?: 'ANALYSIS_UNAVAILABLE';
+  code?: 'ANALYSIS_UNAVAILABLE' | 'ASSERTION_SITES_UNEXECUTED' | 'ASSERTION_PROBE_UNAVAILABLE';
+  assertionProbe?: BaselineAssertionProbe;
   analysisStatus?: 'OK' | 'ANALYSIS_UNAVAILABLE';
   attempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
 }
@@ -131,6 +133,7 @@ export interface CanonicalPersistedEvaluation {
   analysisAttempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
   mutationScore?: EvaluationMutationScorePayload;
   qualityFindings?: TestQualityFinding[];
+  assertionProbe?: BaselineAssertionProbe;
   aiFeedback?: EvaluationAiFeedbackPayload;
   aiEvaluationResult?: EvaluationResult;
   scoreBreakdown: {

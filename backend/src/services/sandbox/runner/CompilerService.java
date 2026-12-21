@@ -67,6 +67,7 @@ public class CompilerService {
         public boolean raceConditionDetected;
         public int concurrentThreadsRan;
         public String staticSeamError;
+        public String assertionProbeJson;
 
         public String toJson() {
             StringBuilder json = new StringBuilder();
@@ -108,7 +109,11 @@ public class CompilerService {
 
             json.append("],\"concurrencyDiagnostics\":{\"concurrentThreadsRan\":").append(concurrentThreadsRan)
                 .append(",\"deadlockDetected\":").append(deadlockDetected)
-                .append(",\"raceConditionDetected\":").append(raceConditionDetected).append("}}");
+                .append(",\"raceConditionDetected\":").append(raceConditionDetected).append("}");
+            if (assertionProbeJson != null) {
+                json.append(",\"assertionProbe\":").append(assertionProbeJson);
+            }
+            json.append("}");
             return json.toString();
         }
     }
@@ -143,6 +148,35 @@ public class CompilerService {
         boolean isMutationPipeline,
         String challengeMode,
         String exemptFileKey
+    ) {
+        if (isMutationPipeline || exemptFileKey != null) {
+            return runCompilationAndTestsInternal(sources, isMutationPipeline, challengeMode, exemptFileKey, null);
+        }
+        AssertionProbeInstrumenter.Result probe = AssertionProbeInstrumenter.instrument(sources);
+        if (!probe.ok) {
+            ExecutionResult original = runCompilationAndTestsInternal(sources, false, challengeMode, null, null);
+            if (original.isCompilable) {
+                original.assertionProbeJson = AssertionProbeInstrumenter.unavailableJson(probe.error);
+            }
+            return original;
+        }
+        ExecutionResult instrumented = runCompilationAndTestsInternal(
+            probe.sources, false, challengeMode, null, probe.sites
+        );
+        if (instrumented.isCompilable) return instrumented;
+        ExecutionResult original = runCompilationAndTestsInternal(sources, false, challengeMode, null, null);
+        if (original.isCompilable) {
+            original.assertionProbeJson = AssertionProbeInstrumenter.unavailableJson("ASSERTION_PROBE_COMPILE_FAILED");
+        }
+        return original;
+    }
+
+    private static ExecutionResult runCompilationAndTestsInternal(
+        Map<String, String> sources,
+        boolean isMutationPipeline,
+        String challengeMode,
+        String exemptFileKey,
+        List<AssertionProbeInstrumenter.Site> probeSites
     ) {
         ExecutionResult res = new ExecutionResult();
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
@@ -258,6 +292,9 @@ public class CompilerService {
         res.deadlockDetected = deadlockDetected.get();
         res.raceConditionDetected = raceConditionDetected.get();
         res.concurrentThreadsRan = concurrentThreadsRan.get();
+        if (probeSites != null) {
+            res.assertionProbeJson = AssertionProbeInstrumenter.collectProbeJson(classLoader, probeSites);
+        }
         return res;
     }
 

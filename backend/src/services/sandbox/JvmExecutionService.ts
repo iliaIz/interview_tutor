@@ -8,7 +8,9 @@ import {
   MutationExecutionResponse
 } from './JvmMutationEngine';
 import { TestQualityViolation } from './TestQualityScanner';
+import type { AssertionSiteProbe, BaselineAssertionProbe } from '@interview-prep/shared';
 
+export type { AssertionSiteProbe, BaselineAssertionProbe };
 export {
   MutantDefinition,
   MutantResult,
@@ -54,6 +56,7 @@ export interface SandboxExecutionResponse {
   concurrencyHarness?: ConcurrencyReport;
   syntaxErrors?: Array<{ lineNumber: number; errorMessage: string }>;
   securityViolations?: SecurityViolation[];
+  assertionProbe?: BaselineAssertionProbe;
   error?: string;
 }
 
@@ -136,6 +139,7 @@ export class JvmExecutionService {
         testResults: parsed.testResults || [],
         concurrencyHarness,
         syntaxErrors: parsed.syntaxErrors,
+        assertionProbe: parsed.assertionProbe,
         error: parsed.error
       };
     } catch {
