@@ -1,4 +1,5 @@
 const { JvmExecutionService } = require('../dist/services/sandbox/JvmExecutionService');
+const { runTimeStubFidelitySuite } = require('./mutation_stub_fidelity_time');
 
 /**
  * JVM stub fidelity suite (Spec 66 T4 / #248).
@@ -345,6 +346,8 @@ public class MockMvcAdviceResilienceTest {
     }
 }`
   }]);
+
+  await runTimeStubFidelitySuite(harness);
 }
 
 module.exports = { runStubFidelitySuite };
