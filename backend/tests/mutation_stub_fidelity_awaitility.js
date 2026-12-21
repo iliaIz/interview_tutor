@@ -196,6 +196,14 @@ public class AwaitilityExceptionTest {
         assertTrue(ex.getMessage().contains("assert-timeout"), ex.getMessage());
         assertTrue(ex.getMessage().contains("70"), ex.getMessage());
     }
+
+    @Test
+    public void timeoutIsCatchableAsAssertionErrorForLegacyKatas() {
+        AssertionError caught = assertThrows(AssertionError.class, () ->
+            await().atMost(Duration.ofMillis(50)).pollInterval(Duration.ofMillis(5))
+                .until(() -> false));
+        assertTrue(caught instanceof ConditionTimeoutException, "type=" + caught.getClass());
+    }
 }`
   }]);
 
