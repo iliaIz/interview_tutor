@@ -1,21 +1,28 @@
 package org.mockito;
 
-import org.mockito.MockitoExecutionContext.Invocation;
+import org.mockito.ArgumentMatchers.Matcher;
 import org.mockito.MockitoExecutionContext.MockState;
-import org.mockito.MockitoExecutionContext.OngoingStubbing;
 import org.mockito.MockitoExecutionContext.StubContext;
-import org.mockito.MockitoExecutionContext.Stubber;
+import org.mockito.MockitoExecutionContext.Stubbing;
+import org.mockito.exceptions.verification.UnnecessaryStubbingException;
+import org.mockito.quality.Strictness;
+import org.mockito.stubbing.Answer;
+import org.mockito.stubbing.LenientStubber;
+import org.mockito.stubbing.OngoingStubbing;
+import org.mockito.stubbing.Stubber;
 import org.mockito.verification.VerificationMode;
 import java.lang.reflect.*;
 import java.util.*;
 
 /**
  * Thin facade of the in-memory Mockito stub. State lives in MockitoExecutionContext
- * (ThreadLocal-scoped), verification algorithms in MockitoVerificationEngine.
+ * (ThreadLocal-scoped), invocation routing in MockitoDispatch, verification algorithms
+ * in MockitoVerificationEngine.
  */
 public class Mockito extends ArgumentMatchers {
 
     public static final int CALLS_REAL_METHODS = 1;
+    public static final int RETURNS_DEFAULTS = 0;
 
     private static MockitoExecutionContext ctx() {
         return MockitoExecutionContext.current();
@@ -29,142 +36,205 @@ public class Mockito extends ArgumentMatchers {
         ctx().captor = captor;
     }
 
-    @SuppressWarnings("unchecked")
+    public static void beginSession(Strictness strictness) {
+        MockitoExecutionContext context = ctx();
+        context.sessionStrictness = strictness != null ? strictness : Strictness.WARN;
+        context.sessionActive = true;
+        context.sessionFinished = false;
+    }
+
+    public static void ensureSession() {
+        MockitoExecutionContext context = ctx();
+        if (!context.sessionActive) {
+            context.sessionStrictness = Strictness.WARN;
+            context.sessionActive = true;
+            context.sessionFinished = false;
+        }
+    }
+
+    public static void finishSession() {
+        MockitoExecutionContext context = ctx();
+        if (context.sessionFinished) return;
+        context.sessionFinished = true;
+        List<String> unused = new ArrayList<>();
+        for (Map.Entry<Object, MockState> entry : context.mockStates.entrySet()) {
+            MockState state = entry.getValue();
+            Strictness effective = state.strictness != null ? state.strictness : context.sessionStrictness;
+            if (effective != Strictness.STRICT_STUBS) continue;
+            for (Map.Entry<Method, List<Stubbing>> stubEntry : state.stubs.entrySet()) {
+                for (Stubbing stub : stubEntry.getValue()) {
+                    if (!stub.used && !stub.lenient) {
+                        unused.add(describeStub(stubEntry.getKey(), stub));
+                    }
+                }
+            }
+        }
+        if (!unused.isEmpty()) {
+            throw new UnnecessaryStubbingException(
+                "Unnecessary stubbing detected on strict mock(s): " + String.join("; ", unused));
+        }
+    }
+
+    private static String describeStub(Method method, Stubbing stub) {
+        StringBuilder sb = new StringBuilder(method.getName()).append("(");
+        int count = Math.max(stub.expectedArgs.length, stub.matchers.size());
+        for (int i = 0; i < count; i++) {
+            if (i > 0) sb.append(", ");
+            if (i < stub.matchers.size()) sb.append(stub.matchers.get(i).describe());
+            else sb.append(stub.expectedArgs[i]);
+        }
+        return sb.append(")").toString();
+    }
+
+    public static MockSettings withSettings() {
+        return new MockSettings();
+    }
+
+    public static LenientStubber lenient() {
+        return new MockitoDsl.LenientStubberImpl();
+    }
+
     public static <T> T mock(Class<T> classToMock) {
-        return mock(classToMock, 0);
+        return mock(classToMock, (MockSettings) null);
+    }
+
+    public static <T> T mock(Class<T> classToMock, int answer) {
+        return mock(classToMock, (MockSettings) null);
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static <T> T mock(Class<T> classToMock, Answer answer) {
+        return mock(classToMock, withSettings().defaultAnswer(answer));
+    }
+
+    public static <T> T mock(Class<T> classToMock, String name) {
+        return mock(classToMock, withSettings().name(name));
+    }
+
+    @SafeVarargs
+    public static <T> T mock(Class<T> classToMock, Class<?>... extraInterfaces) {
+        return mock(classToMock, withSettings().extraInterfaces(extraInterfaces));
     }
 
     @SuppressWarnings("unchecked")
-    public static <T> T mock(Class<T> classToMock, int answer) {
-        if (!classToMock.isInterface()) {
+    public static <T> T mock(Class<T> classToMock, MockSettings settings) {
+        if (!classToMock.isInterface() && (settings == null || settings.spiedInstance == null)) {
             try {
                 Constructor<T> ctor = classToMock.getDeclaredConstructor();
                 ctor.setAccessible(true);
-                return spy(ctor.newInstance());
+                return spyWithSettings(ctor.newInstance(), settings);
             } catch (Exception ignored) {
                 // abstract or no default ctor: fall through to a dynamic proxy
             }
         }
-        InvocationHandler handler = (proxy, method, args) -> handleInvocation(proxy, method, args);
-        T proxy = (T) Proxy.newProxyInstance(
-            classToMock.getClassLoader() != null ? classToMock.getClassLoader() : Mockito.class.getClassLoader(),
-            new Class<?>[]{classToMock},
-            handler
-        );
-        ctx().mockStates.put(proxy, new MockState(null, false));
-        return proxy;
+        if (settings != null && settings.spiedInstance != null) {
+            return spyWithSettings((T) settings.spiedInstance, settings);
+        }
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
+        collectInterfaces(classToMock, interfaces);
+        if (settings != null && settings.extraInterfaces != null) {
+            for (Class<?> extra : settings.extraInterfaces) {
+                if (extra != null && extra.isInterface()) collectInterfaces(extra, interfaces);
+            }
+        }
+        return (T) createProxy(classToMock.getClassLoader(), interfaces, null, false, settings);
     }
 
     @SuppressWarnings("unchecked")
     public static <T> T spy(T instance) {
+        return spyWithSettings(instance, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T spyWithSettings(T instance, MockSettings settings) {
         if (instance == null) return null;
         Class<?> clazz = instance.getClass();
-        if (clazz.getInterfaces().length > 0) {
-            InvocationHandler handler = (proxy, method, args) -> handleInvocation(proxy, method, args);
-            T proxy = (T) Proxy.newProxyInstance(clazz.getClassLoader(), clazz.getInterfaces(), handler);
-            ctx().mockStates.put(proxy, new MockState(instance, true));
-            return proxy;
+        Set<Class<?>> interfaces = new LinkedHashSet<>();
+        collectInterfaces(clazz, interfaces);
+        if (settings != null && settings.extraInterfaces != null) {
+            for (Class<?> extra : settings.extraInterfaces) {
+                if (extra != null && extra.isInterface()) collectInterfaces(extra, interfaces);
+            }
         }
-        ctx().mockStates.put(instance, new MockState(instance, true));
+        if (!interfaces.isEmpty()) {
+            ClassLoader loader = clazz.getClassLoader() != null ? clazz.getClassLoader() : Mockito.class.getClassLoader();
+            return (T) createProxy(loader, interfaces, instance, true, settings);
+        }
+        MockState state = new MockState(instance, true);
+        applySettings(state, settings);
+        ctx().mockStates.put(instance, state);
         return instance;
     }
 
-    public static Object handleInvocation(Object mock, Method method, Object[] args) throws Throwable {
-        if (method.getName().equals("equals")) {
-            return mock == (args != null && args.length > 0 ? args[0] : null);
-        }
-        if (method.getName().equals("hashCode")) {
-            return System.identityHashCode(mock);
-        }
-        if (method.getName().equals("toString")) {
-            return "Mock<" + method.getDeclaringClass().getSimpleName() + ">";
-        }
-
-        MockitoExecutionContext context = ctx();
-        MockState state = context.mockStates.computeIfAbsent(mock, k -> new MockState(null, false));
-        List<Matcher> matchers = new ArrayList<>(context.matchers);
-        context.matchers.clear();
-        ArgumentCaptor<?> captor = context.captor;
-        context.captor = null;
-
-        if (context.verifyContext != null) {
-            MockitoExecutionContext.VerificationContext vCtx = context.verifyContext;
-            context.verifyContext = null;
-            if (vCtx.inOrderState != null) {
-                MockitoVerificationEngine.verifyInOrderCall(vCtx, method, args, matchers, captor);
-            } else {
-                MockitoVerificationEngine.verifyCall(vCtx, state, method, args, matchers, captor);
+    private static void collectInterfaces(Class<?> type, Set<Class<?>> out) {
+        if (type == null) return;
+        if (type.isInterface()) {
+            if (out.add(type)) {
+                for (Class<?> parent : type.getInterfaces()) collectInterfaces(parent, out);
             }
-            return defaultValueFor(method.getReturnType());
+            return;
         }
-
-        if (context.stubContext != null) {
-            StubContext sCtx = context.stubContext;
-            context.stubContext = null;
-            MockitoExecutionContext.Stubbing stub = new MockitoExecutionContext.Stubbing();
-            stub.returnValue = sCtx.value;
-            stub.throwable = sCtx.throwable;
-            stub.isThrow = sCtx.isThrow;
-            state.stubs.computeIfAbsent(method, m -> new ArrayList<>()).add(stub);
-            return defaultValueFor(method.getReturnType());
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Class<?> implemented : current.getInterfaces()) collectInterfaces(implemented, out);
         }
-
-        Invocation inv = new Invocation(mock, method, args);
-        state.invocations.add(inv);
-        context.globalInvocations.add(inv);
-        context.lastInvocation = inv;
-
-        List<MockitoExecutionContext.Stubbing> stubList = state.stubs.get(method);
-        if (stubList == null) {
-            for (Map.Entry<Method, List<MockitoExecutionContext.Stubbing>> entry : state.stubs.entrySet()) {
-                if (entry.getKey().getName().equals(method.getName())
-                    && entry.getKey().getParameterCount() == method.getParameterCount()) {
-                    stubList = entry.getValue();
-                    break;
-                }
-            }
-        }
-        if (stubList != null && !stubList.isEmpty()) {
-            MockitoExecutionContext.Stubbing stub = stubList.size() > 1 ? stubList.remove(0) : stubList.get(0);
-            if (stub.isThrow) throw stub.throwable;
-            return stub.returnValue;
-        }
-
-        if (state.isSpy && state.targetInstance != null && state.targetInstance != mock) {
-            try {
-                method.setAccessible(true);
-                return method.invoke(state.targetInstance, args);
-            } catch (InvocationTargetException ite) {
-                throw ite.getCause();
-            }
-        }
-
-        return defaultValueFor(method.getReturnType());
     }
 
-    private static Object defaultValueFor(Class<?> type) {
-        if (type == boolean.class) return false;
-        if (type == int.class) return 0;
-        if (type == long.class) return 0L;
-        if (type == double.class) return 0.0;
-        if (type == float.class) return 0.0f;
-        if (type == Optional.class) return Optional.empty();
-        if (type == List.class) return new ArrayList<>();
-        if (type == Set.class) return new HashSet<>();
-        if (type == Map.class) return new HashMap<>();
-        return null;
+    private static Object createProxy(ClassLoader loader, Set<Class<?>> interfaces,
+                                      Object target, boolean isSpy, MockSettings settings) {
+        Class<?>[] ifaceArray = interfaces.toArray(new Class<?>[0]);
+        InvocationHandler handler = (proxy, method, args) -> handleInvocation(proxy, method, args);
+        Object proxy = Proxy.newProxyInstance(
+            loader != null ? loader : Mockito.class.getClassLoader(), ifaceArray, handler);
+        MockState state = new MockState(target, isSpy);
+        applySettings(state, settings);
+        ctx().mockStates.put(proxy, state);
+        return proxy;
+    }
+
+    private static void applySettings(MockState state, MockSettings settings) {
+        if (settings == null) return;
+        state.strictness = settings.strictness;
+        state.defaultAnswer = settings.defaultAnswer;
+        state.name = settings.name;
+    }
+
+    public static Object handleInvocation(Object mock, Method method, Object[] args) throws Throwable {
+        return MockitoDispatch.handle(mock, method, args);
     }
 
     public static <T> OngoingStubbing<T> when(T methodCall) {
-        return new OngoingStubbing<>(ctx().lastInvocation);
+        return new MockitoDsl.OngoingStubbing<>(ctx().lastInvocation);
     }
 
     public static Stubber doReturn(Object value) {
-        return new Stubber(value, null, false);
+        return new MockitoDsl.Stubber(false).doReturn(value);
     }
 
-    public static Stubber doThrow(Throwable throwable) {
-        return new Stubber(null, throwable, true);
+    public static Stubber doThrow(Throwable... throwables) {
+        return new MockitoDsl.Stubber(false).doThrow(throwables);
+    }
+
+    public static Stubber doThrow(Class<? extends Throwable> throwableType) {
+        return new MockitoDsl.Stubber(false).doThrow(throwableType);
+    }
+
+    @SafeVarargs
+    public static final Stubber doThrow(Class<? extends Throwable> throwableType,
+                                        Class<? extends Throwable>... nextThrowableTypes) {
+        return new MockitoDsl.Stubber(false).doThrow(throwableType, nextThrowableTypes);
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static Stubber doAnswer(Answer answer) {
+        return new MockitoDsl.Stubber(false).doAnswer(answer);
+    }
+
+    public static Stubber doNothing() {
+        return new MockitoDsl.Stubber(false).doNothing();
+    }
+
+    public static Stubber doCallRealMethod() {
+        return new MockitoDsl.Stubber(false).doCallRealMethod();
     }
 
     public static <T> T verify(T mock) {
@@ -192,6 +262,20 @@ public class Mockito extends ArgumentMatchers {
 
     public static VerificationMode times(int wantedNumberOfInvocations) {
         return () -> wantedNumberOfInvocations;
+    }
+
+    public static VerificationMode calls(int wantedNumberOfInvocations) {
+        return new VerificationMode() {
+            @Override
+            public int getTimes() {
+                return wantedNumberOfInvocations;
+            }
+
+            @Override
+            public boolean isNonGreedy() {
+                return true;
+            }
+        };
     }
 
     public static VerificationMode never() {
@@ -247,10 +331,10 @@ public class Mockito extends ArgumentMatchers {
     public static void recordStubMethod(Object mock, String methodName) {
         MockitoExecutionContext context = ctx();
         StubContext sCtx = context.stubContext;
-        if (sCtx != null) {
+        if (sCtx != null && !sCtx.actions.isEmpty()) {
             context.stubContext = null;
             MockState state = context.mockStates.computeIfAbsent(mock, k -> new MockState(mock, true));
-            state.methodNameStubs.put(methodName, sCtx.value);
+            state.methodNameStubs.put(methodName, sCtx.actions.get(0).returnValue);
         }
     }
 
@@ -262,6 +346,9 @@ public class Mockito extends ArgumentMatchers {
     public static Object getStub(Object mock, String methodName) {
         MockState state = ctx().mockStates.get(mock);
         return state != null ? state.methodNameStubs.get(methodName) : null;
+    }
+
+    public static void validateMockitoUsage() {
     }
 
     public static void reset() {

@@ -1,13 +1,16 @@
 package org.mockito;
 
 import org.mockito.ArgumentMatchers.Matcher;
+import org.mockito.quality.Strictness;
+import org.mockito.stubbing.Answer;
 import java.lang.reflect.Method;
 import java.util.*;
 
 /**
- * Per-thread execution state and DSL value objects for the in-memory Mockito stub.
+ * Per-thread execution state and model objects for the in-memory Mockito stub.
  * Every mutable collection is ThreadLocal-scoped: Mockito.reset() in one thread must
  * never wipe mocks, stubs or static overrides observed by sibling mutant threads.
+ * Fluent stubbing DSL implementations live in {@link MockitoDsl}.
  */
 public final class MockitoExecutionContext {
 
@@ -23,6 +26,10 @@ public final class MockitoExecutionContext {
     Invocation lastInvocation;
     final Map<Class<?>, Object> staticOverrides = new HashMap<>();
     final Map<Class<?>, Integer> staticAnswers = new HashMap<>();
+    Strictness sessionStrictness = Strictness.WARN;
+    boolean sessionActive = false;
+    boolean sessionFinished = false;
+    boolean lenientNextStubbing = false;
 
     private MockitoExecutionContext() {
     }
@@ -43,6 +50,10 @@ public final class MockitoExecutionContext {
         ctx.lastInvocation = null;
         ctx.staticOverrides.clear();
         ctx.staticAnswers.clear();
+        ctx.sessionStrictness = Strictness.WARN;
+        ctx.sessionActive = false;
+        ctx.sessionFinished = false;
+        ctx.lenientNextStubbing = false;
     }
 
     public static class Invocation {
@@ -50,6 +61,7 @@ public final class MockitoExecutionContext {
         public final Method method;
         public final Object[] args;
         public final long timestamp;
+        public final List<Matcher> matchers = new ArrayList<>();
 
         public Invocation(Object mock, Method method, Object[] args) {
             this.mock = mock;
@@ -63,6 +75,30 @@ public final class MockitoExecutionContext {
         public Object returnValue;
         public Throwable throwable;
         public boolean isThrow;
+        @SuppressWarnings("rawtypes")
+        public Answer answer;
+        public boolean isAnswer;
+        public boolean callRealMethod;
+        public boolean isNothing;
+        public boolean lenient;
+        public boolean used;
+        public Object[] expectedArgs = new Object[0];
+        public final List<Matcher> matchers = new ArrayList<>();
+
+        public Stubbing copyFor(Object[] args, List<Matcher> expectedMatchers, boolean lenientFlag) {
+            Stubbing s = new Stubbing();
+            s.returnValue = returnValue;
+            s.throwable = throwable;
+            s.isThrow = isThrow;
+            s.answer = answer;
+            s.isAnswer = isAnswer;
+            s.callRealMethod = callRealMethod;
+            s.isNothing = isNothing;
+            s.lenient = lenientFlag || lenient;
+            s.expectedArgs = args != null ? args.clone() : new Object[0];
+            if (expectedMatchers != null) s.matchers.addAll(expectedMatchers);
+            return s;
+        }
     }
 
     public static class MockState {
@@ -70,8 +106,13 @@ public final class MockitoExecutionContext {
         public final Set<Invocation> verifiedInvocations = Collections.newSetFromMap(new IdentityHashMap<>());
         public final Map<Method, List<Stubbing>> stubs = new HashMap<>();
         public final Map<String, Object> methodNameStubs = new HashMap<>();
+        public final Map<String, Object> nestedSpies = new HashMap<>();
         public final Object targetInstance;
         public boolean isSpy;
+        public Strictness strictness;
+        @SuppressWarnings("rawtypes")
+        public Answer defaultAnswer;
+        public String name;
 
         public MockState(Object targetInstance, boolean isSpy) {
             this.targetInstance = targetInstance;
@@ -103,80 +144,12 @@ public final class MockitoExecutionContext {
     }
 
     public static class StubContext {
-        final Object value;
-        final Throwable throwable;
-        final boolean isThrow;
+        final List<Stubbing> actions;
+        final boolean lenient;
 
-        public StubContext(Object value, Throwable throwable, boolean isThrow) {
-            this.value = value;
-            this.throwable = throwable;
-            this.isThrow = isThrow;
-        }
-    }
-
-    public static class OngoingStubbing<T> {
-        private final Invocation invocation;
-        private final MockState targetState;
-
-        public OngoingStubbing(Invocation invocation) {
-            this.invocation = invocation;
-            MockitoExecutionContext ctx = current();
-            MockState found = null;
-            if (invocation != null) {
-                for (MockState state : ctx.mockStates.values()) {
-                    if (state.invocations.contains(invocation)) {
-                        found = state;
-                        state.invocations.remove(invocation);
-                        ctx.globalInvocations.remove(invocation);
-                        break;
-                    }
-                }
-            }
-            this.targetState = found;
-        }
-
-        public OngoingStubbing<T> thenReturn(T value) {
-            if (targetState != null && invocation != null) {
-                Stubbing stub = new Stubbing();
-                stub.returnValue = value;
-                targetState.stubs.computeIfAbsent(invocation.method, m -> new ArrayList<>()).add(stub);
-            }
-            return this;
-        }
-
-        public OngoingStubbing<T> thenThrow(Throwable throwable) {
-            if (targetState != null && invocation != null) {
-                Stubbing stub = new Stubbing();
-                stub.throwable = throwable;
-                stub.isThrow = true;
-                targetState.stubs.computeIfAbsent(invocation.method, m -> new ArrayList<>()).add(stub);
-            }
-            return this;
-        }
-
-        public OngoingStubbing<T> thenThrow(Class<? extends Throwable> throwableType) {
-            try {
-                return thenThrow(throwableType.getDeclaredConstructor().newInstance());
-            } catch (Exception e) {
-                return thenThrow(new RuntimeException("Stubbed exception of type " + throwableType.getName()));
-            }
-        }
-    }
-
-    public static class Stubber {
-        private final Object value;
-        private final Throwable throwable;
-        private final boolean isThrow;
-
-        public Stubber(Object value, Throwable throwable, boolean isThrow) {
-            this.value = value;
-            this.throwable = throwable;
-            this.isThrow = isThrow;
-        }
-
-        public <T> T when(T mock) {
-            current().stubContext = new StubContext(value, throwable, isThrow);
-            return mock;
+        public StubContext(List<Stubbing> actions, boolean lenient) {
+            this.actions = actions;
+            this.lenient = lenient;
         }
     }
 }

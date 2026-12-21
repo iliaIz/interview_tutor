@@ -154,11 +154,26 @@ final class TestMethodSupport {
         ClassLoader classLoader,
         ConcurrencyHarnessGuard.ThrowingRunnable testBody
     ) throws Throwable {
+        runWithLifecycle(scopes, classLoader, null, testBody);
+    }
+
+    static void runWithLifecycle(
+        List<LifecycleScope> scopes,
+        ClassLoader classLoader,
+        Method testMethod,
+        ConcurrencyHarnessGuard.ThrowingRunnable testBody
+    ) throws Throwable {
         Throwable primaryError = null;
         try { org.mockito.Mockito.reset(); } catch (Throwable ignored) {}
         try {
+            try { org.mockito.Mockito.ensureSession(); } catch (Throwable ignored) {}
             for (LifecycleScope scope : scopes) {
                 SpringTestInjector.injectLifecycleHelpers(scope.instance, scope.testClass, classLoader);
+            }
+            org.mockito.junit.jupiter.MockitoSettings methodSettings =
+                testMethod != null ? testMethod.getAnnotation(org.mockito.junit.jupiter.MockitoSettings.class) : null;
+            if (methodSettings != null) {
+                org.mockito.Mockito.beginSession(methodSettings.strictness());
             }
             for (LifecycleScope scope : scopes) {
                 for (Method bm : scope.beforeEachMethods) {
@@ -179,6 +194,13 @@ final class TestMethodSupport {
                             primaryError = unwrapInvocation(t);
                         }
                     }
+                }
+            }
+            try {
+                org.mockito.Mockito.finishSession();
+            } catch (Throwable t) {
+                if (primaryError == null) {
+                    primaryError = unwrapInvocation(t);
                 }
             }
             try { org.mockito.Mockito.reset(); } catch (Throwable ignored) {}
@@ -232,7 +254,7 @@ final class TestMethodSupport {
                 testRes.put("testName", testDisplayName + " -> " + dt.getDisplayName());
                 long dtStart = System.currentTimeMillis();
                 ConcurrencyHarnessGuard.ExecutionOutcome outcome = ConcurrencyHarnessGuard.executeBounded(
-                    () -> runWithLifecycle(scopes, classLoader, () -> dt.getExecutable().execute()),
+                    () -> runWithLifecycle(scopes, classLoader, method, () -> dt.getExecutable().execute()),
                     2500L, deadlockDetected
                 );
                 recordOutcome(testRes, outcome, res, dtStart);

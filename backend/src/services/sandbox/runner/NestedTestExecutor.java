@@ -208,7 +208,7 @@ final class NestedTestExecutor {
             () -> {
                 List<TestMethodSupport.LifecycleScope> scopes = TestMethodSupport.instantiateScopeChain(classChain);
                 Object inst = scopes.get(scopes.size() - 1).instance;
-                TestMethodSupport.runWithLifecycle(scopes, ctx.classLoader,
+                TestMethodSupport.runWithLifecycle(scopes, ctx.classLoader, method,
                     () -> { if (args == null) method.invoke(inst); else method.invoke(inst, args); });
             },
             TEST_TIMEOUT_MS,

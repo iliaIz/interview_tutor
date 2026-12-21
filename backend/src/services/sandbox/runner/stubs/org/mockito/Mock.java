@@ -7,4 +7,12 @@ import java.lang.annotation.Target;
 
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 @Retention(RetentionPolicy.RUNTIME)
-public @interface Mock {}
+public @interface Mock {
+    Strictness strictness() default Strictness.WARN;
+
+    enum Strictness {
+        STRICT_STUBS,
+        LENIENT,
+        WARN
+    }
+}
