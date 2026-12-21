@@ -38,6 +38,8 @@
     "test:tutor:normalizers": "node tests/test_polymorphic_tutor_normalizers.js && node tests/test_polymorphic_prompt_builder.js && node tests/verify_practice_tutor.js && node tests/test_practice_tutor_routes.js && node tests/test_challenge_ground_truth_service.js",
     "test:practice:mutation-challenges": "node tests/verify_all_mutation_challenges.js",
     "test:practice:mutation-golden": "node tests/verify_mutation_golden_gate.js",
+    "pretest:practice:authoring-gates": "npm run build",
+    "test:practice:authoring-gates": "node tests/verify_kata_authoring_gates.js",
     "test:practice:mutation-baselines": "node tests/verify_mutation_baselines.js",
     "test:practice:mutation-representation": "node tests/measure_mutation_representation.js",
     "test:practice:jfr-pinning": "node tests/test_jfr_pinning_monitor.js",

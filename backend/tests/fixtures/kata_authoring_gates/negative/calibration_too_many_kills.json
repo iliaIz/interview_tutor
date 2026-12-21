@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_financial_tx_validator",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+        "content": "package com.assessment.fintech;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation boundary matrix\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\",\n        \"0.00, RUB, 500.00, false\",\n        \"-1.00, USD, 500.00, false\",\n        \"10000.00, USD, 20000.00, true\",\n        \"100.00, RUB, 101.00, true\",\n        \"100.00, RUB, 100.99, false\",\n        \"100.00, GBP, 500.00, false\",\n        \"100.00, RUB, 100.50, false\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_tx_01_zero_boundary",
+      "mutant_tx_02_max_limit_boundary",
+      "mutant_tx_03_fee_math",
+      "mutant_tx_04_currency_negate",
+      "mutant_tx_05_balance_omission"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "package com.assessment.fintech;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation boundary matrix\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\",\n        \"0.00, RUB, 500.00, false\",\n        \"-1.00, USD, 500.00, false\",\n        \"10000.00, USD, 20000.00, true\",\n        \"100.00, RUB, 101.00, true\",\n        \"100.00, RUB, 100.99, false\",\n        \"100.00, GBP, 500.00, false\",\n        \"100.00, RUB, 100.50, false\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "expectedFailureReason": "CALIBRATION_TOO_MANY_KILLS",
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+        "content": "package com.assessment.fintech;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation boundary matrix\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\",\n        \"0.00, RUB, 500.00, false\",\n        \"-1.00, USD, 500.00, false\",\n        \"10000.00, USD, 20000.00, true\",\n        \"100.00, RUB, 101.00, true\",\n        \"100.00, RUB, 100.99, false\",\n        \"100.00, GBP, 500.00, false\",\n        \"100.00, RUB, 100.50, false\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 95,
+    "evidence": "jacoco offline branch report 2026-12-21 (recorded for negative control)"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_01_scalar_assertions",
+  "expectedFailureReason": "CALIBRATION_COVERAGE_TOO_LOW",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    public void witnessConfirmsExactDiscountedPrice() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertThat(result).isEqualByComparingTo(new BigDecimal(\"90.00\"));\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": ["mutant_prim_01_math", "mutant_prim_01_return_zero"]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    public void goldenConfirmsExactDiscountedPrice() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertThat(result).isEqualByComparingTo(new BigDecimal(\"90.00\"));\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_math_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.junit.jupiter.api.Assertions.assertTrue;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    public void weakUpperBoundOnly() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertTrue(result.compareTo(new BigDecimal(\"100.00\")) < 0);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_zero_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.junit.jupiter.api.Assertions.assertTrue;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    public void weakLowerBoundOnly() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertTrue(result.compareTo(new BigDecimal(\"50.00\")) > 0);\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    public void weakStarterAssertsOnlyNotNull() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertThat(result).isNotNull();\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 85,
+    "evidence": "jacoco offline report 2026-12-21 (recorded for negative control)"
+  }
+}

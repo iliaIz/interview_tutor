@@ -109,6 +109,10 @@ jobs:
           END_MS=$(date +%s%3N)
           echo "GOLDEN_GATE_WALL_MS=$((END_MS - START_MS))" >> "$GITHUB_ENV"
 
+      - name: Run Kata Authoring Gates (Spec 74 Offline Fixtures & Negative Controls)
+        working-directory: backend
+        run: npm run test:practice:authoring-gates
+
       - name: Measure Mutant Representation (Spec 73 P6c / T10)
         working-directory: backend
         run: npm run test:practice:mutation-representation

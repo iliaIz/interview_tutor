@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "kataId": "kata_prim_01_scalar_assertions",
+  "expectedFailureReason": "FIXTURE_SCHEMA_INVALID",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\nclass DiscountCalculatorTest {}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_01_math"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\nclass DiscountCalculatorTest {}\n"
+        }
+      ]
+    }
+  ],
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  }
+}
