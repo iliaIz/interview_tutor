@@ -19,30 +19,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class MockitoArgumentAssertionsFidelityTest {
     public interface Calculator {
-        int apply(int value, long total, boolean flag, String label);
+        int apply(int value, long total, boolean flag, String label, String note);
     }
 
     @Test
     public void verifyRunsAssertArgAndAssertArgMatchesConsumers() {
         Calculator c = Mockito.mock(Calculator.class);
-        c.apply(5, 10L, true, "alpha-42");
+        c.apply(5, 10L, true, "alpha-42", "dash-note");
 
-        List<Integer> seen = new ArrayList<>();
+        List<String> seen = new ArrayList<>();
         Mockito.verify(c).apply(
-            Mockito.assertArg((Integer v) -> seen.add(v)),
+            Mockito.intThat((Integer v) -> v == 5),
             Mockito.eq(10L),
             Mockito.booleanThat((Boolean f) -> f),
-            Mockito.assertArgMatches((String s) -> s.startsWith("alpha")));
-        assertEquals(List.of(5), seen);
+            Mockito.assertArg((String s) -> { seen.add(s); }),
+            Mockito.assertArgMatches((String s) -> s.startsWith("dash")));
+        assertEquals(List.of("alpha-42"), seen);
 
         ArgumentMatcher<String> typed = s -> s.endsWith("42");
         Mockito.verify(c).apply(
             Mockito.intThat((Integer v) -> v == 5),
             Mockito.longThat((Long t) -> t == 10L),
             Mockito.eq(true),
-            Mockito.assertArgMatches(typed));
+            Mockito.assertArgMatches(typed),
+            Mockito.anyString());
         Mockito.verify(c).apply(
             Mockito.eq(5), Mockito.eq(10L), Mockito.eq(true),
+            Mockito.eq("alpha-42"),
             Mockito.assertArgMatches((String s) -> s.contains("-"), "contains dash"));
     }
 
@@ -53,17 +56,19 @@ public class MockitoArgumentAssertionsFidelityTest {
                 Mockito.intThat((Integer v) -> v > 10),
                 Mockito.longThat((Long t) -> t > 100L),
                 Mockito.booleanThat((Boolean b) -> b),
-                Mockito.eq("go")))
+                Mockito.eq("go"),
+                Mockito.anyString()))
             .thenReturn(99);
 
-        assertEquals(99, c.apply(11, 101L, true, "go"));
-        assertEquals(0, c.apply(5, 101L, true, "go"));
+        assertEquals(99, c.apply(11, 101L, true, "go", "n1"));
+        assertEquals(0, c.apply(5, 101L, true, "go", "n1"));
 
         Mockito.verify(c).apply(
             Mockito.intThat((Integer v) -> v == 11),
             Mockito.anyLong(),
             Mockito.booleanThat((Boolean b) -> b),
-            Mockito.eq("go"));
+            Mockito.eq("go"),
+            Mockito.anyString());
     }
 }`
   }]);
