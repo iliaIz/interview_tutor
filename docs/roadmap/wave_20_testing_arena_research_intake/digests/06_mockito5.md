@@ -1,7 +1,7 @@
 ---
 report_title: "Инженерия границ в тестировании взаимодействий и Mockito 5: архитектура, семантика и эталонные ката для Testing & Mutation Arena"
-source_file: "tmp/reports_prose/06__-_-_-_-_-_-Mockito-5-_-_.prose.md"
-code_index: "tmp/reports_prose/06__-_-_-_-_-_-Mockito-5-_-_.code-index.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/06__-_-_-_-_-_-Mockito-5-_-_.prose.md"
+code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/06__-_-_-_-_-_-Mockito-5-_-_.code-index.md"
 line_count: 296
 exported_at: "2026-12-19T12:58:04.675Z"
 core_thesis: >

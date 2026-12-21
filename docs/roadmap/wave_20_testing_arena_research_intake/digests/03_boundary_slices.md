@@ -1,8 +1,8 @@
 ---
 report_title: "In-Process Boundary Slices for Java 21 API and Contract Testing"
-source_file: "tmp/reports_prose/03_In_Process_Boundary_Slices_for_Java_21_API_and_Contract_Test.prose.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/03_In_Process_Boundary_Slices_for_Java_21_API_and_Contract_Test.prose.md"
 source_line_count: 315
-code_index: "tmp/reports_prose/03_In_Process_Boundary_Slices_for_Java_21_API_and_Contract_Test.code-index.md"
+code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/03_In_Process_Boundary_Slices_for_Java_21_API_and_Contract_Test.code-index.md"
 intake_wave: "wave_20_testing_arena_research_intake"
 core_thesis: "Reject full @WebMvcTest ApplicationContext boot per isolated mutant; standardize on a pre-warmed, offline standalone classpath (MockMvcBuilders.standaloneSetup / MockMvcTester.of, real Jackson, Hibernate Validator with ParameterMessageInterpolator, offline Draft 2020-12 schema validation) because the report's analytical budget model puts full contexts at ~360.3 MB peak RSS and ~2,800 ms cold latency versus ~195.5 MB peak and ~380 ms cold / ~35 ms warm for standalone JARs inside the 384 MB / 2,500 ms sandbox."
 ---

@@ -1,9 +1,9 @@
 ---
 report_title: "JUnit 5/6 Platform Architecture, Expressive Suites, and Generative Testing for Java 21"
-source_file: "tmp/reports_prose/04_JUnit_56_Platform_Architecture__Expressive_Suites__and_Gener.prose.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/04_JUnit_56_Platform_Architecture__Expressive_Suites__and_Gener.prose.md"
 source_lines: 320
 source_export: "2026-12-19T13:03:34.462Z — gemini.google.com/app/f3b7a7150802b104"
-adjacent_code_index: "tmp/reports_prose/04_JUnit_56_Platform_Architecture__Expressive_Suites__and_Gener.code-index.md"
+adjacent_code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/04_JUnit_56_Platform_Architecture__Expressive_Suites__and_Gener.code-index.md"
 digest_scope: "Read-only intake for the Wave 20 testing-arena redesign; no repo code modified."
 core_thesis: "Custom source-level JUnit stubs stop being economical once the kata catalog needs extension lifecycles, parameterized converters/aggregators, @ParameterizedClass, or @TempDir isolation. Offline JUnit 6.1.3 (1,746.7 kB / 1,082 classes) plus AssertJ Core 3.27.7 fits a 384 MB resident Java 21 sandbox when loaded once in a shared parent ClassLoader, whereas per-mutant URLClassLoader reloads exhaust Metaspace and native zlib Inflater memory. The report prescribes a two-phase path: ship [IN-SANDBOX-NOW] and [GENERIC-STUB-ENHANCEMENT] capabilities now, then one [REAL-CLASSPATH-SPIKE] to real JUnit 6.1.3 JARs."
 ---

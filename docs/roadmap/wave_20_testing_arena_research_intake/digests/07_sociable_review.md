@@ -1,7 +1,7 @@
 ---
 report_title: "Социабельное модульное тестирование, высокоточные фейки и устойчивые к рефакторингу швы в Java 21 (Sociable Unit Testing, High-Fidelity Fakes, and Refactoring-Resilient Seams in Java 21)"
-source_file: "tmp/reports_prose/07__-_-_-_-_-_-_-_-_.prose.md"
-code_index: "tmp/reports_prose/07__-_-_-_-_-_-_-_-_.code-index.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/07__-_-_-_-_-_-_-_-_.prose.md"
+code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/07__-_-_-_-_-_-_-_-_.code-index.md"
 source_line_count: 304
 source_url: "https://gemini.google.com/app/16ae0afc9ecdff75"
 exported_at: "2026-12-19T12:58:11.193Z"

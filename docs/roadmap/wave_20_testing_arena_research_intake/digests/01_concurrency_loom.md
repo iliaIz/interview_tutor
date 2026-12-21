@@ -1,7 +1,7 @@
 ---
 report_title: "Concurrency, Java 21 Virtual Threads, and Executable Architecture Fitness for Deterministic Mutation Arenas"
-source_file: "tmp/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.prose.md"
-code_index: "tmp/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.code-index.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.prose.md"
+code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.code-index.md"
 source_lines: 321
 core_thesis: >-
   In a resident Java 21 LTS sandbox (384 MB RAM, 512 PIDs, zero outbound network, zero Thread.sleep,
@@ -16,7 +16,7 @@ core_thesis: >-
 
 # Digest 01 — Concurrency, Java 21 Virtual Threads & Executable Architecture Fitness
 
-Source: `tmp/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.prose.md` (321 lines; exported 2026-12-19). All `(L..)` citations refer to prose-extract line numbers. Nothing below is added beyond the report.
+Source: `docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/01_Concurrency_-Java-21-Virtual-Threads_-and-Executable-Archite.prose.md` (321 lines; exported 2026-12-19). All `(L..)` citations refer to prose-extract line numbers. Nothing below is added beyond the report.
 
 ## 1. Late-2026 Calibration & Hiring Signal (L3, L6, L10, L12-17, L176)
 

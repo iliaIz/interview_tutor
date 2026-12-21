@@ -1,8 +1,8 @@
 ---
 report_title: "Deterministic Testing of Time, Randomness, Async Workflows, and Resilience Patterns in Java 21"
-source_file: "tmp/reports_prose/02_Deterministic-Testing-of-Time_-Randomness_-Async-Workflows_-.prose.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/02_Deterministic-Testing-of-Time_-Randomness_-Async-Workflows_-.prose.md"
 source_line_count: 326
-code_index_file: "tmp/reports_prose/02_Deterministic-Testing-of-Time_-Randomness_-Async-Workflows_-.code-index.md"
+code_index_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/02_Deterministic-Testing-of-Time_-Randomness_-Async-Workflows_-.code-index.md"
 code_index_line_count: 168
 export_origin: "https://gemini.google.com/app/e6ab020640582df5 (exported 2026-12-19T15:37:26.517Z; prose L325-326)"
 digest_mode: "read-only research intake; no repo code modified"

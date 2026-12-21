@@ -1,7 +1,7 @@
 ---
 report_title: "Test Adequacy, Semantic Mutation Oracles, AST Test-Smell Detection, and AI-Era Review Rubrics"
-source_file: "tmp/reports_prose/05_Test_Adequacy__Semantic_Mutation_Oracles__AST_Test_Smell_Det.prose.md"
-code_index: "tmp/reports_prose/05_Test_Adequacy__Semantic_Mutation_Oracles__AST_Test_Smell_Det.code-index.md"
+source_file: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/05_Test_Adequacy__Semantic_Mutation_Oracles__AST_Test_Smell_Det.prose.md"
+code_index: "docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/05_Test_Adequacy__Semantic_Mutation_Oracles__AST_Test_Smell_Det.code-index.md"
 source_line_count: 383
 source_url: "https://gemini.google.com/app/3a55c8eaeb113905"
 exported_at: "2026-12-19T15:50:07.772Z"

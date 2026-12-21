@@ -1,6 +1,6 @@
 # Wave 20 — Testing & Mutation Arena Research Intake
 
-Research-only intake for expanding the Testing & Mutation Arena with ~30 Senior katas. **No source, runner, Docker, JSON catalog, or UI changes have been made.** All documents were produced by read-only repository inspection plus distillation of 7 Deep Research reports (`tmp/reports_prose/`, original ZIP extracts in `tmp/reports_extracted/`).
+Research-only intake for expanding the Testing & Mutation Arena with ~30 Senior katas. **No source, runner, Docker, JSON catalog, or UI changes have been made.** All documents were produced by read-only repository inspection plus distillation of 7 Deep Research reports (`docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/`, original ZIP extracts in `tmp/reports_extracted/`).
 
 ## Reading Order
 

@@ -1,6 +1,6 @@
 # Research Synthesis — Wave 20 Testing & Mutation Arena Intake
 
-> Sources: 7 Deep Research reports (exported 2026-12-19), archived as prose/code-index extracts in `tmp/reports_prose/` and distilled in `digests/01..07_*.md`.
+> Sources: 7 Deep Research reports (exported 2026-12-19), archived as prose/code-index extracts in `docs/roadmap/wave_20_testing_arena_research_intake/reports_prose/` and distilled in `digests/01..07_*.md`.
 > Baseline of record: `01_baseline_capability_audit.md` (verified against repo HEAD `fcdc269`).
 > This document preserves contradictions, empirical anchors, and root causes; it does not authorize code or kata implementation.
 
