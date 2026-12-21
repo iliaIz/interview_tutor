@@ -1,4 +1,4 @@
-import type { BaselineAssertionProbe, CodingChallenge } from '@interview-prep/shared';
+import type { BaselineAssertionProbe, CodingChallenge, RefactorResilienceProbeResult } from '@interview-prep/shared';
 import type { SandboxExecutionRequest, SandboxExecutionResponse } from './JvmExecutionService';
 import type { MutationExecutionRequest, MutationExecutionResponse } from './JvmMutationEngine';
 import type { JavaStaticAnalysisEngine } from './JavaStaticAnalysisEngine';
@@ -50,6 +50,7 @@ export interface EvaluationMutationScorePayload {
   killMatrix?: Record<string, string[]>;
   qualityFindings?: TestQualityFinding[];
   assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
 }
 
 export interface EvaluationAiFeedbackPayload {
@@ -69,6 +70,7 @@ export interface EvaluationPipelinePayload {
   error?: string;
   code?: 'ANALYSIS_UNAVAILABLE' | 'ASSERTION_SITES_UNEXECUTED' | 'ASSERTION_PROBE_UNAVAILABLE';
   assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
   analysisStatus?: 'OK' | 'ANALYSIS_UNAVAILABLE';
   attempts?: Array<{ channel: 'daemon' | 'cli'; error: string }>;
 }
@@ -134,6 +136,7 @@ export interface CanonicalPersistedEvaluation {
   mutationScore?: EvaluationMutationScorePayload;
   qualityFindings?: TestQualityFinding[];
   assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
   aiFeedback?: EvaluationAiFeedbackPayload;
   aiEvaluationResult?: EvaluationResult;
   scoreBreakdown: {
@@ -162,4 +165,5 @@ export interface EvaluationSessionPorts {
   staticAnalyzer?: typeof JavaStaticAnalysisEngine.verify;
   llmJudge?: (req: EvaluationRequest) => Promise<EvaluationResult>;
   submissionRepo?: Pick<typeof ChallengeSubmissionRepository, 'loadManifest' | 'persistSubmission'>;
+  refactorResilienceFixturesDir?: string;
 }

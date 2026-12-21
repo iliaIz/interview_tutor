@@ -3,6 +3,7 @@ export * from './schemas/refactoringManifest';
 export * from './schemas/designPatternManifest';
 export * from './schemas/codingChallenge';
 export * from './schemas/assertionProbe';
+export * from './schemas/refactorResilienceProbe';
 // Explicit re-export: the CJS barrel's `export *` is not statically analyzable by
 // Node's cjs-module-lexer, so ESM consumers (tsx frontend tests) cannot import this name.
 export { DEFAULT_REQUIRED_MUTATION_SCORE } from './schemas/codingChallenge';

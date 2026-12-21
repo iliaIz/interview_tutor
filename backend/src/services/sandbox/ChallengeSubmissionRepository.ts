@@ -112,6 +112,7 @@ function toCanonicalEvaluation(params: PersistSubmissionParams): CanonicalPersis
   const status: 'PASSED' | 'FAILED' = params.status === 'PASSED' ? 'PASSED' : 'FAILED';
   const sandboxResult = raw.sandboxResult as SandboxExecutionResponse | undefined;
   const assertionProbe = raw.assertionProbe ?? sandboxResult?.assertionProbe;
+  const refactorResilienceProbe = raw.refactorResilienceProbe ?? raw.mutationScore?.refactorResilienceProbe;
   const aiEvaluationResult = raw.aiEvaluationResult as EvaluationResult | undefined;
   const aiFeedback = raw.aiFeedback as EvaluationAiFeedbackPayload | undefined;
   const compilationStatus = raw.compilationStatus ?? aiEvaluationResult?.compilationStatus ?? {
@@ -133,6 +134,7 @@ function toCanonicalEvaluation(params: PersistSubmissionParams): CanonicalPersis
   if (raw.mutationScore !== undefined) canonical.mutationScore = raw.mutationScore as EvaluationMutationScorePayload;
   if (Array.isArray(raw.qualityFindings)) canonical.qualityFindings = raw.qualityFindings;
   if (assertionProbe !== undefined) canonical.assertionProbe = assertionProbe;
+  if (refactorResilienceProbe !== undefined) canonical.refactorResilienceProbe = refactorResilienceProbe;
   if (aiFeedback !== undefined) canonical.aiFeedback = aiFeedback;
   if (aiEvaluationResult !== undefined) canonical.aiEvaluationResult = aiEvaluationResult;
   return canonical;

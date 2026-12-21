@@ -29,6 +29,7 @@ const path = require('path');
 
 const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngine');
 const { TestQualityScanner } = require('../dist/services/sandbox/TestQualityScanner');
+const { runGoldenRefactorResilienceProbe } = require('../dist/services/sandbox/RefactorResilienceProbe');
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
 const { loadMutationCatalogBaseline } = require('./mutation_catalog_baseline');
 const {
@@ -181,6 +182,21 @@ async function main() {
 
       entry.passes.push(await runPass(kata, 'starter', starterFiles));
       entry.passes.push(await runPass(kata, 'golden', goldenFiles));
+      if (kata.refactorResilienceProbe === true) {
+        const probe = await withWatchdog(`${kata.id}:refactor_probe`, () =>
+          runGoldenRefactorResilienceProbe({ manifest: kata })
+        );
+        const failures = probe.status === 'PASSED'
+          ? []
+          : [`[refactor_probe] ${probe.error || `status=${probe.status}`}`];
+        entry.passes.push({
+          pass: 'refactor_probe',
+          latencyMs: 0,
+          failures,
+          expectedStarterDefects: [],
+          evidence: `probe=${probe.status} score=${probe.mutationScore ?? 'n/a'}`
+        });
+      }
     } catch (err) {
       entry.failures.push(`[watchdog] ${err.message}`);
       aborted = true;

@@ -5,7 +5,7 @@
  * Cognitive Bounding Limit: <= 350 lines (Rule 8 compliant).
  */
 
-import type { CodingChallenge } from '@interview-prep/shared';
+import type { CodingChallenge, RefactorResilienceProbeResult } from '@interview-prep/shared';
 import {
   EvaluationCodeFile,
   ChallengeEvaluationInput,
@@ -31,6 +31,7 @@ import type { TestQualityFinding } from './testQualityTypes';
 import { JvmMutationEngine } from './JvmMutationEngine';
 import { resolveManifestMutationDefaults } from './MutationContractResolver';
 import { evaluateAssertionProbeGate } from './AssertionProbeGate';
+import { runCandidateRefactorResilienceProbe } from './RefactorResilienceProbe';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
 export interface TerminalEvaluationVerdict {
@@ -219,11 +220,15 @@ export class ChallengeEvaluationSession {
     let mutationScorePayload: EvaluationMutationScorePayload | undefined;
     let gate3QualityFindings: TestQualityFinding[] = [];
     let mutationPassed = !(mutants && mutants.length > 0);
+    let refactorResilienceProbe: RefactorResilienceProbeResult | undefined;
 
     if (mutants && mutants.length > 0) {
       const contractDefaults = resolveManifestMutationDefaults(manifest);
       const requiredScore = contractDefaults.requiredScore;
       const gradingContract = contractDefaults.gradingContract;
+      refactorResilienceProbe = await runCandidateRefactorResilienceProbe({
+        manifest, files, mutationRunner, fixturesDir: this.ports.refactorResilienceFixturesDir
+      });
       try {
         const mutResult = await mutationRunner({
           challengeId,
@@ -248,6 +253,7 @@ export class ChallengeEvaluationSession {
           totalMutants,
           percentage: mutScore,
           ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}),
+          ...(refactorResilienceProbe ? { refactorResilienceProbe } : {}),
           ...(mutResult?.gradingContract !== undefined ? { gradingContract: mutResult.gradingContract } : {}),
           ...(mutResult?.rawKillPercentage !== undefined ? { rawKillPercentage: mutResult.rawKillPercentage } : {}),
           ...(mutResult?.explicitKills !== undefined ? { explicitKills: mutResult.explicitKills } : {}),
@@ -300,7 +306,10 @@ export class ChallengeEvaluationSession {
       gate: 'MUTATION_TESTS',
       status: mutationPassed ? 'PASSED' : 'FAILED',
       progressPercent: 60,
-      payload: { mutationScore: mutationScorePayload },
+      payload: {
+        mutationScore: mutationScorePayload,
+        ...(refactorResilienceProbe ? { refactorResilienceProbe } : {})
+      },
       timestamp: Date.now()
     };
     if (input.abortSignal?.aborted) return;
@@ -361,6 +370,7 @@ export class ChallengeEvaluationSession {
         challengeId, userId, files, activePhase, status: finalStatus, score: finalScore,
         evaluation: {
           sandboxResult, astViolations, mutationScore: mutationScorePayload,
+          ...(refactorResilienceProbe ? { refactorResilienceProbe } : {}),
           ...(gate3QualityFindings.length > 0 ? { qualityFindings: gate3QualityFindings } : {}),
           aiFeedback: aiFeedbackPayload, aiEvaluationResult
         },
