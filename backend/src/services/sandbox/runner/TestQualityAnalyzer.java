@@ -140,7 +140,7 @@ final class TestQualityAnalyzer {
             String key = sourceKey(unit);
             if (key == null) continue;
             String path = pathByKey.get(key);
-            if (path == null || TestQualityAstScanner.isTestFile(path)) continue;
+            if (path == null || TestQualityAstScanner.isTestUnit(unit, path)) continue;
             try {
                 new TreePathScanner<Void, Void>() {
                     @Override

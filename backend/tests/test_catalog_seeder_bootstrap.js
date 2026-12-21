@@ -4,6 +4,8 @@
  */
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const Database = require('better-sqlite3');
 const { Value, CodingChallengeSchema } = require('@interview-prep/shared');
 const { DatabaseBootstrap } = require('../dist/services/db/DatabaseBootstrap');
@@ -14,14 +16,27 @@ function runTests() {
   console.log('\n🧪 Running Spec 57 DatabaseBootstrap & CatalogSeeder Verification...');
 
   // 1. ChallengeCatalogLoader + CodingChallengeSchema TypeBox parity across all 6 JSON catalogs
+  const catalogBaseline = JSON.parse(
+    fs.readFileSync(path.join(__dirname, 'fixtures', 'mutation_catalog_baseline.json'), 'utf-8')
+  );
   const loaded = loadCodingChallengeCatalogs();
   assert.strictEqual(loaded.base.length, 7, 'base_challenges.json contains 7 challenges');
   assert.strictEqual(loaded.additionalLld.length, 13, 'additional_lld_challenges.json contains 13 challenges');
-  assert.strictEqual(loaded.mutation.length, 42, 'mutation_challenges/*.json contains 42 challenges');
+  assert.ok(
+    loaded.mutation.length >= catalogBaseline.totalChallenges,
+    `mutation_challenges/*.json contains at least ${catalogBaseline.totalChallenges} challenges, got ${loaded.mutation.length}`
+  );
   assert.strictEqual(loaded.machineCoding.length, 41, 'machine_coding_challenges.json contains 41 challenges');
   assert.strictEqual(loaded.refactoring.length, 32, 'refactoring_challenges.json contains 32 challenges');
   assert.strictEqual(loaded.designPatterns.length, 7, 'design_patterns_challenges.json contains 7 challenges');
-  assert.strictEqual(loaded.all.length, 142, 'Total loaded challenges equals 142 (135 coding/mutation + 7 DP)');
+  const nonMutationTotal =
+    loaded.base.length + loaded.additionalLld.length + loaded.machineCoding.length +
+    loaded.refactoring.length + loaded.designPatterns.length;
+  assert.strictEqual(
+    loaded.all.length,
+    nonMutationTotal + loaded.mutation.length,
+    'Total loaded challenges equals non-mutation catalogs + loaded mutation catalog'
+  );
 
   for (const item of loaded.all) {
     assert.ok(Value.Check(CodingChallengeSchema, item), `CodingChallengeSchema validates ${item.id}`);
@@ -58,9 +73,14 @@ function runTests() {
   );
 
   const tstRows = memDb.prepare("SELECT id, task_code FROM coding_challenges WHERE track = 'testing_mutation' ORDER BY task_code ASC").all();
-  assert.strictEqual(tstRows.length, 42, 'Expected 42 TST mutation challenges');
+  const expectedTstCount = loaded.mutation.length;
+  assert.strictEqual(tstRows.length, expectedTstCount, `Expected ${expectedTstCount} TST mutation challenges`);
   assert.strictEqual(tstRows[0].task_code, 'TST-01', 'First TST code is TST-01');
-  assert.strictEqual(tstRows[41].task_code, 'TST-42', 'Last TST code is TST-42');
+  assert.strictEqual(
+    tstRows[expectedTstCount - 1].task_code,
+    `TST-${String(expectedTstCount).padStart(2, '0')}`,
+    `Last TST code is TST-${String(expectedTstCount).padStart(2, '0')}`
+  );
 
   const lldRows = memDb.prepare("SELECT id, task_code FROM coding_challenges WHERE COALESCE(track, '') NOT IN ('testing_mutation', 'design_patterns') AND COALESCE(category, '') != 'design_patterns' ORDER BY task_code ASC").all();
   assert.strictEqual(lldRows.length, 93, 'Expected 93 LLD challenges with zero DP overlap');

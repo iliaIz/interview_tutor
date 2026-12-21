@@ -195,6 +195,14 @@ async function main() {
       await postMutation(baseUrl, headers, { challengeId: 'missing_kata', files: CALIBRATION_FILES, mutants: EXPLICIT_MUTANTS }),
       404, 'CHALLENGE_NOT_FOUND'
     );
+    assertRejectedEnvelope(
+      await postMutation(baseUrl, headers, { challengeId: semanticManifest.id, files: CALIBRATION_FILES, timeoutMs: 3600000 }),
+      400, 'TIMEOUT_MS_OUT_OF_RANGE'
+    );
+    assertRejectedEnvelope(
+      await postMutation(baseUrl, headers, { challengeId: semanticManifest.id, files: CALIBRATION_FILES, timeoutMs: -1 }),
+      400, 'TIMEOUT_MS_OUT_OF_RANGE'
+    );
     console.log('  ✅ 2. MUTATION_FILES_REQUIRED (400) and CHALLENGE_NOT_FOUND (404) envelopes exact');
 
     // 3. Client overrides rejected (mutants / threshold / contract)

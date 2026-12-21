@@ -57,6 +57,12 @@ assert.ok(fs.existsSync(resolvedFromDist), `Must resolve correctly when called f
 const mutationDirPath = resolveJsonCatalogPath('mutation_challenges', simulatedDistRoutes, repoRoot);
 assert.ok(fs.existsSync(mutationDirPath) && fs.statSync(mutationDirPath).isDirectory(), `mutation_challenges directory must be found at ${mutationDirPath}`);
 const shardFiles = fs.readdirSync(mutationDirPath).filter(f => f.endsWith('.json'));
-assert.strictEqual(shardFiles.length, 8, `Expected 8 mutation shard JSON files in ${mutationDirPath}`);
+const catalogBaseline = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'fixtures', 'mutation_catalog_baseline.json'), 'utf-8')
+);
+assert.ok(
+  shardFiles.length >= catalogBaseline.shardCount,
+  `Expected at least ${catalogBaseline.shardCount} mutation shard JSON files in ${mutationDirPath}, found ${shardFiles.length}`
+);
 
 console.log('✅ Catalog path resolver verified successfully across all environments.');

@@ -9,8 +9,6 @@ console.log('===================================================================
 
 interface SourceFile { path: string; content: string; }
 
-const EXPECTED_GOLDEN_SUITES = 42;
-
 function mergeGoldenFiles(files: SourceFile[]): SourceFile[] {
   const byPath = new Map<string, { path: string; content: string }>();
   for (const file of files || []) {
@@ -25,12 +23,9 @@ async function run(): Promise<void> {
     .slice()
     .sort((a, b) => (a.curriculumOrder ?? 0) - (b.curriculumOrder ?? 0));
 
+  // Manifest-driven growth: catalog additions must pass without editing verification constants
+  // (baseline/removal guards live in the shared verification scripts).
   assert.ok(challenges.length > 0, 'Mutation challenge catalog must not be empty');
-  assert.strictEqual(
-    challenges.length,
-    EXPECTED_GOLDEN_SUITES,
-    `Shadow validation expects ${EXPECTED_GOLDEN_SUITES} mutation katas, got ${challenges.length}`
-  );
 
   const failures: string[] = [];
   const warningCounts = new Map<string, number>();
@@ -91,7 +86,7 @@ async function run(): Promise<void> {
   }
 
   console.log(
-    `  ✅ All ${EXPECTED_GOLDEN_SUITES} golden suites produced 0 ERROR findings ` +
+    `  ✅ All ${challenges.length} golden suites produced 0 ERROR findings ` +
     `(WARNING findings: ${totalWarnings} across ${suitesWithFindings} suite(s))`
   );
   if (warningCounts.size > 0) {

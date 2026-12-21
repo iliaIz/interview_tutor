@@ -1,4 +1,5 @@
 import { JvmDaemonClient } from './JvmDaemonClient';
+import { sanitizeAnalyzerChannelError } from './analyzerChannelErrors';
 import {
   AnalyzeOraclesRequest,
   AnalyzeOraclesResponse,
@@ -26,7 +27,7 @@ export class OracleAnalyzerClient {
     try {
       daemonReady = await JvmDaemonClient.ensureDaemonRunning();
     } catch (err: any) {
-      attempts.push({ channel: 'daemon', error: err?.message || 'Daemon readiness probe failed' });
+      attempts.push({ channel: 'daemon', error: sanitizeAnalyzerChannelError(err) });
     }
 
     if (daemonReady) {
@@ -64,7 +65,7 @@ export class OracleAnalyzerClient {
       attempts.push({ channel: 'daemon', error: response.error || 'ORACLE_ANALYZER_FAILED' });
       return null;
     } catch (err: any) {
-      attempts.push({ channel: 'daemon', error: err?.message || 'Daemon request failed' });
+      attempts.push({ channel: 'daemon', error: sanitizeAnalyzerChannelError(err) });
       return null;
     }
   }
@@ -76,8 +77,9 @@ export class OracleAnalyzerClient {
     try {
       const result = await JvmDaemonClient.executeViaCli(payload, this.TIMEOUT_MS);
       if (result.error) {
-        attempts.push({ channel: 'cli', error: result.error });
-        return { response: null, attempts, error: `CLI oracle analyzer failed: ${result.error}` };
+        const channelError = sanitizeAnalyzerChannelError(result.error);
+        attempts.push({ channel: 'cli', error: channelError });
+        return { response: null, attempts, error: `CLI oracle analyzer failed: ${channelError}` };
       }
       const parsed = this.parseResponse(result.output);
       if (!parsed.okResponse || !parsed.response) {
@@ -95,7 +97,7 @@ export class OracleAnalyzerClient {
       attempts.push({ channel: 'cli', error });
       return { response: null, attempts, error };
     } catch (err: any) {
-      const error = err?.message || 'CLI oracle analyzer invocation failed';
+      const error = sanitizeAnalyzerChannelError(err);
       attempts.push({ channel: 'cli', error });
       return { response: null, attempts, error };
     }

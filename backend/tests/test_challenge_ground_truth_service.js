@@ -13,6 +13,10 @@ const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalog
 const { loadSqlChallengesFromCatalog } = require('../dist/services/companies/sqlChallengeCatalog');
 const { ChallengeGroundTruthService } = require('../dist/services/practice/ChallengeGroundTruthService');
 const { TreeEditDistanceGuard } = require('../dist/services/sandbox/TreeEditDistanceGuard');
+const {
+  loadMutationCatalogBaseline,
+  compareMutationCatalogToBaseline
+} = require('./mutation_catalog_baseline');
 
 function insertChallenge(memDb, { id, slug, track, manifest }) {
   memDb.prepare(`
@@ -362,7 +366,13 @@ function buildTodoSkeletonFromStarter(starterTestContent) {
 function runSpec70DifferentialMatrixTests() {
   console.log('🧪 Running Spec 70 T1 42-Kata Differential Anti-Spoiler Matrix...');
   const katas = ChallengeCatalogLoader.loadMutationChallenges();
-  assert.strictEqual(katas.length, 42, `Expected all 42 mutation katas, got ${katas.length}`);
+  const baseline = loadMutationCatalogBaseline();
+  const { failures: baselineFailures } = compareMutationCatalogToBaseline(katas, baseline);
+  assert.strictEqual(
+    baselineFailures.length,
+    0,
+    `Mutation catalog violated baseline: ${baselineFailures.join('; ')}`
+  );
 
   const analogies = [
     [

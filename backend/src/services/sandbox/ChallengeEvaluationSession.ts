@@ -247,8 +247,11 @@ export class ChallengeEvaluationSession {
         const totalMutants = mutResult?.totalMutants ?? 0;
         const hasZeroMutants = totalMutants <= 0;
         const mutScore = hasZeroMutants ? 0 : (mutResult?.mutationScore ?? 0);
-        gate3QualityFindings = Array.isArray(mutResult?.qualityFindings)
-          ? mutResult.qualityFindings
+        // Legacy engine results always carry an empty qualityFindings array (Gate 2 already ran here),
+        // so fall back to Gate 2 findings when the engine did not supply its own.
+        const engineFindings = Array.isArray(mutResult?.qualityFindings) ? mutResult.qualityFindings : [];
+        gate3QualityFindings = engineFindings.length > 0
+          ? engineFindings
           : mapGate2QualityFindings(staticVerdict);
         mutationScorePayload = {
           killedMutants: mutResult?.killedCount ?? 0,

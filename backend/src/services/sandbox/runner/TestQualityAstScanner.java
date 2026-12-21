@@ -65,8 +65,32 @@ final class TestQualityAstScanner {
         List<TestQualityFinding> findings = new ArrayList<>();
         if (unit == null) return findings;
         new Scanner(unit, filePath, source == null ? "" : source, trees, types, elements,
-            productionTypes, productionTypeKinds, isTestFile(filePath), findings).run();
+            productionTypes, productionTypeKinds, isTestUnit(unit, filePath), findings).run();
         return findings;
+    }
+
+    /**
+     * A compilation unit is a test unit when its path matches test conventions OR it declares
+     * any JUnit test annotation. NestedTestExecutor executes @Test methods regardless of path,
+     * so path-only classification would let tests in production-looking files bypass Gate 2.
+     */
+    static boolean isTestUnit(CompilationUnitTree unit, String path) {
+        if (isTestFile(path)) return true;
+        if (unit == null) return false;
+        final boolean[] found = {false};
+        new TreePathScanner<Void, Void>() {
+            @Override
+            public Void visitMethod(MethodTree node, Void p) {
+                for (AnnotationTree ann : node.getModifiers().getAnnotations()) {
+                    if (TEST_ANNOTATIONS.contains(simpleAnnotationName(ann))) {
+                        found[0] = true;
+                        return null;
+                    }
+                }
+                return super.visitMethod(node, p);
+            }
+        }.scan(unit, null);
+        return found[0];
     }
 
     static boolean isTestFile(String path) {

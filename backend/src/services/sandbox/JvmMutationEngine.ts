@@ -260,7 +260,10 @@ export class JvmMutationEngine {
     // 3. Run Mutation Compiler (Hot Daemon -> Fallback CLI)
     const payloadJson = JSON.stringify({
       files: request.files,
-      mutants: normalizeMutants(request)
+      mutants: normalizeMutants(request),
+      // Communicate the grading contract to the resident Java pipeline so it can
+      // distinguish semantic_v2 aborted-baseline handling from the legacy fail-closed contract.
+      challengeMode: gradingContract
     });
     const timeoutMs = request.timeoutMs || 8000;
     const { output, error } = await JvmDaemonClient.runCompiler(payloadJson, timeoutMs);

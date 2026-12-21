@@ -101,7 +101,10 @@ async function testMutationAttributionAndKillMatrix() {
     mutant('m_add_explicit', 'return a + b;', 'return a - b;'),
     mutant('m_scale_crash', 'return x * 2;', 'return x / 0;'),
     mutant('m_answer_abort', 'public boolean ready() { return true; }', 'public boolean ready() { return false; }'),
-    mutant('m_add_timeout', 'return a + b;', 'while (true) {}')
+    // Interruptible hang: an uninterruptible busy loop leaks a pinned carrier thread in the
+    // resident daemon and starves subsequent baseline runs.
+    mutant('m_add_timeout', 'return a + b;',
+      'try { Thread.sleep(60000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } return a + b;')
   ];
   const res = await JvmExecutionService.executeMutation({
     files, mutants, requiredScore: 50, timeoutMs: 15000
@@ -223,10 +226,37 @@ public class SeamService {
   assert.strictEqual(res.killedCount, 0, `stillborn mutants must never be killed: ${res.killedCount}`);
 }
 
+async function testLegacyAbortedBaselineFailsClosed() {
+  console.log('=== 6. Legacy contract treats aborted baseline tests as failure ===');
+  const files = [
+    { path: 'src/main/java/com/core/AttributionService.java', content: ATTRIBUTION_SERVICE },
+    {
+      path: 'src/test/java/com/core/AbortedBaselineTest.java',
+      content: `package com.core;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assumptions;
+public class AbortedBaselineTest {
+    @Test void abortBaseline() { Assumptions.assumeTrue(false); }
+}`
+    }
+  ];
+  const res = await JvmExecutionService.executeMutation({
+    files,
+    mutants: [mutant('m_add_explicit', 'return a + b;', 'return a - b;')],
+    requiredScore: 50,
+    timeoutMs: 15000
+  });
+  assert.strictEqual(res.baselinePassed, false, 'Aborted baseline must not pass under legacy contract');
+  assert.ok(String(res.error || '').includes('aborted on baseline'),
+    `Expected aborted baseline error, got: ${res.error}`);
+  assert.strictEqual(res.passedThreshold, false, 'Aborted baseline must not satisfy threshold');
+}
+
 async function run() {
   await testBaselineCounters();
   await testMutationAttributionAndKillMatrix();
   await testStructuredStillbornReasons();
+  await testLegacyAbortedBaselineFailsClosed();
   console.log('\nALL SPEC 72 P2a / T05 COUNTER & ATTRIBUTION TESTS PASSED!');
 }
 

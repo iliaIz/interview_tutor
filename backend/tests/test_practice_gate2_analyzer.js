@@ -157,6 +157,38 @@ async function runTests() {
   assert.strictEqual(tautologyFail.payload?.evaluation?.analysisStatus, undefined, 'Analyzer completed: not ANALYSIS_UNAVAILABLE');
   assert.ok(String(tautologyFail.payload?.error).includes('проверкой качества тестов'), 'Blocking error must name test quality gate');
   assert.strictEqual(tautologySession.getTerminalVerdict()?.status, 'FAILED');
+
+  // 2b. @Test methods in a production-looking path must not bypass Gate 2 quality rules
+  const hiddenTautologyTestSource = `package com.example;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+class HiddenGateTwoChecks {
+    @Test
+    void tautology() {
+        assertTrue(true);
+        assertEquals(1, new Calc().compute());
+    }
+}
+`;
+  const hiddenSession = new ChallengeEvaluationSession({
+    submissionRepo: repo,
+    jvmRunner: passingJvmRunner(),
+    llmJudge: passingLlmJudge()
+  });
+  const hiddenEvents = await collectEvents(hiddenSession, [
+    { path: 'src/main/java/com/example/Calc.java', content: calcSource },
+    { path: 'src/main/java/com/example/HiddenGateTwoChecks.java', content: hiddenTautologyTestSource }
+  ]);
+  const hiddenFail = hiddenEvents.find((e) => e.status === 'FAILED' && e.gate !== 'JVM_UNIT_TESTS');
+  assert.ok(hiddenFail, `@Test in src/main path must still fail Gate 2, events=${JSON.stringify(hiddenEvents.map((e) => [e.gate, e.status]))}`);
+  assert.strictEqual(hiddenFail.gate, 'MUTATION_TESTS', 'Test quality ERROR must block via Gate 2 quality gate');
+  assert.strictEqual(
+    hiddenFail.payload?.evaluation?.scoreBreakdown?.overallScore,
+    20,
+    `Expected Gate 2 test quality blocking score 20, got ${JSON.stringify(hiddenFail.payload)}`
+  );
+  assert.strictEqual(hiddenSession.getTerminalVerdict()?.status, 'FAILED');
+  console.log('  ? Gate 2 classifies @Test methods in src/main paths as tests');
   console.log('  ✅ Gate 2 blocks CONSTANT_TAUTOLOGY with real analyzer finding');
 
   // 3. Parse failure fails closed: AST_INVARIANTS FAILED + ANALYSIS_UNAVAILABLE (never pass or skip)

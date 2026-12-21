@@ -53,6 +53,17 @@ sandboxRouter.post('/execute-mutation', async (req: Request, res: Response) => {
       });
     }
 
+    if (
+      timeoutMs !== undefined &&
+      (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000)
+    ) {
+      return res.status(400).json({
+        isMutationRun: true,
+        baselinePassed: false,
+        error: 'TIMEOUT_MS_OUT_OF_RANGE'
+      });
+    }
+
     let manifest: ReturnType<typeof ChallengeSubmissionRepository.loadManifest> = undefined;
     if (typeof challengeId === 'string' && challengeId.trim().length > 0) {
       manifest = ChallengeSubmissionRepository.loadManifest(challengeId);

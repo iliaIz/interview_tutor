@@ -59,12 +59,20 @@ final class MutationPipelineRunner {
         CompilerService.ExecutionResult baseline =
             CompilerService.runCompilationAndTests(sources, true, challengeMode, null);
 
-        if (!baseline.isCompilable || baseline.failedCount > 0) {
+        // Legacy contract historically treated assumption-aborted tests as baseline failures
+        // (before aborted tests got their own status). Keep fail-closed parity; semantic_v2
+        // reports this explicitly through the ABORTED_TESTS_PRESENT hard gate.
+        boolean legacyAbortedBaseline = !"semantic_v2".equals(challengeMode) && baseline.abortedCount > 0;
+        if (!baseline.isCompilable || baseline.failedCount > 0 || legacyAbortedBaseline) {
             String err;
             if (baseline.staticSeamError != null) {
                 err = baseline.staticSeamError;
             } else if (!baseline.isCompilable) {
                 err = "Compilation error: " + String.join(" | ", baseline.syntaxErrors);
+            } else if (legacyAbortedBaseline) {
+                err = "Tests aborted on baseline code: " + baseline.testResults.stream()
+                    .filter(t -> "ABORTED".equals(t.get("status")))
+                    .findFirst().map(Object::toString).orElse("assumption aborted");
             } else {
                 err = "Tests failed on baseline code: " + baseline.testResults.stream()
                     .filter(t -> "FAILED".equals(t.get("status")))

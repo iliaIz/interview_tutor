@@ -111,7 +111,7 @@ final class OracleDiversityAnalyzer {
         Set<String> interfaceTypes = new HashSet<>();
         for (CompilationUnitTree unit : parsed) {
             String path = pathFor(unit, pathByKey);
-            if (path == null || TestQualityAstScanner.isTestFile(path)) continue;
+            if (path == null || TestQualityAstScanner.isTestUnit(unit, path)) continue;
             new TreePathScanner<Void, Void>() {
                 @Override
                 public Void visitClass(ClassTree node, Void p) {
@@ -130,12 +130,12 @@ final class OracleDiversityAnalyzer {
         OracleDiversityAstScanner.Flags flags = new OracleDiversityAstScanner.Flags();
         for (CompilationUnitTree unit : parsed) {
             String path = pathFor(unit, pathByKey);
-            if (path == null || TestQualityAstScanner.isTestFile(path)) continue;
+            if (path == null || TestQualityAstScanner.isTestUnit(unit, path)) continue;
             OracleDiversityAstScanner.scanProductionUnit(unit, workspaceTypes, interfaceTypes, flags);
         }
         for (CompilationUnitTree unit : parsed) {
             String path = pathFor(unit, pathByKey);
-            if (path == null || !TestQualityAstScanner.isTestFile(path)) continue;
+            if (path == null || !TestQualityAstScanner.isTestUnit(unit, path)) continue;
             OracleDiversityAstScanner.scanTestUnit(unit, flags);
         }
 
