@@ -28,11 +28,24 @@ Each digest preserves the source report's core thesis, numeric/empirical facts w
 
 - **Premise verdict:** keep JUnit 5/AssertJ/Mockito as transversal baseline literacy, but do not clone existing Mockito/JUnit shapes; real Senior signal is oracle adequacy (RIPR), boundary/seam choice, determinism, sociable clusters/fakes, concurrency/architecture diagnostics, and deterministic review/repair of AI-greenwashed suites.
 - **Runtime verdict:** hybrid. 21 Wave A katas fit on the existing JDK 21 JVM with generic stub enhancements + `jdk.compiler` AST grading. 9 Wave B katas require measured remote-CI spikes (JUnit 6.1.3 + AssertJ 3.27.7; Mockito 5.25.0 inline; Spring standalone + Jackson + Hibernate Validator + offline schemas) because all public memory/latency figures are analytical models, not container measurements, and production runs at `-Xmx128m`.
-- **Blueprint disposition:** 35 report blueprints → 30 new katas + 2 in-place upgrades of existing katas (TST-33/TST-34 after real-classpath spike) + 3 dropped duplicates of existing katas (TST-27, TST-17/23, TST-18).
+- **Blueprint disposition:** 35 report blueprints → 30 new katas + 2 in-place upgrades of existing katas (`TST-41`/`TST-42` after real-classpath spike) + 3 dropped duplicates of existing katas (TST-27, TST-17/23, TST-18).
 - **Platform prerequisites (P1–P8):** AST scanner, weighted `70/15/15` semantic grading with explicit-vs-crash attribution, starter-test repair mode, removal of kata-specific runner source hacks, Wave A stub parity, catalog de-hardcoding, spike harness, docs/rubrics.
 - **Verification constraint:** no local builds/tests/typechecks; any spike or implementation proceeds on a feature branch via GitHub Actions / `remote-verify` after user confirmation.
 
 ## Status
 
 - **Completed:** read-only baseline audit, 7 digests, cross-report synthesis, runtime ADR proposal, 30-kata portfolio proposal, pipeline document.
-- **Awaiting user decision:** confirm portfolio + runtime ADR + platform enabler sequencing and authorize spike branches/implementation tickets. No code or catalog work has started.
+- **Contract specs authored** in [`docs/architecture/specs/`](../../architecture/specs/README.md):
+  - Spec 72 (`72_EVALUATION_CORE_V2.md`) and Spec 73 (`73_CATALOG_CONTRACT_V2.md`) — evaluation core and catalog contract v2; T01–T10 implemented and merged.
+  - Spec 74 (`74_STARTER_TEST_AUTHORING_MODE.md`) — P3 starter/repair mode, assertion probe, refactor-resilience probe, offline authoring gates.
+  - Spec 75 (`75_WAVE_A_STUB_PARITY.md`) — P5 Wave A stub parity.
+  - Spec 76 (`76_REAL_CLASSPATH_SPIKE_HARNESS.md`) — P7 remote-CI spike harness and S1–S4 gates.
+  - Spec 77 (`77_COMPACT_MUTANT_REPRESENTATION_V2.md`) — compact mutant representation v2 (additive, no Contract).
+  - Spec 78 (`78_SEMANTIC_V2_CANDIDATE_CONTRACT_AND_WAVE_A_KATAS.md`) — P8 rubric/prompt/telemetry + 21 Wave A katas (`TST-43..TST-63`).
+  - Spec 79 (`79_WAVE_B_KATAS_AND_IN_PLACE_UPGRADES.md`) — spike-gated Wave B katas + U1/U2 in-place upgrades.
+- **Pending (no tickets/code/JSON yet):**
+  - `/to-tickets` decomposition and remote-CI implementation of Specs 74–78.
+  - Spec 76 spike runs on remote CI; PASS/FAIL evidence reports under `spikes/`.
+  - Spec 79 only after spike PASS; honest defer on FAIL without surrogate stubs.
+  - **Final phase, after all 74–79 work:** separate grilling/ADR/tickets to migrate the existing legacy 42 katas from `legacy_percentage` to `semantic_v2`. Not part of Specs 74–79 and not started automatically.
+- **Open decision gates (not decided silently):** post-spike ADR for production timeout (`2500 ms`) and heap (`-Xmx128m`); Refactor-Resilience Probe scoring consequence (observe-only until a decision); Wave B deferral policy on FAIL.
