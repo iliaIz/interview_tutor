@@ -235,8 +235,12 @@ async function testLegacyAbortedBaselineFailsClosed() {
       content: `package com.core;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
+import static org.junit.jupiter.api.Assertions.*;
 public class AbortedBaselineTest {
-    @Test void abortBaseline() { Assumptions.assumeTrue(false); }
+    @Test void abortBaseline() {
+        Assumptions.assumeTrue(false);
+        assertEquals(2, new AttributionService().add(1, 1));
+    }
 }`
     }
   ];
