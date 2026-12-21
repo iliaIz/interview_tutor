@@ -8,10 +8,11 @@ import org.mockito.MockitoExecutionContext.VerificationContext;
 import org.mockito.verification.VerificationMode;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Verification algorithms for the in-memory Mockito stub (count matching calls,
- * in-order cursor walking, verifyNoMoreInteractions bookkeeping).
+ * positional captor capture, in-order cursor walking, verifyNoMoreInteractions bookkeeping).
  */
 public final class MockitoVerificationEngine {
 
@@ -19,18 +20,15 @@ public final class MockitoVerificationEngine {
     }
 
     public static void verifyCall(VerificationContext vCtx, MockState state, Method method,
-                                  Object[] args, List<Matcher> matchers, ArgumentCaptor<?> captor) {
+                                  Object[] args, List<Matcher> matchers) {
         int expectedTimes = vCtx.mode != null ? vCtx.mode.getTimes() : 1;
         int matchingInvocations = 0;
 
         for (Invocation inv : state.invocations) {
             if (!inv.method.getName().equals(method.getName())) continue;
-            if (!matches(inv.args, args, matchers, captor)) continue;
+            if (!matches(inv.args, args, matchers)) continue;
             matchingInvocations++;
             state.verifiedInvocations.add(inv);
-            if (captor != null && inv.args.length > 0) {
-                captor.captureFrom(inv.args[0]);
-            }
         }
 
         if (matchingInvocations != expectedTimes) {
@@ -40,7 +38,7 @@ public final class MockitoVerificationEngine {
     }
 
     public static void verifyInOrderCall(VerificationContext vCtx, Method method, Object[] args,
-                                         List<Matcher> matchers, ArgumentCaptor<?> captor) {
+                                         List<Matcher> matchers) {
         InOrderState ios = vCtx.inOrderState;
         MockitoExecutionContext ctx = MockitoExecutionContext.current();
         MockState state = ctx.mockStates.get(vCtx.mock);
@@ -54,9 +52,8 @@ public final class MockitoVerificationEngine {
                 Invocation inv = ctx.globalInvocations.get(idx);
                 idx++;
                 if (inv.mock != vCtx.mock || !inv.method.getName().equals(method.getName())) continue;
-                if (!matches(inv.args, args, matchers, captor)) continue;
+                if (!matches(inv.args, args, matchers)) continue;
                 if (state != null) state.verifiedInvocations.add(inv);
-                if (captor != null && inv.args.length > 0) captor.captureFrom(inv.args[0]);
                 ios.currentIndex.set(idx);
                 verifiedTimes++;
                 found = true;
@@ -93,6 +90,7 @@ public final class MockitoVerificationEngine {
 
             @Override
             public <T> T verify(T mock, VerificationMode mode) {
+                Mockito.validateMatcherStack();
                 MockitoExecutionContext.current().verifyContext = new VerificationContext(mock, mode, inOrderState);
                 return mock;
             }
@@ -117,17 +115,28 @@ public final class MockitoVerificationEngine {
         return () -> wanted;
     }
 
-    private static boolean matches(Object[] actualArgs, Object[] args, List<Matcher> matchers, ArgumentCaptor<?> captor) {
-        if (captor != null) return true;
+    private static boolean matches(Object[] actualArgs, Object[] args, List<Matcher> matchers) {
         if (!matchers.isEmpty()) {
-            for (int i = 0; i < actualArgs.length && i < matchers.size(); i++) {
-                if (!matchers.get(i).matches(actualArgs[i])) return false;
+            if (matchers.size() != actualArgs.length) return false;
+            for (int i = 0; i < matchers.size(); i++) {
+                Matcher matcher = matchers.get(i);
+                if (matcher instanceof ArgumentCaptor.CaptureMatcher) continue;
+                if (!matcher.matches(actualArgs[i])) return false;
+            }
+            for (int i = 0; i < matchers.size(); i++) {
+                Matcher matcher = matchers.get(i);
+                if (matcher instanceof ArgumentCaptor.CaptureMatcher) {
+                    @SuppressWarnings("unchecked")
+                    ArgumentCaptor.CaptureMatcher<Object> capture = (ArgumentCaptor.CaptureMatcher<Object>) matcher;
+                    capture.captor().captureFrom(actualArgs[i]);
+                }
             }
             return true;
         }
         if (args != null) {
-            for (int i = 0; i < actualArgs.length && i < args.length; i++) {
-                if (!java.util.Objects.equals(actualArgs[i], args[i])) return false;
+            int length = Math.min(actualArgs.length, args.length);
+            for (int i = 0; i < length; i++) {
+                if (!Objects.equals(actualArgs[i], args[i])) return false;
             }
         }
         return true;

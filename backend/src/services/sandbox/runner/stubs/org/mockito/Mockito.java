@@ -4,6 +4,7 @@ import org.mockito.ArgumentMatchers.Matcher;
 import org.mockito.MockitoExecutionContext.MockState;
 import org.mockito.MockitoExecutionContext.StubContext;
 import org.mockito.MockitoExecutionContext.Stubbing;
+import org.mockito.exceptions.misusing.InvalidUseOfMatchersException;
 import org.mockito.exceptions.verification.UnnecessaryStubbingException;
 import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
@@ -33,7 +34,19 @@ public class Mockito extends ArgumentMatchers {
     }
 
     public static void registerCaptor(ArgumentCaptor<?> captor) {
-        ctx().captor = captor;
+        ctx().matchers.add(new ArgumentCaptor.CaptureMatcher<>(captor));
+    }
+
+    /** Validates and resets the per-thread matcher stack; leftover matchers are an error. */
+    public static void validateMatcherStack() {
+        MockitoExecutionContext context = ctx();
+        if (!context.matchers.isEmpty()) {
+            int recorded = context.matchers.size();
+            context.matchers.clear();
+            throw new InvalidUseOfMatchersException(
+                "Invalid use of argument matchers! " + recorded
+                + " matcher(s) recorded but not attached to any invocation.");
+        }
     }
 
     public static void beginSession(Strictness strictness) {
@@ -203,7 +216,13 @@ public class Mockito extends ArgumentMatchers {
     }
 
     public static <T> OngoingStubbing<T> when(T methodCall) {
-        return new MockitoDsl.OngoingStubbing<>(ctx().lastInvocation);
+        validateMatcherStack();
+        MockitoExecutionContext context = ctx();
+        try {
+            return new MockitoDsl.OngoingStubbing<>(context.lastInvocation);
+        } finally {
+            context.matchers.clear();
+        }
     }
 
     public static Stubber doReturn(Object value) {
@@ -242,6 +261,7 @@ public class Mockito extends ArgumentMatchers {
     }
 
     public static <T> T verify(T mock, VerificationMode mode) {
+        validateMatcherStack();
         ctx().verifyContext = new MockitoExecutionContext.VerificationContext(mock, mode, null);
         return mock;
     }
@@ -349,6 +369,7 @@ public class Mockito extends ArgumentMatchers {
     }
 
     public static void validateMockitoUsage() {
+        validateMatcherStack();
     }
 
     public static void reset() {

@@ -7,6 +7,7 @@ import org.mockito.MockitoExecutionContext.StubContext;
 import org.mockito.MockitoExecutionContext.Stubbing;
 import org.mockito.MockitoExecutionContext.VerificationContext;
 import org.mockito.exceptions.base.MockitoException;
+import org.mockito.exceptions.misusing.InvalidUseOfMatchersException;
 import org.mockito.exceptions.misusing.PotentialStubbingProblem;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.quality.Strictness;
@@ -20,8 +21,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Invocation routing for Proxy-based mocks and spies: stubbing lookup with argument
- * matching, strictness checks, answers, real-method delegation and nested spy wrapping.
+ * Invocation routing for Proxy-based mocks and spies: argument matcher validation,
+ * stubbing lookup, strictness checks, answers, real-method delegation and nested spy wrapping.
  */
 final class MockitoDispatch {
     private MockitoDispatch() {
@@ -44,23 +45,37 @@ final class MockitoDispatch {
         MockState state = context.mockStates.computeIfAbsent(mock, k -> new MockState(null, false));
         List<Matcher> matchers = new ArrayList<>(context.matchers);
         context.matchers.clear();
-        ArgumentCaptor<?> captor = context.captor;
-        context.captor = null;
+        VerificationContext vCtx = context.verifyContext;
+        context.verifyContext = null;
+        StubContext sCtx = context.stubContext;
+        context.stubContext = null;
+        try {
+            return dispatch(context, state, mock, method, args, matchers, vCtx, sCtx);
+        } finally {
+            context.matchers.clear();
+        }
+    }
 
-        if (context.verifyContext != null) {
-            VerificationContext vCtx = context.verifyContext;
-            context.verifyContext = null;
+    private static Object dispatch(MockitoExecutionContext context, MockState state, Object mock,
+                                   Method method, Object[] args, List<Matcher> matchers,
+                                   VerificationContext vCtx, StubContext sCtx) throws Throwable {
+        int argCount = args != null ? args.length : 0;
+        if (!matchers.isEmpty() && matchers.size() != argCount) {
+            throw new InvalidUseOfMatchersException(
+                "Invalid use of argument matchers! " + argCount + " matchers expected, "
+                + matchers.size() + " recorded for method " + method.getName() + ".");
+        }
+
+        if (vCtx != null) {
             if (vCtx.inOrderState != null) {
-                MockitoVerificationEngine.verifyInOrderCall(vCtx, method, args, matchers, captor);
+                MockitoVerificationEngine.verifyInOrderCall(vCtx, method, args, matchers);
             } else {
-                MockitoVerificationEngine.verifyCall(vCtx, state, method, args, matchers, captor);
+                MockitoVerificationEngine.verifyCall(vCtx, state, method, args, matchers);
             }
             return defaultValueFor(method.getReturnType());
         }
 
-        if (context.stubContext != null) {
-            StubContext sCtx = context.stubContext;
-            context.stubContext = null;
+        if (sCtx != null) {
             List<Stubbing> list = state.stubs.computeIfAbsent(method, m -> new ArrayList<>());
             for (Stubbing action : sCtx.actions) {
                 list.add(action.copyFor(args, matchers, sCtx.lenient));
@@ -102,19 +117,19 @@ final class MockitoDispatch {
         if (matched != null) {
             matched.used = true;
             if (matched.isThrow) throw matched.throwable;
-            if (matched.isAnswer) return answerFrom(matched.answer, mock, method, args, state);
-            if (matched.callRealMethod) return invokeReal(mock, state, method, args);
+            if (matched.isAnswer) return answerFrom(matched.answer, mock, method, inv.args, state);
+            if (matched.callRealMethod) return invokeReal(mock, state, method, inv.args);
             if (matched.isNothing) return defaultValueFor(method.getReturnType());
             return matched.returnValue;
         }
 
         if (state.isSpy && state.targetInstance != null && state.targetInstance != mock) {
-            Object result = invokeReal(mock, state, method, args);
-            return wrapNestedSpy(context, state, mock, method, args, result);
+            Object result = invokeReal(mock, state, method, inv.args);
+            return wrapNestedSpy(context, state, mock, method, inv.args, result);
         }
 
         if (state.defaultAnswer != null) {
-            return answerFrom(state.defaultAnswer, mock, method, args, state);
+            return answerFrom(state.defaultAnswer, mock, method, inv.args, state);
         }
 
         return defaultValueFor(method.getReturnType());

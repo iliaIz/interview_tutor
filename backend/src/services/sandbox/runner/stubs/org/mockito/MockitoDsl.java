@@ -214,6 +214,7 @@ final class MockitoDsl {
         @Override
         @SuppressWarnings("unchecked")
         public <T> T when(T mock) {
+            Mockito.validateMatcherStack();
             MockitoExecutionContext.current().stubContext = new StubContext(actions, lenient);
             return mock;
         }
@@ -226,6 +227,7 @@ final class MockitoDsl {
 
         @Override
         public <T> org.mockito.stubbing.OngoingStubbing<T> when(T methodCall) {
+            Mockito.validateMatcherStack();
             MockitoExecutionContext ctx = MockitoExecutionContext.current();
             ctx.lenientNextStubbing = true;
             return new OngoingStubbing<>(ctx.lastInvocation);

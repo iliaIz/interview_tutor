@@ -35,4 +35,29 @@ public class ArgumentCaptor<T> {
     public void captureFrom(Object value) {
         values.add((T) value);
     }
+
+    public Class<? extends T> getCaptorType() {
+        return clazz;
+    }
+
+    /** Position-aware placeholder placed on the shared argument-matcher stack by capture(). */
+    public static final class CaptureMatcher<T> implements ArgumentMatchers.Matcher {
+        private final ArgumentCaptor<T> captor;
+
+        public CaptureMatcher(ArgumentCaptor<T> captor) {
+            this.captor = captor;
+        }
+
+        public ArgumentCaptor<T> captor() {
+            return captor;
+        }
+
+        public boolean matches(Object actual) {
+            return true;
+        }
+
+        public String describe() {
+            return "captor.capture()";
+        }
+    }
 }

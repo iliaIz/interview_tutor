@@ -197,6 +197,13 @@ final class TestMethodSupport {
                 }
             }
             try {
+                org.mockito.Mockito.validateMockitoUsage();
+            } catch (Throwable t) {
+                if (primaryError == null) {
+                    primaryError = unwrapInvocation(t);
+                }
+            }
+            try {
                 org.mockito.Mockito.finishSession();
             } catch (Throwable t) {
                 if (primaryError == null) {

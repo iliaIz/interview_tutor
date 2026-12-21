@@ -18,7 +18,6 @@ public final class MockitoExecutionContext {
         ThreadLocal.withInitial(MockitoExecutionContext::new);
 
     final List<Matcher> matchers = new ArrayList<>();
-    ArgumentCaptor<?> captor;
     final Map<Object, MockState> mockStates = new LinkedHashMap<>();
     final List<Invocation> globalInvocations = new ArrayList<>();
     VerificationContext verifyContext;
@@ -42,7 +41,6 @@ public final class MockitoExecutionContext {
     public static void resetCurrentThread() {
         MockitoExecutionContext ctx = CURRENT.get();
         ctx.matchers.clear();
-        ctx.captor = null;
         ctx.mockStates.clear();
         ctx.globalInvocations.clear();
         ctx.verifyContext = null;
