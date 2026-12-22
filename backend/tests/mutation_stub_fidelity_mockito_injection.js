@@ -175,13 +175,15 @@ public class MockitoGenericCaptorFidelityTest {
         void record(Envelope<Payload> envelope);
     }
 
+    private static String firstPayloadValue(ArgumentCaptor<Envelope<Payload>> captor) {
+        Envelope<Payload> typed = captor.getAllValues().get(0);
+        return typed.payload.value;
+    }
+
     @Test
     public void forClassCaptorKeepsGenericTypeAcrossMultipleCaptures() {
         EventBus bus = Mockito.mock(EventBus.class);
         ArgumentCaptor<Envelope<Payload>> captor = ArgumentCaptor.forClass(Envelope.class);
-
-        Envelope<Payload> capturedSlot = captor.capture();
-        assertNull(capturedSlot, "capture() is a typed placeholder returning null");
 
         bus.publish(new Envelope<>(new Payload("alpha"), "1"), "events");
         bus.publish(new Envelope<>(new Payload("beta"), "2"), "events");
@@ -196,6 +198,7 @@ public class MockitoGenericCaptorFidelityTest {
         assertEquals("1", first.id);
         assertEquals("beta", last.payload.value);
         assertEquals("2", last.id);
+        assertEquals("alpha", firstPayloadValue(captor));
     }
 
     @Test
