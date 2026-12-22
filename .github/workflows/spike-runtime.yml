@@ -101,6 +101,7 @@ jobs:
             echo "Spike report already committed for this commit."
           else
             git commit -m "docs(spec-76): persist S1 spike report (${{ github.run_id }})"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
@@ -174,6 +175,7 @@ jobs:
             echo "Spike report already committed for this commit."
           else
             git commit -m "docs(spec-76): persist S2a spike report (${{ github.run_id }})"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
@@ -250,6 +252,7 @@ jobs:
             echo "Spike report already committed for this commit."
           else
             git commit -m "docs(spec-76): persist S2b spike report (${{ github.run_id }})"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
@@ -357,5 +360,6 @@ jobs:
             echo "Spike report already committed for this commit."
           else
             git commit -m "docs(spec-76): persist S3 spike report (${{ github.run_id }})"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
