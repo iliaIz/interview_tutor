@@ -29,6 +29,54 @@ final class SpikeMockitoCleanup {
         } catch (Throwable t) {
             failures.add("Mockito.validateMockitoUsage(): " + t);
         }
+        try {
+            clearStaticRetainers();
+        } catch (Throwable t) {
+            failures.add("Mockito 5.25.0 static cache cleanup: " + t);
+        }
+    }
+
+    /**
+     * Mockito 5.25.0 keeps two static caches that clearAllCaches() does not touch and that
+     * hold child fixture classes strongly across variants: DoNotMockEnforcer.Cache.MOCKABLE_TYPES
+     * (a strong ConcurrentHashMap key set) and MockMethodAdvice.graphs (soft references to
+     * MethodGraphs keyed by mocked classes). Clearing them is a documented harness workaround
+     * so a closed child loader can actually become unreachable.
+     */
+    private static void clearStaticRetainers() throws Throwable {
+        Class<?> cache = Class.forName("org.mockito.plugins.DoNotMockEnforcer$Cache", false,
+            SpikeMockitoCleanup.class.getClassLoader());
+        Object mockableTypes = SpikeReflection.staticFieldValue(cache, "MOCKABLE_TYPES");
+        if (!(mockableTypes instanceof java.util.Set<?> set)) {
+            throw new IllegalStateException("DoNotMockEnforcer$Cache.MOCKABLE_TYPES is not a Set");
+        }
+        set.clear();
+        clearInlineDispatcherRetainers();
+    }
+
+    private static void clearInlineDispatcherRetainers() throws Throwable {
+        Class<?> dispatcher;
+        try {
+            dispatcher = Class.forName(
+                "org.mockito.internal.creation.bytebuddy.inject.MockMethodDispatcher", false, null);
+        } catch (ClassNotFoundException absent) {
+            // Proxy maker (S2a) never injects MockMethodDispatcher into the bootstrap loader.
+            return;
+        }
+        Object dispatchers = SpikeReflection.staticFieldValue(dispatcher, "DISPATCHERS");
+        if (!(dispatchers instanceof Map<?, ?> map)) {
+            throw new IllegalStateException("MockMethodDispatcher.DISPATCHERS is not a Map");
+        }
+        for (Object advice : map.values()) {
+            Object graphs = SpikeReflection.fieldValue(advice, "graphs");
+            SpikeReflection.invoke(graphs, "clear");
+            Object selfCallInfo = SpikeReflection.fieldValue(advice, "selfCallInfo");
+            if (selfCallInfo instanceof ThreadLocal<?> tl) {
+                tl.remove();
+            } else {
+                throw new IllegalStateException("MockMethodAdvice.selfCallInfo is not a ThreadLocal");
+            }
+        }
     }
 
     static boolean resetProgressAndRemove(Class<?> progressClass, List<String> failures) {
@@ -120,7 +168,10 @@ final class SpikeMockitoCleanup {
                 inlineOk = false;
             }
             try {
-                Object generator = SpikeReflection.fieldValue(delegate, "bytecodeGenerator");
+                Object wrapper = SpikeReflection.fieldValue(delegate, "bytecodeGenerator");
+                // TypeCachingBytecodeGenerator wraps the real InlineBytecodeGenerator, where
+                // `mocked`/`flatMocked` live; clearAllCaches() clears the wrapper's typeCache.
+                Object generator = SpikeReflection.fieldValue(wrapper, "bytecodeGenerator");
                 Object mocked = SpikeReflection.fieldValue(generator, "mocked");
                 Object size = SpikeReflection.invoke(mocked, "approximateSize");
                 if (!(size instanceof Number n) || n.intValue() != 0) {
