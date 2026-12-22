@@ -273,6 +273,7 @@ public final class SpikeDriver {
             fixtures.model, fixtures.sut, fixtures.test, classpath);
         SpikeDriverSupport.ExecResult baseline = support.executeInChild(baselineClasses, "spike.SpikeFixtureTest",
             null, bundle, mockito, "variant");
+        lastProgressNanos = System.nanoTime();
         s3.recordSoakCounters(baseline.s3Counters);
         if (!baseline.junit.passed) m.baselineFailures++;
         if (baseline.junit.timedOut) m.timeoutFailures++;
@@ -285,6 +286,7 @@ public final class SpikeDriver {
                 fixtures.model, mutated, fixtures.test, classpath);
             SpikeDriverSupport.ExecResult mutant = support.executeInChild(mutantClasses, "spike.SpikeFixtureTest",
                 null, bundle, mockito, "variant");
+            lastProgressNanos = System.nanoTime();
             s3.recordSoakCounters(mutant.s3Counters);
             m.totalMutantRuns++;
             if (mutant.junit.timedOut) m.timeoutFailures++;
