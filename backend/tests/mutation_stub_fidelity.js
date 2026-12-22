@@ -4,6 +4,8 @@ const { runAwaitilityStubFidelitySuite } = require('./mutation_stub_fidelity_awa
 const { runMockitoStubFidelitySuite } = require('./mutation_stub_fidelity_mockito');
 const { runMockitoMatcherSpyFidelitySuite } = require('./mutation_stub_fidelity_mockito_matchers');
 const { runMockitoInjectionCaptorHygieneFidelitySuite } = require('./mutation_stub_fidelity_mockito_injection');
+const { runAssertJStubFidelitySuite } = require('./mutation_stub_fidelity_assertj');
+const { runAssertJSoftAssertionsFidelitySuite } = require('./mutation_stub_fidelity_assertj_soft');
 
 /**
  * JVM stub fidelity suite (Spec 66 T4 / #248).
@@ -356,6 +358,8 @@ public class MockMvcAdviceResilienceTest {
   await runMockitoStubFidelitySuite(harness);
   await runMockitoMatcherSpyFidelitySuite(harness);
   await runMockitoInjectionCaptorHygieneFidelitySuite(harness);
+  await runAssertJStubFidelitySuite(harness);
+  await runAssertJSoftAssertionsFidelitySuite(harness);
 }
 
 module.exports = { runStubFidelitySuite };

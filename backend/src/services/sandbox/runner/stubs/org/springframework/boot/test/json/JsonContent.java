@@ -1,7 +1,8 @@
 package org.springframework.boot.test.json;
 
 import org.assertj.core.api.Assertions;
-import org.assertj.core.api.Assertions.StringAssert;
+import org.assertj.core.api.BigDecimalAssert;
+import org.assertj.core.api.StringAssert;
 import java.math.BigDecimal;
 import java.util.Map;
 
@@ -23,7 +24,7 @@ public class JsonContent<T> {
         return Assertions.assertThat(val != null ? String.valueOf(val) : null);
     }
 
-    public Assertions.BigDecimalAssert extractingJsonPathNumberValue(String jsonPath) {
+    public BigDecimalAssert extractingJsonPathNumberValue(String jsonPath) {
         Object val = values.get(key(jsonPath));
         return Assertions.assertThat(val != null ? new BigDecimal(String.valueOf(val)) : null);
     }
