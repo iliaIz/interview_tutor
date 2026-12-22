@@ -16,7 +16,8 @@ public class JsonContentAssert<T> extends AbstractAssert<JsonContentAssert<T>, J
         if (!requireNotNull()) {
             return new StringAssert(null, failureSink());
         }
-        return new StringAssert(actual.extractingJsonPathStringValue(jsonPath), failureSink());
+        StringAssert extracted = actual.extractingJsonPathStringValue(jsonPath);
+        return new StringAssert(extracted.actual, failureSink());
     }
 
     public JsonContentAssert<T> hasEmptyJsonPathValue(String jsonPath) {
