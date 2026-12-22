@@ -99,6 +99,9 @@ function runStubBaselineControl(spikeRoot, stubBaseline) {
 function runContainerAndRead(opts) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-out-'));
   try {
+    // mkdtemp creates 0700 owned by the runner user; the container runs as uid 0 with all
+    // capabilities dropped, so /out needs world-writable permission to create raw_report.json.
+    fs.chmodSync(outDir, 0o777);
     container.runContainer({ ...opts, outDir });
     const rawPath = path.join(outDir, 'raw_report.json');
     requirePath(rawPath, 'container raw_report.json');
