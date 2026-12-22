@@ -67,34 +67,41 @@ public final class SpikeDriver {
 
         String nativeStart = metrics.jcmdNativeMemorySummary();
         Map<String, Object> buffersStart = SpikeMetrics.bufferPools();
-        double bufferStartBytes = SpikeMetrics.bufferUsedBytes(buffersStart);
+        m.buffersStart = buffersStart;
+        traceBuffers(m, "after-start-jcmd");
         Map<String, Boolean> threadBaseline = SpikeMetrics.threadSnapshot();
         Instant processStart = ProcessHandle.current().info().startInstant()
             .orElseThrow(() -> new IllegalStateException("Cannot read process start instant"));
 
         SpikeDriverSupport.FixtureSources fixtures = SpikeDriverSupport.loadFixtures(fixtureRoot);
+        traceBuffers(m, "after-fixture-load");
         String classpath = compileClasspath();
 
         Path semanticClasses = SpikeDriverSupport.compileSingle(work.resolve("semantic-build"),
             "spike/semantic/SpikeSemanticFixture.java", fixtures.semantic, classpath);
         Path coldClasses = SpikeDriverSupport.compileFixture(work.resolve("cold-build"),
             fixtures.model, fixtures.sut, fixtures.test, classpath);
+        traceBuffers(m, "after-initial-compile");
         SpikeDriverSupport.ExecResult cold = support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false);
         m.coldStartMs = Math.round(cold.durationMs);
         m.coldProcessStartMs = Duration.between(processStart, Instant.now()).toMillis();
         if (!cold.junit.passed) m.baselineFailures++;
         if (cold.junit.timedOut) m.timeoutFailures++;
+        traceBuffers(m, "after-cold-run");
 
         support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false);
         support.executeInChild(semanticClasses, "spike.semantic.SpikeSemanticFixture", true);
         SpikeDriverSupport.deleteRecursively(work.resolve("cold-build"));
+        traceBuffers(m, "after-warmup");
 
         for (int i = 1; i <= soak; i++) {
             runSoakIteration(m, i, fixtures, classpath);
         }
 
+        traceBuffers(m, "after-soak");
         runSemanticGate(m, semanticClasses);
         SpikeDriverSupport.deleteRecursively(work.resolve("semantic-build"));
+        traceBuffers(m, "after-semantic-gate");
 
         runner.close();
         m.stillReachableLoaders = support.countReachableLoaders();
@@ -126,13 +133,25 @@ public final class SpikeDriver {
         }
         m.nativeMemoryStart = nativeStart;
         m.nativeMemoryEnd = metrics.jcmdNativeMemorySummary();
-        m.buffersStart = buffersStart;
+        traceBuffers(m, "after-end-jcmd");
+        if (m.buffersIteration20 == null) {
+            throw new IllegalStateException("Soak too short: iteration 20 buffer sample missing");
+        }
         m.buffersEnd = SpikeMetrics.bufferPools();
-        m.nativeBufferGrowthBytes = SpikeMetrics.bufferUsedBytes(m.buffersEnd) - bufferStartBytes;
+        // Spec 76 6: cleanup native-buffer growth is the warm steady-state (iteration 20) -> final delta.
+        m.nativeBufferGrowthBytes = SpikeMetrics.bufferUsedBytes(m.buffersEnd)
+            - SpikeMetrics.bufferUsedBytes(m.buffersIteration20);
         m.gcPauseMsTotal = metrics.gcPauseMsTotal();
         m.gcPauseCount = metrics.gcPauseCount();
         m.testDurationsCount = m.testDurationsMs.size();
         return SpikeReport.build(m);
+    }
+
+    private static void traceBuffers(SpikeReport.Measurement m, String label) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("label", label);
+        entry.put("pools", SpikeMetrics.bufferPools());
+        m.bufferTrace.add(entry);
     }
 
     /** Expands launcher classpath wildcards (e.g. .libs/*) into explicit jar paths for javac. */
@@ -205,7 +224,13 @@ public final class SpikeDriver {
         m.submissionDurationsMs.add(submissionMs);
 
         SpikeMetrics.Sample sample = metrics.sampleAfterGc();
-        if (i == 20) m.iteration20 = sample;
+        if (i == 1) traceBuffers(m, "after-iteration-1");
+        if (i == 20) {
+            m.iteration20 = sample;
+            m.buffersIteration20 = SpikeMetrics.bufferPools();
+            traceBuffers(m, "after-iteration-20");
+        }
+        if (i == soak) traceBuffers(m, "after-iteration-" + soak);
         m.peakHeapMb = Math.max(m.peakHeapMb, sample.heapUsedMb);
         m.peakMetaspaceUsedMb = Math.max(m.peakMetaspaceUsedMb, sample.metaspaceUsedMb);
         m.peakMetaspaceCommittedMb = Math.max(m.peakMetaspaceCommittedMb, sample.metaspaceCommittedMb);

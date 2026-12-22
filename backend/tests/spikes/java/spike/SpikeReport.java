@@ -59,7 +59,9 @@ final class SpikeReport {
         int classloaderRefsCount;
         double nativeBufferGrowthBytes;
         Map<String, Object> buffersStart;
+        Map<String, Object> buffersIteration20;
         Map<String, Object> buffersEnd;
+        List<Map<String, Object>> bufferTrace = new ArrayList<>();
         String nativeMemoryStart;
         String nativeMemoryEnd;
         int testDurationsCount;
@@ -109,6 +111,7 @@ final class SpikeReport {
         cleanup.put("classloadersStillReachable", m.stillReachableLoaders);
         cleanup.put("nativeBufferGrowthBytes", (long) m.nativeBufferGrowthBytes);
         cleanup.put("buffersStart", m.buffersStart);
+        cleanup.put("buffersIteration20", m.buffersIteration20);
         cleanup.put("buffersEnd", m.buffersEnd);
         cleanup.put("nativeMemoryStart", m.nativeMemoryStart);
         cleanup.put("nativeMemoryEnd", m.nativeMemoryEnd);
@@ -131,6 +134,7 @@ final class SpikeReport {
         details.put("classloaderCount", m.classloaderRefsCount);
         details.put("watchdogTimeoutMs", m.watchdogTimeoutMs);
         details.put("coldProcessStartMs", m.coldProcessStartMs);
+        details.put("bufferTrace", m.bufferTrace);
         result.put("details", details);
         return result;
     }

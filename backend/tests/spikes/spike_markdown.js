@@ -92,7 +92,7 @@ function renderCleanup(report) {
       ['Classloader released (zero reachable weak refs)', `${c.classloaderReleased} (${c.classloadersStillReachable} reachable of ${c.classloadersCreated})`],
       ['TCCL restored', String(c.tcclRestored)],
       ['Leaked threads', `${c.leakedThreads} (non-daemon: ${c.nonDaemonLeakedThreads})`],
-      ['Native buffer growth', `${fmt(c.nativeBufferGrowthBytes, 0)} bytes`],
+      ['Native buffer growth (iteration 20 -> final)', `${fmt(c.nativeBufferGrowthBytes, 0)} bytes`],
       ['GC pause count', String(report.raw.details.gcPauseCount)]
     ]
   );

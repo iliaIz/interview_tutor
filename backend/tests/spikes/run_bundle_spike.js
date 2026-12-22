@@ -141,6 +141,7 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl) {
       metaspaceDeltaMb: raw.metrics.metaspaceDeltaMb,
       classCountDelta: raw.metrics.classCountDelta,
       peakThreads: raw.metrics.peakThreads,
+      childPidsPeak: raw.metrics.childPidsPeak,
       coldStartMs: raw.coldStartMs,
       perTestMs: raw.metrics.perTestMs,
       submissionP50Ms: raw.metrics.submissionP50Ms,
