@@ -166,6 +166,7 @@ final class TestMethodSupport {
         Throwable primaryError = null;
         try { org.mockito.Mockito.reset(); } catch (Throwable ignored) {}
         try {
+            org.junit.jupiter.api.TimeoutSupport.check();
             try { org.mockito.Mockito.ensureSession(); } catch (Throwable ignored) {}
             for (LifecycleScope scope : scopes) {
                 SpringTestInjector.injectLifecycleHelpers(scope.instance, scope.testClass, classLoader);
@@ -177,16 +178,26 @@ final class TestMethodSupport {
             }
             for (LifecycleScope scope : scopes) {
                 for (Method bm : scope.beforeEachMethods) {
+                    org.junit.jupiter.api.TimeoutSupport.check();
                     bm.invoke(scope.instance);
                 }
             }
+            org.junit.jupiter.api.TimeoutSupport.check();
             testBody.run();
+            org.junit.jupiter.api.TimeoutSupport.check();
         } catch (Throwable t) {
             primaryError = unwrapInvocation(t);
         } finally {
             for (int i = scopes.size() - 1; i >= 0; i--) {
                 LifecycleScope scope = scopes.get(i);
                 for (Method am : scope.afterEachMethods) {
+                    if (primaryError == null) {
+                        try {
+                            org.junit.jupiter.api.TimeoutSupport.check();
+                        } catch (Throwable timeout) {
+                            primaryError = unwrapInvocation(timeout);
+                        }
+                    }
                     try {
                         am.invoke(scope.instance);
                     } catch (Throwable t) {
@@ -316,10 +327,20 @@ final class TestMethodSupport {
         CompilerService.ExecutionResult res,
         long startMs
     ) {
-        if (outcome.timedOut) {
+        recordOutcome(testRes, outcome, res, startMs, 2500L);
+    }
+
+    static void recordOutcome(
+        Map<String, Object> testRes,
+        ConcurrencyHarnessGuard.ExecutionOutcome outcome,
+        CompilerService.ExecutionResult res,
+        long startMs,
+        long timeoutMs
+    ) {
+        if (outcome.timedOut || org.junit.jupiter.api.TimeoutSupport.isCooperativeTimeout(outcome.error)) {
             testRes.put("status", "FAILED");
             testRes.put("failureType", "TIMEOUT");
-            testRes.put("failureReason", "Превышен лимит времени выполнения (2500ms) / Execution timeout (2500ms)");
+            testRes.put("failureReason", timeoutMessage(timeoutMs));
             res.failedCount++;
             res.executedTestCount++;
         } else if (outcome.error != null) {
@@ -348,6 +369,11 @@ final class TestMethodSupport {
         }
         testRes.put("durationMs", System.currentTimeMillis() - startMs);
         res.testResults.add(testRes);
+    }
+
+    private static String timeoutMessage(long timeoutMs) {
+        long effective = timeoutMs > 0 ? timeoutMs : 2500L;
+        return "Превышен лимит времени выполнения (" + effective + "ms) / Execution timeout (" + effective + "ms)";
     }
 
     private static void collectDynamicTests(Object obj, List<org.junit.jupiter.api.DynamicTest> list) {

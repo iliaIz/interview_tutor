@@ -88,7 +88,10 @@ final class NestedTestExecutor {
     private static int countTestMethods(Class<?> cls) {
         int count = 0;
         for (Method method : cls.getDeclaredMethods()) {
-            if (isTestMethodCandidate(method)) count++;
+            if (isTestMethodCandidate(method)) {
+                int repeated = TestMethodSupport.getRepeatedCount(method);
+                count += repeated > 0 ? repeated : 1;
+            }
         }
         for (Class<?> nested : cls.getDeclaredClasses()) {
             if (!nested.isSynthetic() && !nested.isAnonymousClass() && !nested.isLocalClass()
@@ -116,11 +119,8 @@ final class NestedTestExecutor {
         for (Method method : declaredMethods) {
             if (!isTestMethodCandidate(method)) continue;
             if (TestMethodSupport.hasAnnotation(method, "Disabled")) {
-                if (TestMethodSupport.getRepeatedCount(method) > 1) {
-                    ctx.res.skippedCount += TestMethodSupport.getRepeatedCount(method);
-                } else {
-                    ctx.res.skippedCount++;
-                }
+                int repeated = TestMethodSupport.getRepeatedCount(method);
+                ctx.res.skippedCount += repeated > 0 ? repeated : 1;
                 continue;
             }
             executeMethod(classChain, method, topLevelSource, namePrefix, ctx);
@@ -172,14 +172,14 @@ final class NestedTestExecutor {
             for (int i = 0; i < paramSets.size(); i++) {
                 Object[] pArgs = paramSets.get(i);
                 runSingleInvocation(fullName + "[" + (i + 1) + ": " + Arrays.toString(pArgs) + "]",
-                    classChain, method, pArgs, ctx);
+                    classChain, method, pArgs, 0, 0, ctx);
             }
             return;
         }
         if (repeatCount > 0) {
             for (int rep = 1; rep <= repeatCount; rep++) {
                 runSingleInvocation(fullName + " [" + rep + "/" + repeatCount + "]",
-                    classChain, method, null, ctx);
+                    classChain, method, null, rep, repeatCount, ctx);
             }
             return;
         }
@@ -191,7 +191,7 @@ final class NestedTestExecutor {
             runBlastMethod(fullName, classChain, method, ctx);
             return;
         }
-        runSingleInvocation(fullName, classChain, method, null, ctx);
+        runSingleInvocation(fullName, classChain, method, null, 0, 0, ctx);
     }
 
     private static void runSingleInvocation(
@@ -199,22 +199,62 @@ final class NestedTestExecutor {
         List<Class<?>> classChain,
         Method method,
         Object[] args,
+        int currentRepetition,
+        int totalRepetitions,
         TestMethodSupport.RunContext ctx
     ) {
         Map<String, Object> testRes = new HashMap<>();
         testRes.put("testName", testName);
+        testRes.put("tags", JUnitAnnotations.collectTags(method, classChain));
         long start = System.currentTimeMillis();
-        ConcurrencyHarnessGuard.ExecutionOutcome outcome = ConcurrencyHarnessGuard.executeBounded(
-            () -> {
-                List<TestMethodSupport.LifecycleScope> scopes = TestMethodSupport.instantiateScopeChain(classChain);
-                Object inst = scopes.get(scopes.size() - 1).instance;
-                TestMethodSupport.runWithLifecycle(scopes, ctx.classLoader, method,
-                    () -> { if (args == null) method.invoke(inst); else method.invoke(inst, args); });
-            },
-            TEST_TIMEOUT_MS,
-            ctx.deadlockDetected
-        );
-        TestMethodSupport.recordOutcome(testRes, outcome, ctx.res, start);
+        long annotatedTimeoutMs = JUnitAnnotations.resolveTimeoutMs(method, classChain);
+        long effectiveTimeoutMs = annotatedTimeoutMs > 0
+            ? Math.min(TEST_TIMEOUT_MS, annotatedTimeoutMs)
+            : TEST_TIMEOUT_MS;
+        TempDirSupport.Invocation tempDirs;
+        try {
+            tempDirs = TempDirSupport.prepare(method, classChain);
+        } catch (Throwable t) {
+            TestMethodSupport.recordFailure(testName, t, ctx.res, start);
+            return;
+        }
+        final TempDirSupport.Invocation preparedTempDirs = tempDirs;
+        final long deadlineNanos = System.nanoTime() + effectiveTimeoutMs * 1_000_000L;
+        ConcurrencyHarnessGuard.ExecutionOutcome outcome;
+        try {
+            outcome = ConcurrencyHarnessGuard.executeBounded(
+                () -> {
+                    org.junit.jupiter.api.TimeoutSupport.setDeadlineNanos(deadlineNanos);
+                    try {
+                        List<TestMethodSupport.LifecycleScope> scopes =
+                            TestMethodSupport.instantiateScopeChain(classChain);
+                        TempDirSupport.injectFields(scopes, preparedTempDirs);
+                        Object inst = scopes.get(scopes.size() - 1).instance;
+                        TestMethodSupport.runWithLifecycle(scopes, ctx.classLoader, method,
+                            () -> {
+                                Object[] invocationArgs = JUnitAnnotations.resolveArguments(
+                                    method, args, currentRepetition, totalRepetitions, preparedTempDirs);
+                                if (invocationArgs == null) method.invoke(inst);
+                                else method.invoke(inst, invocationArgs);
+                            });
+                    } finally {
+                        org.junit.jupiter.api.TimeoutSupport.clear();
+                    }
+                },
+                effectiveTimeoutMs,
+                ctx.deadlockDetected
+            );
+        } catch (Throwable t) {
+            outcome = ConcurrencyHarnessGuard.ExecutionOutcome.failed(TestMethodSupport.unwrapInvocation(t));
+        }
+        TempDirSupport.Audit audit = TempDirSupport.cleanup(preparedTempDirs);
+        if (!preparedTempDirs.allDirs.isEmpty()) {
+            testRes.put("tempDirAudit", audit.toMap());
+        }
+        if (audit.cleanupFailure != null && outcome.completed) {
+            outcome = ConcurrencyHarnessGuard.ExecutionOutcome.failed(audit.cleanupFailure);
+        }
+        TestMethodSupport.recordOutcome(testRes, outcome, ctx.res, start, effectiveTimeoutMs);
     }
 
     private static void runBlastMethod(
@@ -238,6 +278,7 @@ final class NestedTestExecutor {
         Object inst = scopes.get(scopes.size() - 1).instance;
         Map<String, Object> testRes = new HashMap<>();
         testRes.put("testName", fullName);
+        testRes.put("tags", JUnitAnnotations.collectTags(method, classChain));
         try {
             ConcurrencyHarnessGuard.runConcurrencyBlast(
                 () -> {

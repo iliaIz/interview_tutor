@@ -28,11 +28,23 @@ export interface SandboxExecutionRequest {
   skipPreScan?: boolean;
 }
 
+export interface TempDirAudit {
+  createdCount: number;
+  cleanedCount: number;
+  cleanupSucceeded: boolean;
+  cleanupErrors: string[];
+  openDescriptorCount: number;
+  openDescriptors: string[];
+}
+
 export interface TestCaseResult {
   testName: string;
   status: 'PASSED' | 'FAILED' | 'ERROR' | 'ABORTED';
   durationMs: number;
   failureReason?: string;
+  failureType?: string;
+  tags?: string[];
+  tempDirAudit?: TempDirAudit;
 }
 
 export interface ConcurrencyReport {

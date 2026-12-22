@@ -104,6 +104,19 @@ public class CompilerService {
                         .append(SandboxJsonCodec.escapeJson(String.valueOf(tr.get("failureReason"))))
                         .append("\"");
                 }
+                if (tr.containsKey("failureType")) {
+                    json.append(",\"failureType\":\"")
+                        .append(SandboxJsonCodec.escapeJson(String.valueOf(tr.get("failureType"))))
+                        .append("\"");
+                }
+                if (tr.containsKey("tags")) {
+                    json.append(",\"tags\":");
+                    appendStringList(json, tr.get("tags"));
+                }
+                if (tr.containsKey("tempDirAudit")) {
+                    json.append(",\"tempDirAudit\":");
+                    appendAudit(json, tr.get("tempDirAudit"));
+                }
                 json.append("}");
             }
 
@@ -115,6 +128,37 @@ public class CompilerService {
             }
             json.append("}");
             return json.toString();
+        }
+
+        private static void appendStringList(StringBuilder json, Object value) {
+            json.append("[");
+            if (value instanceof List<?> list) {
+                boolean first = true;
+                for (Object item : list) {
+                    if (item == null) continue;
+                    if (!first) json.append(",");
+                    first = false;
+                    json.append("\"").append(SandboxJsonCodec.escapeJson(String.valueOf(item))).append("\"");
+                }
+            }
+            json.append("]");
+        }
+
+        private static void appendAudit(StringBuilder json, Object raw) {
+            if (!(raw instanceof Map<?, ?> map)) {
+                json.append("null");
+                return;
+            }
+            json.append("{\"createdCount\":").append(map.get("createdCount") != null ? map.get("createdCount") : 0)
+                .append(",\"cleanedCount\":").append(map.get("cleanedCount") != null ? map.get("cleanedCount") : 0)
+                .append(",\"cleanupSucceeded\":").append(Boolean.TRUE.equals(map.get("cleanupSucceeded")))
+                .append(",\"cleanupErrors\":");
+            appendStringList(json, map.get("cleanupErrors"));
+            json.append(",\"openDescriptorCount\":")
+                .append(map.get("openDescriptorCount") != null ? map.get("openDescriptorCount") : 0)
+                .append(",\"openDescriptors\":");
+            appendStringList(json, map.get("openDescriptors"));
+            json.append("}");
         }
     }
 
