@@ -12,7 +12,7 @@ final class SpikeMockitoCleanup {
     private SpikeMockitoCleanup() {
     }
 
-    static void frameworkCleanup(Object mockitoClass, List<String> failures) {
+    static void frameworkCleanup(Class<?> mockitoClass, List<String> failures) {
         try {
             Object framework = SpikeReflection.invokeStatic(mockitoClass, "framework");
             SpikeReflection.invoke(framework, "clearInlineMocks");
@@ -31,7 +31,7 @@ final class SpikeMockitoCleanup {
         }
     }
 
-    static boolean resetProgressAndRemove(Object progressClass, List<String> failures) {
+    static boolean resetProgressAndRemove(Class<?> progressClass, List<String> failures) {
         boolean ok = true;
         try {
             Object progress = SpikeReflection.invokeStatic(progressClass, "mockingProgress");
