@@ -46,6 +46,7 @@ Each digest preserves the source report's core thesis, numeric/empirical facts w
 - **Pending (no tickets/code/JSON yet):**
   - `/to-tickets` decomposition and remote-CI implementation of Specs 74–78.
   - Spec 76 spike runs on remote CI; PASS/FAIL evidence reports under `spikes/`.
+  - **Spec 76 optional S4 (ArchUnit `1.5.1`) - skipped by recorded decision:** S4 was gated on proving the Spec 75 4.6 in-memory constant-pool/`Code` bytecode classifier insufficient for Plane 1 #3 fidelity. That classifier is not yet implemented (T21/T22) and Spec 75 explicitly forbids loading an external ArchUnit JAR, so insufficiency has never been demonstrated; S4 is also non-gating decision input only. The S3 report markdown repeats this decision, and no `s4_*` job/report exists.
   - Spec 79 only after spike PASS; honest defer on FAIL without surrogate stubs.
   - **Final phase, after all 74–79 work:** separate grilling/ADR/tickets to migrate the existing legacy 42 katas from `legacy_percentage` to `semantic_v2`. Not part of Specs 74–79 and not started automatically.
 - **Open decision gates (not decided silently):** post-spike ADR for production timeout (`2500 ms`) and heap (`-Xmx128m`); Refactor-Resilience Probe scoring consequence (observe-only until a decision); Wave B deferral policy on FAIL.

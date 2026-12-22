@@ -4,9 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.engine.JupiterTestEngine;
@@ -40,7 +39,7 @@ final class SpikeJUnitRunner implements AutoCloseable {
     }
 
     private final Launcher launcher;
-    private final ScheduledExecutorService watchdogExecutor;
+    private final ScheduledThreadPoolExecutor watchdogExecutor;
     private final long timeoutMs;
 
     SpikeJUnitRunner(long timeoutMs) {
@@ -54,11 +53,14 @@ final class SpikeJUnitRunner implements AutoCloseable {
             .addTestEngines(new JupiterTestEngine())
             .build();
         this.launcher = LauncherFactory.create(config);
-        this.watchdogExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, r -> {
             Thread t = new Thread(r, "spike-watchdog");
             t.setDaemon(true);
             return t;
         });
+        executor.setRemoveOnCancelPolicy(true);
+        executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        this.watchdogExecutor = executor;
     }
 
     RunResult run(Class<?> testClass) {

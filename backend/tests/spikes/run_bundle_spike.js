@@ -2,7 +2,7 @@
 /**
  * Spec 76 real-classpath spike harness (runs on the GitHub Actions host runner).
  *
- * Flow for the selected bundle (S1, S2a, S2b): verify pinned jars + compiled driver +
+ * Flow for the selected bundle (S1, S2a, S2b, S3): verify pinned jars + compiled driver +
  * stub baseline -> negative control (the semantic fixture must NOT compile against the
  * Wave A stub baseline) -> canonical-container run -> strict §4.3 evaluation -> optional
  * raised-heap diagnostic -> verdict -> persist SpikeReportV1 JSON + markdown under
@@ -58,6 +58,20 @@ function verifyPrerequisites(spikeRoot, stubBaseline, bundle) {
       throw new Error(`Forbidden jar present in ${libs} for bundle ${bundle.id}: ${jar}`);
     }
   }
+  for (const prefix of bundle.forbiddenJarPrefixes || []) {
+    const offending = jars.filter(j => j.startsWith(prefix));
+    if (offending.length > 0) {
+      throw new Error(`Forbidden jar prefix '${prefix}' present in ${libs} for bundle ${bundle.id}: `
+        + offending.join(', '));
+    }
+  }
+  for (const prefix of bundle.singleArtifactPrefixes || []) {
+    const matches = jars.filter(j => j.startsWith(prefix));
+    if (matches.length !== 1) {
+      throw new Error(`Expected exactly one jar with prefix '${prefix}' in ${libs} for bundle ${bundle.id}, `
+        + `found ${matches.length}: ${matches.join(', ') || '(none)'}`);
+    }
+  }
   if (bundle.requireAnyByteBuddy && !jars.some(j => j.startsWith('byte-buddy-'))) {
     throw new Error(`ByteBuddy jar missing from ${libs}`);
   }
@@ -72,36 +86,57 @@ function verifyPrerequisites(spikeRoot, stubBaseline, bundle) {
 }
 
 function runStubBaselineControl(spikeRoot, stubBaseline, bundle) {
-  const fixture = spikePath(spikeRoot, bundle.semanticFixture);
-  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-stub-control-'));
-  try {
-    const args = ['-d', outDir, '-cp', stubBaseline, '--release', '21', '-proc:none', fixture];
-    const res = spawnSync('javac', args, { encoding: 'utf8' });
-    if (res.error) throw new Error(`javac negative control failed to start: ${res.error.message}`);
-    const output = `${res.stdout || ''}${res.stderr || ''}`.trim();
-    const failedAsExpected = res.status !== 0;
-    if (!failedAsExpected) {
-      throw new Error('Semantic gate fixture unexpectedly compiled against the Wave A stub baseline; '
-        + 'the fixture does not demonstrate a real-library capability.');
+  const relPaths = bundle.semanticFixtures
+    ? bundle.semanticFixtures.map(spec => spec.relPath)
+    : [bundle.semanticFixture];
+  const results = relPaths.map(relPath => {
+    const fixture = spikePath(spikeRoot, relPath);
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-stub-control-'));
+    try {
+      const args = ['-d', outDir, '-cp', stubBaseline, '--release', '21', '-proc:none', fixture];
+      const res = spawnSync('javac', args, { encoding: 'utf8' });
+      if (res.error) throw new Error(`javac negative control failed to start: ${res.error.message}`);
+      const output = `${res.stdout || ''}${res.stderr || ''}`.trim();
+      const failedAsExpected = res.status !== 0;
+      if (!failedAsExpected) {
+        throw new Error(`Semantic gate fixture unexpectedly compiled against the Wave A stub baseline: `
+          + `${relPath}; the fixture does not demonstrate a real-library capability.`);
+      }
+      return {
+        fixture: relPath,
+        command: `javac -d <tmp> -cp <stub-baseline> --release 21 -proc:none ${path.basename(fixture)}`,
+        exitCode: res.status,
+        failedAsExpected,
+        outputPreview: output.slice(0, 1200)
+      };
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
     }
-    return {
-      command: `javac -d <tmp> -cp <stub-baseline> --release 21 -proc:none ${path.basename(fixture)}`,
-      exitCode: res.status,
-      failedAsExpected,
-      outputPreview: output.slice(0, 1500)
-    };
-  } finally {
-    fs.rmSync(outDir, { recursive: true, force: true });
-  }
+  });
+  const single = results.length === 1;
+  const outputPreview = single
+    ? results[0].outputPreview
+    : results.map(r => `=== ${path.basename(r.fixture)} ===\n${r.outputPreview}`).join('\n').slice(0, 4000);
+  const exitCodesEqual = results.every(r => r.exitCode === results[0].exitCode);
+  return {
+    command: single
+      ? results[0].command
+      : `javac -d <tmp> -cp <stub-baseline> --release 21 -proc:none <fixture> (each of `
+        + `${results.length} fixtures compiled separately)`,
+    exitCode: exitCodesEqual ? results[0].exitCode : 1,
+    failedAsExpected: results.every(r => r.failedAsExpected),
+    outputPreview,
+    fixtures: results
+  };
 }
 
-function runContainerAndRead(opts) {
+async function runContainerAndRead(opts) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-out-'));
   try {
     // mkdtemp creates 0700 owned by the runner user; the container runs as uid 0 with all
     // capabilities dropped, so /out needs world-writable permission to create raw_report.json.
     fs.chmodSync(outDir, 0o777);
-    container.runContainer({ ...opts, outDir });
+    await container.runContainer({ ...opts, outDir });
     const rawPath = path.join(outDir, 'raw_report.json');
     requirePath(rawPath, 'container raw_report.json');
     const rawText = fs.readFileSync(rawPath, 'utf8');
@@ -164,6 +199,7 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl, bundle) {
     },
     s2aControls: raw.s2aControls,
     s2bControls: raw.s2bControls,
+    s3Controls: raw.s3Controls,
     retransformBudget: raw.retransformBudget,
     recommendation: verdictInfo.recommendation,
     thresholdChecks: primaryEval.conditions,
@@ -191,7 +227,7 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl, bundle) {
   return report;
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   const bundle = getBundle(args.bundle || 'S1');
   if (!args.commit) throw new Error('--commit is required');
@@ -212,7 +248,7 @@ function main() {
   verifyPrerequisites(spikeRoot, stubBaseline, bundle);
   const stubControl = runStubBaselineControl(spikeRoot, stubBaseline, bundle);
 
-  const raw = runContainerAndRead({ spikeRoot, soak, timeoutMs, bundle: bundle.id });
+  const raw = await runContainerAndRead({ spikeRoot, soak, timeoutMs, bundle: bundle.id });
   const primaryEval = thresholds.evaluateRaw(raw, {
     stubBaselineFailed: stubControl.failedAsExpected,
     bundleId: bundle.id
@@ -221,7 +257,7 @@ function main() {
   let diagnostic = null;
   if (thresholds.canPassWithRaisedHeap(primaryEval)) {
     const raised = container.DIAGNOSTIC_RAISED_HEAP;
-    const diagRaw = runContainerAndRead({
+    const diagRaw = await runContainerAndRead({
       spikeRoot,
       soak,
       timeoutMs,
@@ -270,9 +306,7 @@ function main() {
   console.log(`SPIKE_REPORT_PERSISTED json=${jsonPath} md=${mdPath} verdict=${report.verdict}`);
 }
 
-try {
-  main();
-} catch (err) {
+main().catch(err => {
   console.error(`SPIKE_HARNESS_FAILURE=${err && err.stack ? err.stack : String(err)}`);
   process.exit(1);
-}
+});

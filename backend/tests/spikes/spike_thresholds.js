@@ -1,10 +1,11 @@
 /**
  * Spec 76 4.3 / 4.4 strict threshold evaluation and verdict derivation for spike
- * bundles S1, S2a and S2b. Every value comes from the measured raw report; missing or
+ * bundles S1, S2a, S2b and S3. Every value comes from the measured raw report; missing or
  * non-numeric data throws.
  */
 
 const { getBundle } = require('./spike_bundles');
+const { validateS3Controls, evaluateS3Conditions } = require('./spike_thresholds_s3');
 
 const EXPECTED_ENVELOPE = Object.freeze({
   memoryMb: 384,
@@ -64,6 +65,14 @@ function requireArrays(obj, fields, label) {
   }
 }
 
+function requireString(obj, field, label) {
+  if (typeof obj[field] !== 'string') {
+    throw new Error(`Metric sampling/report failure: ${label}.${field} is not a string `
+      + `(got ${JSON.stringify(obj[field])})`);
+  }
+  return obj[field];
+}
+
 function validateRawReport(raw, bundleArg) {
   if (!raw || typeof raw !== 'object') throw new Error('Raw spike report missing');
   const bundle = bundleArg || getBundle(raw.bundle || 'S1');
@@ -100,6 +109,19 @@ function validateRawReport(raw, bundleArg) {
   bool(raw.semantic.deterministicRuns, 'semantic.deterministicRuns');
   bool(raw.semantic.cleanupObserved, 'semantic.cleanupObserved');
   bool(raw.semantic.eventsComplete, 'semantic.eventsComplete');
+  if (!Array.isArray(raw.semantic.fixtures)) {
+    throw new Error('Metric sampling/report failure: semantic.fixtures is not an array');
+  }
+  for (const [index, fx] of raw.semantic.fixtures.entries()) {
+    const label = `semantic.fixtures[${index}]`;
+    if (!fx || typeof fx !== 'object') throw new Error(`Raw report ${label} is not an object`);
+    requireString(fx, 'className', label);
+    requireString(fx, 'source', label);
+    num(fx.runs, `${label}.runs`);
+    num(fx.passedRuns, `${label}.passedRuns`);
+    requireBools(fx, ['deterministicRuns', 'cleanupObserved', 'eventsComplete'], label);
+    requireArrays(fx, ['events', 'closed'], label);
+  }
   bool(raw.cleanup.classloaderReleased, 'cleanup.classloaderReleased');
   bool(raw.cleanup.tcclRestored, 'cleanup.tcclRestored');
   num(raw.cleanup.leakedThreads, 'cleanup.leakedThreads');
@@ -111,9 +133,10 @@ function validateRawReport(raw, bundleArg) {
   requireNums(raw.cleanup, ['cleanupFailureCount', 'cleanupCount', 'variantsObserved'], 'cleanup');
   num(raw.details.baselineFailures, 'details.baselineFailures');
 
-  for (const key of ['s2aControls', 's2bControls', 'retransformBudget']) {
+  for (const key of ['s2aControls', 's2bControls', 's3Controls', 'retransformBudget']) {
     if (!raw[key] || typeof raw[key] !== 'object') throw new Error(`Raw report missing ${key}`);
   }
+  bool(raw.s3Controls.applicable, 's3Controls.applicable');
   if (bundle.id === 'S2a') {
     const a = raw.s2aControls;
     requireBools(a, ['applicable', 'activeMockMakerIsProxy', 'noJavaAgent', 'noByteBuddyInstrumentation',
@@ -127,6 +150,10 @@ function validateRawReport(raw, bundleArg) {
     requireBools(b, ['applicable', 'staticAgentOnly', 'activeMockMakerIsInline', 'byteBuddyAgentLoadedAtStartup',
       'byteBuddyAgentLoadedAtEnd', 'selfAttachAttempted', 'finalCheckPassed'], 's2bControls');
     requireArrays(b, ['staticAgentArgs', 'finalViolations'], 's2bControls');
+  }
+  if (bundle.id === 'S3') {
+    validateS3Controls(raw.s3Controls,
+      { requireBools, requireNums, requireArrays, requireString });
   }
   if (bundle.id !== 'S1') {
     const rb = raw.retransformBudget;
@@ -202,7 +229,7 @@ function evaluateRaw(raw, options) {
   check(conditions, 'cleanup.nativeBuffers', 'cleanup', c.nativeBufferGrowthBytes <= 0,
     `nativeBufferGrowthBytes=${c.nativeBufferGrowthBytes}`);
 
-  if (bundle.id !== 'S1') {
+  if (bundle.id === 'S2a' || bundle.id === 'S2b') {
     check(conditions, 'cleanup.inlineMocksCleared', 'cleanup', c.inlineMocksCleared === true,
       `inlineMocksCleared=${c.inlineMocksCleared}`);
     check(conditions, 'cleanup.threadLocals', 'cleanup', c.threadLocalsClean === true,
@@ -210,6 +237,8 @@ function evaluateRaw(raw, options) {
     check(conditions, 'cleanup.tcclEveryVariant', 'cleanup',
       c.tcclRestoredAfterEveryVariant === true && c.variantsObserved > 0,
       `tcclRestoredAfterEveryVariant=${c.tcclRestoredAfterEveryVariant} variantsObserved=${c.variantsObserved}`);
+  }
+  if (bundle.id !== 'S1') {
     check(conditions, 'cleanup.failures', 'cleanup',
       c.cleanupFailureCount === 0 && c.cleanupFailures.length === 0 && c.cleanupCount > 0,
       `cleanupFailureCount=${c.cleanupFailureCount} cleanupCount=${c.cleanupCount}`);
@@ -262,6 +291,10 @@ function evaluateRaw(raw, options) {
         && rb.withinBudget === true,
       `applicable=${rb.applicable} limit=${rb.limit} submissions=${rb.submissionsMeasured} `
       + `maxTotal=${rb.maxTotalRetransformsPerSubmission} withinBudget=${rb.withinBudget}`);
+  }
+
+  if (bundle.id === 'S3') {
+    evaluateS3Conditions({ conditions, raw, semantic: s, check, thresholds: THRESHOLDS, bundle });
   }
 
   check(conditions, 'fixture.baseline', 'fixture', raw.details.baselineFailures === 0,

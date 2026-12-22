@@ -27,9 +27,12 @@ public final class SpikeDriver {
     private final boolean diagnostic;
     private final SpikeBundle bundle;
     private final SpikeMetrics metrics = new SpikeMetrics();
-    private final SpikeJUnitRunner runner;
     private final SpikeDriverSupport support;
+    private final long runStartNanos = System.nanoTime();
+    private volatile long lastProgressNanos = System.nanoTime();
+    private volatile String progressPhase = "init";
     private SpikeMockitoSupport mockito;
+    private SpikeS3Support s3;
 
     private SpikeDriver(Path work, Path fixtureRoot, int soak, long timeoutMs, boolean diagnostic,
                         SpikeBundle bundle) {
@@ -39,8 +42,7 @@ public final class SpikeDriver {
         this.timeoutMs = timeoutMs;
         this.diagnostic = diagnostic;
         this.bundle = bundle;
-        this.runner = new SpikeJUnitRunner(timeoutMs);
-        this.support = new SpikeDriverSupport(runner);
+        this.support = new SpikeDriverSupport(timeoutMs);
     }
 
     public static void main(String[] args) throws Exception {
@@ -65,14 +67,58 @@ public final class SpikeDriver {
         System.out.println("SPIKE_DRIVER_DONE soak=" + driver.soak + " bytes=" + json.length());
     }
 
+    private void progress(String phase, String detail) {
+        progressPhase = phase;
+        lastProgressNanos = System.nanoTime();
+        long elapsedMs = (lastProgressNanos - runStartNanos) / 1_000_000L;
+        System.out.println("SPIKE_PROGRESS phase=" + phase + " elapsedMs=" + elapsedMs
+            + (detail == null || detail.isEmpty() ? "" : " " + detail));
+    }
+
+    /**
+     * Daemon watchdog started before the thread baseline snapshot (so it is part of the
+     * baseline, never a leaked thread). If the main thread makes no progress for stallMs,
+     * print its stack trace and halt with exit code 3 instead of hanging until job timeout.
+     */
+    private void startWatchdog(long stallMs) {
+        Thread watchdog = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if ((System.nanoTime() - lastProgressNanos) / 1_000_000L > stallMs) {
+                    long elapsedMs = (System.nanoTime() - runStartNanos) / 1_000_000L;
+                    System.err.println("SPIKE_STALL phase=" + progressPhase + " elapsedMs=" + elapsedMs
+                        + " stallTimeoutMs=" + stallMs);
+                    for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                        if ("main".equals(e.getKey().getName())) {
+                            System.err.println("SPIKE_STALL main thread state=" + e.getKey().getState());
+                            for (StackTraceElement frame : e.getValue()) {
+                                System.err.println("SPIKE_STALL   at " + frame);
+                            }
+                        }
+                    }
+                    Runtime.getRuntime().halt(3);
+                }
+            }
+        }, "spike-progress-watchdog");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
+
     private Map<String, Object> execute() throws Exception {
         SpikeReport.Measurement m = new SpikeReport.Measurement();
         m.bundle = bundle.id;
         m.envelope = SpikeEnvelope.verify(diagnostic);
         mockito = SpikeMockitoSupport.initialize(bundle);
+        s3 = SpikeS3Support.initialize(bundle);
         m.soakIterations = soak;
         m.watchdogTimeoutMs = timeoutMs;
         m.demonstratedCapability = bundle.capability;
+        startWatchdog(180_000L);
+        progress("start", "bundle=" + bundle.id + " soak=" + soak);
 
         String nativeStart = metrics.jcmdNativeMemorySummary();
         Map<String, Object> buffersStart = SpikeMetrics.bufferPools();
@@ -86,35 +132,47 @@ public final class SpikeDriver {
         traceBuffers(m, "after-fixture-load");
         String classpath = compileClasspath();
 
-        Path semanticClasses = SpikeDriverSupport.compileSingle(work.resolve("semantic-build"),
-            bundle.semanticFixtureRelPath, fixtures.semantic, classpath);
+        Path semanticClasses = SpikeDriverSupport.compileSemanticFixtures(work.resolve("semantic-build"),
+            fixtures.semantics, classpath, fixtureRoot);
         Path coldClasses = SpikeDriverSupport.compileFixture(work.resolve("cold-build"),
             fixtures.model, fixtures.sut, fixtures.test, classpath);
+        s3.recordSchemaResources(semanticClasses);
+        s3.scanChildBytecode(semanticClasses);
+        s3.scanChildBytecode(coldClasses);
         traceBuffers(m, "after-initial-compile");
+        progress("cold", "classloaders=" + support.classloadersCreated());
         SpikeDriverSupport.ExecResult cold = support.executeInChild(coldClasses, "spike.SpikeFixtureTest",
-            false, bundle, mockito, "warmup");
+            null, bundle, mockito, "warmup");
+        s3.recordSoakCounters(cold.s3Counters);
         m.coldStartMs = Math.round(cold.durationMs);
         m.coldProcessStartMs = Duration.between(processStart, Instant.now()).toMillis();
         if (!cold.junit.passed) m.baselineFailures++;
         if (cold.junit.timedOut) m.timeoutFailures++;
         traceBuffers(m, "after-cold-run");
+        progress("warmup", "coldStartMs=" + m.coldStartMs);
 
-        support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false, bundle, mockito, "warmup");
-        support.executeInChild(semanticClasses, bundle.semanticClassName, true, bundle, mockito, "warmup");
+        SpikeDriverSupport.ExecResult warmCold = support.executeInChild(coldClasses, "spike.SpikeFixtureTest",
+            null, bundle, mockito, "warmup");
+        s3.recordSoakCounters(warmCold.s3Counters);
+        for (SpikeBundle.SemanticFixture spec : bundle.semanticFixtures) {
+            support.executeInChild(semanticClasses, spec.className(), spec, bundle, mockito, "warmup");
+        }
         SpikeDriverSupport.deleteRecursively(work.resolve("cold-build"));
         traceBuffers(m, "after-warmup");
+        progress("soak-start", "classloaders=" + support.classloadersCreated());
 
         for (int i = 1; i <= soak; i++) {
             runSoakIteration(m, i, fixtures, classpath);
         }
 
         traceBuffers(m, "after-soak");
+        progress("semantic", "killed=" + m.killedMutantRuns + " survived=" + m.survivedMutants);
         runSemanticGate(m, semanticClasses);
         SpikeDriverSupport.deleteRecursively(work.resolve("semantic-build"));
         traceBuffers(m, "after-semantic-gate");
         mockito.validateFinalState();
+        s3.validateFinalState();
 
-        runner.close();
         m.stillReachableLoaders = support.countReachableLoaders();
         m.classloadersCreated = support.classloadersCreated();
         m.classloaderRefsCount = m.classloadersCreated;
@@ -156,6 +214,7 @@ public final class SpikeDriver {
         m.gcPauseCount = metrics.gcPauseCount();
         m.testDurationsCount = m.testDurationsMs.size();
         mockito.populateReport(m);
+        m.s3Controls = SpikeS3Report.s3Controls(s3);
         return SpikeReport.build(m);
     }
 
@@ -213,7 +272,8 @@ public final class SpikeDriver {
         Path baselineClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("baseline"),
             fixtures.model, fixtures.sut, fixtures.test, classpath);
         SpikeDriverSupport.ExecResult baseline = support.executeInChild(baselineClasses, "spike.SpikeFixtureTest",
-            false, bundle, mockito, "variant");
+            null, bundle, mockito, "variant");
+        s3.recordSoakCounters(baseline.s3Counters);
         if (!baseline.junit.passed) m.baselineFailures++;
         if (baseline.junit.timedOut) m.timeoutFailures++;
         m.testDurationsMs.addAll(baseline.junit.testDurationsMs);
@@ -224,7 +284,8 @@ public final class SpikeDriver {
             Path mutantClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("m" + (k + 1)),
                 fixtures.model, mutated, fixtures.test, classpath);
             SpikeDriverSupport.ExecResult mutant = support.executeInChild(mutantClasses, "spike.SpikeFixtureTest",
-                false, bundle, mockito, "variant");
+                null, bundle, mockito, "variant");
+            s3.recordSoakCounters(mutant.s3Counters);
             m.totalMutantRuns++;
             if (mutant.junit.timedOut) m.timeoutFailures++;
             m.testDurationsMs.addAll(mutant.junit.testDurationsMs);
@@ -269,32 +330,65 @@ public final class SpikeDriver {
         row.put("cgroupPeakMb", sample.cgroupPeakMb);
         row.put("cgroupPidsCurrent", sample.cgroupPidsCurrent);
         m.iterations.add(row);
+        int step = Math.max(1, soak / 20);
+        if (i == 1 || i == soak || i % step == 0) {
+            progress("soak", "iteration=" + i + "/" + soak + " submissionMs=" + Math.round(submissionMs)
+                + " heapUsedMb=" + sample.heapUsedMb + " loadedClasses=" + sample.loadedClasses
+                + " classloaders=" + support.classloadersCreated());
+        }
         SpikeDriverSupport.deleteRecursively(iterDir);
     }
 
     private void runSemanticGate(SpikeReport.Measurement m, Path semanticClasses) throws Exception {
-        m.semanticRuns = 3;
+        final int runsPerFixture = 3;
+        m.semanticRuns = bundle.semanticFixtures.size() * runsPerFixture;
         m.semanticDeterministic = true;
         m.semanticCleanupObserved = true;
         m.semanticEventsComplete = true;
-        List<String> firstEvents = null;
-        List<String> firstClosed = null;
-        for (int r = 0; r < m.semanticRuns; r++) {
-            SpikeDriverSupport.ExecResult sem = support.executeInChild(semanticClasses,
-                bundle.semanticClassName, true, bundle, mockito, "semantic");
-            m.semanticDurationsMs.add(sem.durationMs);
-            if (sem.junit.passed) m.semanticPassedRuns++;
-            m.semanticCleanupObserved &= sem.semanticCleanupObserved;
-            m.semanticEventsComplete &= sem.semanticEventsComplete;
-            if (firstEvents == null) {
-                firstEvents = sem.semanticEvents;
-                firstClosed = sem.semanticClosed;
-            } else {
-                m.semanticDeterministic &= firstEvents.equals(sem.semanticEvents)
-                    && firstClosed.equals(sem.semanticClosed);
+        for (SpikeBundle.SemanticFixture spec : bundle.semanticFixtures) {
+            List<String> firstEvents = null;
+            List<String> firstClosed = null;
+            int fixturePassed = 0;
+            boolean fixtureDeterministic = true;
+            boolean fixtureCleanup = true;
+            boolean fixtureEventsComplete = true;
+            for (int r = 0; r < runsPerFixture; r++) {
+                SpikeDriverSupport.ExecResult sem = support.executeInChild(semanticClasses,
+                    spec.className(), spec, bundle, mockito, "semantic");
+                m.semanticDurationsMs.add(sem.durationMs);
+                if (sem.junit.passed) {
+                    m.semanticPassedRuns++;
+                    fixturePassed++;
+                } else if (r == 0) {
+                    progress("semantic-failure", spec.className() + " " + sem.junit.failures);
+                }
+                fixtureCleanup &= sem.semanticCleanupObserved;
+                fixtureEventsComplete &= sem.semanticEventsComplete;
+                if (firstEvents == null) {
+                    firstEvents = sem.semanticEvents;
+                    firstClosed = sem.semanticClosed;
+                } else {
+                    fixtureDeterministic &= firstEvents.equals(sem.semanticEvents)
+                        && firstClosed.equals(sem.semanticClosed);
+                }
             }
+            m.semanticCleanupObserved &= fixtureCleanup;
+            m.semanticEventsComplete &= fixtureEventsComplete;
+            m.semanticDeterministic &= fixtureDeterministic;
+            m.semanticEvents.addAll(firstEvents != null ? firstEvents : List.of());
+            m.semanticClosed.addAll(firstClosed != null ? firstClosed : List.of());
+            Map<String, Object> fixtureRow = new LinkedHashMap<>();
+            fixtureRow.put("className", spec.className());
+            fixtureRow.put("source", spec.relPath());
+            fixtureRow.put("runs", runsPerFixture);
+            fixtureRow.put("passedRuns", fixturePassed);
+            fixtureRow.put("deterministicRuns", fixtureDeterministic && fixturePassed == runsPerFixture);
+            fixtureRow.put("cleanupObserved", fixtureCleanup);
+            fixtureRow.put("eventsComplete", fixtureEventsComplete);
+            fixtureRow.put("events", firstEvents != null ? firstEvents : List.of());
+            fixtureRow.put("closed", firstClosed != null ? firstClosed : List.of());
+            m.semanticFixtures.add(fixtureRow);
         }
-        m.semanticEvents = firstEvents != null ? firstEvents : List.of();
-        m.semanticClosed = firstClosed != null ? firstClosed : List.of();
+        s3.recordSemanticEvents(m.semanticEvents);
     }
 }

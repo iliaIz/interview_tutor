@@ -1,12 +1,12 @@
 /**
- * Builds and executes the canonical-container JVM command for a spike bundle (S1/S2a/S2b).
+ * Builds and executes the canonical-container JVM command for a spike bundle (S1/S2a/S2b/S3).
  * Container limits mirror docker-compose.prod.yml sandbox: 384m memory, 512 pids,
  * read-only rootfs, 32 MB /tmp tmpfs (exec), no network. JVM flags start from the
  * production flags and add only NativeMemoryTracking for the required jcmd summary.
  * S2b additionally passes the single static -javaagent:mockito-core-5.25.0.jar.
  */
 
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
 const { getBundle } = require('./spike_bundles');
 
@@ -66,21 +66,40 @@ function buildDockerRunArgs(opts) {
   return { args, rawOutput, workDir };
 }
 
+/**
+ * Streams container stdout/stderr live to the CI log (so SPIKE_PROGRESS heartbeat lines and
+ * SPIKE_STALL diagnostics are observable during the run) while still capturing them for the
+ * SPIKE_DRIVER_DONE marker check. Resolves with { status, stdout, stderr }.
+ */
 function runContainer(opts) {
   const { args } = buildDockerRunArgs(opts);
-  const result = spawnSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (result.error) {
-    throw new Error(`docker run failed to start: ${result.error.message}`);
-  }
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) {
-    throw new Error(`Container spike driver exited with code ${result.status}`);
-  }
-  if (!String(result.stdout || '').includes('SPIKE_DRIVER_DONE')) {
-    throw new Error('Container spike driver did not emit SPIKE_DRIVER_DONE marker');
-  }
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => {
+      stdout += chunk.toString('utf8');
+      process.stdout.write(chunk);
+    });
+    child.stderr.on('data', chunk => {
+      stderr += chunk.toString('utf8');
+      process.stderr.write(chunk);
+    });
+    child.on('error', err => reject(new Error(`docker run failed to start: ${err.message}`)));
+    child.on('close', code => {
+      try {
+        if (code !== 0) {
+          throw new Error(`Container spike driver exited with code ${code}`);
+        }
+        if (!stdout.includes('SPIKE_DRIVER_DONE')) {
+          throw new Error('Container spike driver did not emit SPIKE_DRIVER_DONE marker');
+        }
+        resolve({ status: code, stdout, stderr });
+      } catch (err) {
+        reject(err);
+      }
+    });
+  });
 }
 
 module.exports = {

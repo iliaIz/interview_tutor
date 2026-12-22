@@ -24,12 +24,21 @@ final class SpikeDriverSupport {
         {"if (item != null && item.sku() != null && !item.sku().isEmpty()) {", "if (item != null) {"}
     };
 
-    private final SpikeJUnitRunner runner;
+    private final long timeoutMs;
     private final List<WeakReference<ClassLoader>> classloaderRefs = new ArrayList<>();
     private int classloadersCreated;
 
-    SpikeDriverSupport(SpikeJUnitRunner runner) {
-        this.runner = runner;
+    SpikeDriverSupport(long timeoutMs) {
+        this.timeoutMs = timeoutMs;
+    }
+
+    static final class S3Counters {
+        int mappersCreated;
+        int mappersReleased;
+        int validatorsCreated;
+        int validatorsClosed;
+        int interpolatorInstances;
+        boolean interpolatorConfigured;
     }
 
     static final class ExecResult {
@@ -39,28 +48,43 @@ final class SpikeDriverSupport {
         boolean semanticEventsComplete;
         List<String> semanticEvents = new ArrayList<>();
         List<String> semanticClosed = new ArrayList<>();
+        S3Counters s3Counters;
+    }
+
+    static final class SemanticSource {
+        final SpikeBundle.SemanticFixture spec;
+        final String source;
+
+        SemanticSource(SpikeBundle.SemanticFixture spec, String source) {
+            this.spec = spec;
+            this.source = source;
+        }
     }
 
     static final class FixtureSources {
         final String model;
         final String sut;
         final String test;
-        final String semantic;
+        final List<SemanticSource> semantics;
 
-        FixtureSources(String model, String sut, String test, String semantic) {
+        FixtureSources(String model, String sut, String test, List<SemanticSource> semantics) {
             this.model = model;
             this.sut = sut;
             this.test = test;
-            this.semantic = semantic;
+            this.semantics = semantics;
         }
     }
 
     static FixtureSources loadFixtures(Path fixtureRoot, SpikeBundle bundle) throws IOException {
+        List<SemanticSource> semantics = new ArrayList<>();
+        for (SpikeBundle.SemanticFixture spec : bundle.semanticFixtures) {
+            semantics.add(new SemanticSource(spec, readSource(fixtureRoot.resolve(spec.relPath()))));
+        }
         return new FixtureSources(
             readSource(fixtureRoot.resolve("spike/SpikeFixtureModel.java")),
             readSource(fixtureRoot.resolve("spike/SpikeFixtureSut.java")),
             readSource(fixtureRoot.resolve(bundle.testFixtureRelPath)),
-            readSource(fixtureRoot.resolve(bundle.semanticFixtureRelPath)));
+            semantics);
     }
 
     static Path compileFixture(Path baseDir, String model, String sut, String test, String classpath)
@@ -78,17 +102,39 @@ final class SpikeDriverSupport {
         return classes;
     }
 
-    static Path compileSingle(Path baseDir, String relPath, String source, String classpath) throws IOException {
-        Path file = baseDir.resolve("src").resolve(relPath);
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, source, StandardCharsets.UTF_8);
+    /**
+     * Compiles every semantic fixture of the bundle in one javac call and copies the offline
+     * classpath schemas (fixtures/spike/s3/schema) into the child classes directory.
+     */
+    static Path compileSemanticFixtures(Path baseDir, List<SemanticSource> semantics, String classpath,
+                                        Path fixtureRoot) throws IOException {
+        List<Path> files = new ArrayList<>();
+        for (SemanticSource sem : semantics) {
+            Path file = baseDir.resolve("src").resolve(sem.spec.relPath());
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, sem.source, StandardCharsets.UTF_8);
+            files.add(file);
+        }
         Path classes = baseDir.resolve("classes");
-        SpikeCompiler.compile(List.of(file), classes, classpath);
+        SpikeCompiler.compile(files, classes, classpath);
+        Path schemaSource = fixtureRoot.resolve("spike/s3/schema");
+        if (Files.isDirectory(schemaSource)) {
+            Path schemaTarget = classes.resolve("spike/s3/schema");
+            Files.createDirectories(schemaTarget);
+            try (Stream<Path> stream = Files.list(schemaSource)) {
+                for (Path file : stream.sorted().toList()) {
+                    if (Files.isRegularFile(file)) {
+                        Files.copy(file, schemaTarget.resolve(file.getFileName()));
+                    }
+                }
+            }
+        }
         return classes;
     }
 
-    ExecResult executeInChild(Path classesDir, String className, boolean semantic, SpikeBundle bundle,
-                              SpikeMockitoSupport mockito, String phase) throws Exception {
+    ExecResult executeInChild(Path classesDir, String className, SpikeBundle.SemanticFixture spec,
+                              SpikeBundle bundle, SpikeMockitoSupport mockito, String phase) throws Exception {
+        SpikeJUnitRunner runner = new SpikeJUnitRunner(timeoutMs);
         long start = System.nanoTime();
         ExecResult out = new ExecResult();
         ClassLoader original = Thread.currentThread().getContextClassLoader();
@@ -100,12 +146,14 @@ final class SpikeDriverSupport {
             Thread.currentThread().setContextClassLoader(loader);
             Class<?> testClass = Class.forName(className, true, loader);
             out.junit = runner.run(testClass);
-            if (semantic) {
-                Class<?> semClass = Class.forName(bundle.semanticClassName, false, loader);
+            if (spec != null) {
+                Class<?> semClass = Class.forName(spec.className(), false, loader);
                 out.semanticEvents = readStaticList(semClass, "EVENTS");
                 out.semanticClosed = readStaticList(semClass, "CLOSED");
-                out.semanticCleanupObserved = out.semanticClosed.containsAll(bundle.expectedClosed);
-                out.semanticEventsComplete = out.semanticEvents.containsAll(bundle.expectedEvents);
+                out.semanticCleanupObserved = out.semanticClosed.containsAll(spec.expectedClosed());
+                out.semanticEventsComplete = out.semanticEvents.containsAll(spec.expectedEvents());
+            } else if (bundle.isS3()) {
+                out.s3Counters = readS3Counters(testClass);
             }
         } finally {
             Thread.currentThread().setContextClassLoader(original);
@@ -115,14 +163,51 @@ final class SpikeDriverSupport {
                 mockito.afterVariant();
             } finally {
                 try {
-                    loader.close();
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
+                    runner.close();
+                } finally {
+                    try {
+                        if (bundle.isS3()) {
+                            SpikeS3CacheCleanup.clear(loader);
+                        }
+                    } finally {
+                        try {
+                            loader.close();
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }
                 }
             }
         }
         out.durationMs = (System.nanoTime() - start) / 1_000_000.0;
         return out;
+    }
+
+    private static S3Counters readS3Counters(Class<?> fixtureClass) throws Exception {
+        S3Counters counters = new S3Counters();
+        counters.mappersCreated = readStaticInt(fixtureClass, "MAPPERS_CREATED");
+        counters.mappersReleased = readStaticInt(fixtureClass, "MAPPERS_RELEASED");
+        counters.validatorsCreated = readStaticInt(fixtureClass, "VALIDATORS_CREATED");
+        counters.validatorsClosed = readStaticInt(fixtureClass, "VALIDATORS_CLOSED");
+        counters.interpolatorInstances = readStaticInt(fixtureClass, "INTERPOLATOR_INSTANCES");
+        counters.interpolatorConfigured = readStaticBoolean(fixtureClass, "INTERPOLATOR_CONFIGURED");
+        return counters;
+    }
+
+    private static int readStaticInt(Class<?> clazz, String fieldName) throws Exception {
+        Field field = clazz.getField(fieldName);
+        if (field.getType() != int.class) {
+            throw new IllegalStateException("S3 fixture counter " + fieldName + " is not int");
+        }
+        return field.getInt(null);
+    }
+
+    private static boolean readStaticBoolean(Class<?> clazz, String fieldName) throws Exception {
+        Field field = clazz.getField(fieldName);
+        if (field.getType() != boolean.class) {
+            throw new IllegalStateException("S3 fixture flag " + fieldName + " is not boolean");
+        }
+        return field.getBoolean(null);
     }
 
     @SuppressWarnings("unchecked")

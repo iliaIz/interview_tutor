@@ -1,7 +1,8 @@
 name: Spike Runtime Harness (Spec 76)
 
 # Remote-CI-only bundle spike harness. Never runs in production deploy.
-# Bundle S1 is implemented by T40; S2a/S2b are implemented by T41; S3/S4 are separate tickets.
+# Bundle S1 is implemented by T40; S2a/S2b by T41; S3 by T42.
+# Optional S4 (ArchUnit 1.5.1) is intentionally not wired: skipped with recorded rationale (never gates content).
 on:
   workflow_dispatch:
     inputs:
@@ -249,5 +250,112 @@ jobs:
             echo "Spike report already committed for this commit."
           else
             git commit -m "docs(spec-76): persist S2b spike report (${{ github.run_id }})"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+  spike-bundle-s3:
+    name: Spike Bundle S3 (Spring WebMvc 7.1.1 + Jackson 2.22.1 + Hibernate Validator 9.2.0.Final)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.bundle == 'S3' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve Pinned S3 Bundle Jars (CI only)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/backend/tests/spikes/.libs"
+          mvn -q -B -f backend/tests/spikes/pom.xml -Ps3 dependency:copy-dependencies \
+            -DoutputDirectory="$GITHUB_WORKSPACE/backend/tests/spikes/.libs" \
+            -DincludeScope=runtime
+          LIBS="$GITHUB_WORKSPACE/backend/tests/spikes/.libs"
+          ls -1 "$LIBS"
+          for jar in \
+            spring-webmvc-7.1.1.jar \
+            spring-web-7.1.1.jar \
+            spring-test-7.1.1.jar \
+            spring-context-7.1.1.jar \
+            spring-beans-7.1.1.jar \
+            spring-core-7.1.1.jar \
+            spring-expression-7.1.1.jar \
+            spring-aop-7.1.1.jar \
+            jakarta.servlet-api-6.1.0.jar \
+            jackson-databind-2.22.1.jar \
+            jackson-core-2.22.1.jar \
+            jackson-annotations-2.22.jar \
+            jackson-datatype-jsr310-2.22.1.jar \
+            jackson-dataformat-yaml-2.22.1.jar \
+            hibernate-validator-9.2.0.Final.jar \
+            jakarta.validation-api-3.1.1.jar \
+            jsonassert-2.0-rc1.jar \
+            json-path-3.0.0.jar \
+            json-schema-validator-2.0.8.jar; do
+            test -f "$LIBS/$jar"
+          done
+          for pattern in 'mockito*.jar' 'byte-buddy*.jar' 'jakarta.el*.jar' 'xstream*.jar' 'tools.jackson*.jar' 'jackson*-3.*.jar'; do
+            matches=$(find "$LIBS" -maxdepth 1 -name "$pattern" -print)
+            if [ -n "$matches" ]; then
+              echo "Forbidden S3 jar(s) matching $pattern:"
+              echo "$matches"
+              exit 1
+            fi
+          done
+          databind_count=$(find "$LIBS" -maxdepth 1 -name 'jackson-databind-*.jar' -print | wc -l)
+          if [ "$databind_count" -ne 1 ]; then
+            echo "Expected exactly one jackson-databind jar, found $databind_count"
+            exit 1
+          fi
+
+      - name: Compile Spike Driver
+        run: |
+          mkdir -p backend/tests/spikes/.build/driver
+          javac -cp "$GITHUB_WORKSPACE/backend/tests/spikes/.libs/*" \
+            -d "$GITHUB_WORKSPACE/backend/tests/spikes/.build/driver" \
+            $(find backend/tests/spikes/java -name '*.java')
+
+      - name: Compile Wave A Stub Baseline (negative control)
+        run: |
+          mkdir -p backend/tests/spikes/.build/stub-baseline
+          javac -d backend/tests/spikes/.build/stub-baseline \
+            $(find backend/src/services/sandbox/runner -name '*.java')
+
+      - name: Run S3 Spike Harness (Canonical Container Envelope)
+        run: |
+          node backend/tests/spikes/run_bundle_spike.js \
+            --bundle S3 \
+            --spike-root "$GITHUB_WORKSPACE/backend/tests/spikes" \
+            --output-dir "$GITHUB_WORKSPACE/docs/roadmap/wave_20_testing_arena_research_intake/spikes" \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --soak 100 \
+            --timeout-ms 2500 \
+            --stub-baseline "$GITHUB_WORKSPACE/backend/tests/spikes/.build/stub-baseline"
+
+      - name: Persist Spike Report Back to Branch
+        if: always()
+        run: |
+          REPORT_DIR="docs/roadmap/wave_20_testing_arena_research_intake/spikes"
+          if [ ! -d "$REPORT_DIR" ]; then
+            echo "No spike report directory produced."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$REPORT_DIR"
+          if git diff --cached --quiet; then
+            echo "Spike report already committed for this commit."
+          else
+            git commit -m "docs(spec-76): persist S3 spike report (${{ github.run_id }})"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi

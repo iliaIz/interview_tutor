@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:spike:order-v2-closed.schema.json",
+  "title": "Order v2 closed",
+  "type": "object",
+  "required": ["orderId", "email", "createdOn", "amount", "status"],
+  "properties": {
+    "orderId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "email": {
+      "type": "string",
+      "format": "email"
+    },
+    "createdOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": ["new", "paid", "cancelled"]
+    }
+  },
+  "additionalProperties": false
+}

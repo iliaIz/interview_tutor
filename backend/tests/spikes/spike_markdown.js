@@ -80,7 +80,9 @@ function renderSemantic(report) {
   const g = report.semanticGate;
   const cleanupLabel = report.bundle === 'S1'
     ? 'AutoCloseable store cleanup observed'
-    : 'Cleanup callbacks observed';
+    : report.bundle === 'S3'
+      ? 'Per-test mapper/validator cleanup callbacks observed'
+      : 'Cleanup callbacks observed';
   const lines = [
     `- **Verdict:** ${g.passed ? 'PASS' : 'FAIL'}`,
     `- **Demonstrated capability:** ${g.demonstratedCapability}`,
@@ -91,25 +93,49 @@ function renderSemantic(report) {
     `- **Observed events:** \`${(s.events || []).join(', ')}\``,
     `- **Cleanup callbacks:** \`${(s.closed || []).join(', ')}\``
   ];
+  const fixtures = s.fixtures || [];
+  if (fixtures.length > 1) {
+    lines.push('', table(
+      ['Fixture', 'Runs', 'Passed', 'Deterministic', 'Cleanup', 'Events complete', 'Events', 'Closed'],
+      fixtures.map(f => [
+        f.className,
+        f.runs,
+        f.passedRuns,
+        f.deterministicRuns,
+        f.cleanupObserved,
+        f.eventsComplete,
+        (f.events || []).join(', '),
+        (f.closed || []).join(', ')
+      ])
+    ));
+  }
   return lines.join('\n');
 }
 
 function renderCleanup(report) {
   const c = report.raw.cleanup;
-  return table(
-    ['Proof', 'Measured result'],
-    [
-      ['Classloader released (zero reachable weak refs)', `${c.classloaderReleased} (${c.classloadersStillReachable} reachable of ${c.classloadersCreated})`],
-      ['TCCL restored', String(c.tcclRestored)],
-      ['TCCL restored after every variant', `${c.tcclRestoredAfterEveryVariant} (${c.variantsObserved} variants observed)`],
-      ['Inline mocks cleared after every variant', String(c.inlineMocksCleared)],
-      ['Thread locals clean after every variant', String(c.threadLocalsClean)],
-      ['Cleanup failures', `${c.cleanupFailureCount} across ${c.cleanupCount} cleanup passes`],
-      ['Leaked threads', `${c.leakedThreads} (non-daemon: ${c.nonDaemonLeakedThreads})`],
-      ['Native buffer growth (iteration 20 -> final)', `${fmt(c.nativeBufferGrowthBytes, 0)} bytes`],
-      ['GC pause count', String(report.raw.details.gcPauseCount)]
-    ]
-  );
+  const rows = [
+    ['Classloader released (zero reachable weak refs)', `${c.classloaderReleased} (${c.classloadersStillReachable} reachable of ${c.classloadersCreated})`],
+    ['TCCL restored', String(c.tcclRestored)],
+    ['TCCL restored after every variant', `${c.tcclRestoredAfterEveryVariant} (${c.variantsObserved} variants observed)`],
+    ['Inline mocks cleared after every variant', String(c.inlineMocksCleared)],
+    ['Thread locals clean after every variant', String(c.threadLocalsClean)],
+    ['Cleanup failures', `${c.cleanupFailureCount} across ${c.cleanupCount} cleanup passes`],
+    ['Leaked threads', `${c.leakedThreads} (non-daemon: ${c.nonDaemonLeakedThreads})`],
+    ['Native buffer growth (iteration 20 -> final)', `${fmt(c.nativeBufferGrowthBytes, 0)} bytes`],
+    ['GC pause count', String(report.raw.details.gcPauseCount)]
+  ];
+  if (report.bundle === 'S3') {
+    const s3 = report.s3Controls || {};
+    rows.push(
+      ['S3 per-test lifecycle runs', String(s3.soakLifecycleRuns)],
+      ['ObjectMapper created / released per test', `${s3.mappersCreated} / ${s3.mappersReleased}`],
+      ['ValidatorFactory created / closed per test', `${s3.validatorsCreated} / ${s3.validatorsClosed}`],
+      ['ParameterMessageInterpolator configured instances', `${s3.interpolatorInstances} (configured=${s3.interpolatorConfigured})`],
+      ['S3 lifecycle counter read failures', String(s3.counterReadFailures)]
+    );
+  }
+  return table(['Proof', 'Measured result'], rows);
 }
 
 function renderControls(report) {
@@ -133,6 +159,22 @@ function renderControls(report) {
       ['Active MockMaker', `${b.activeMockMaker} (inline: ${b.activeMockMakerIsInline})`],
       ['No ByteBuddyAgent self-attach', `attempted=${b.selfAttachAttempted}, loadedAtStartup=${b.byteBuddyAgentLoadedAtStartup}, loadedAtEnd=${b.byteBuddyAgentLoadedAtEnd}`],
       ['Final control validation', `${b.finalCheckPassed} violations=${jsonCell(b.finalViolations)}`]
+    );
+  } else if (report.bundle === 'S3') {
+    const c3 = report.s3Controls || {};
+    rows.push(
+      ['S3 applicable', String(c3.applicable)],
+      ['Jackson generation / version / jar', `${c3.jacksonGeneration} / ${c3.jacksonVersion} / ${c3.jacksonDatabindJar}`],
+      ['Single Jackson generation', `single=${c3.singleJacksonGeneration}, gen2=${c3.jacksonGen2Present}, gen3=${c3.jacksonGen3Present}, jackson3Absent=${c3.jackson3Absent}`],
+      ['Spring WebMvc standalone only', `springWebMvc=${c3.springWebMvcPresent}, standaloneMockMvcOnly=${c3.standaloneMockMvcOnly}, noFullApplicationContext=${c3.noFullApplicationContext}, applicationContextUsed=${c3.applicationContextUsed}`],
+      ['ValidatorFactory present / closeable', `${c3.validatorFactoryPresent} / ${c3.validatorFactoryCloseable}`],
+      ['ParameterMessageInterpolator / Unified EL absent', `${c3.parameterMessageInterpolatorPresent} / ${c3.unifiedElAbsent}`],
+      ['Offline JSON/validation libraries', `networknt=${c3.networkntPresent}, jsonAssert=${c3.jsonAssertPresent}, jsonPath=${c3.jsonPathPresent}`],
+      ['Per-test ObjectMapper lifecycle', `objectMapperCloseable=${c3.objectMapperCloseable}, createdAndReleased=${c3.mapperPerTestCreatedAndReleased}, mappers=${c3.mappersCreated}/${c3.mappersReleased}`],
+      ['Per-test ValidatorFactory lifecycle', `createdAndClosed=${c3.validatorPerTestCreatedAndClosed}, validators=${c3.validatorsCreated}/${c3.validatorsClosed}, interpolatorInstances=${c3.interpolatorInstances}, interpolatorConfigured=${c3.interpolatorConfigured}`],
+      ['Lifecycle totals', `perTestLifecycleOk=${c3.perTestLifecycleOk}, runs=${c3.soakLifecycleRuns}, counterReadFailures=${c3.counterReadFailures}`],
+      ['Offline classpath schema IRI', String(c3.offlineSchemaClasspathIri)],
+      ['Child bytecode scan', `completed=${c3.bytecodeScanCompleted} violations=${jsonCell(c3.bytecodeViolations)} startupViolations=${jsonCell(c3.startupViolations)}`]
     );
   }
   rows.push(
@@ -173,15 +215,22 @@ function renderStubControl(report) {
   const c = report.stubBaselineControl;
   if (!c) return '_Not recorded._';
   const bundle = getBundle(report.bundle);
-  return [
-    `- **Fixture:** \`${bundle.semanticFixture}\` compiled against the Wave A stub baseline.`,
-    `- **javac exit code:** \`${c.exitCode}\``,
-    `- **Failed as required (semantic gate cannot be satisfied by stubs):** \`${c.failedAsExpected}\``,
-    '',
-    '```text',
-    (c.outputPreview || '').trim(),
-    '```'
-  ].join('\n');
+  const lines = [];
+  if (c.fixtures && c.fixtures.length > 1) {
+    lines.push(`- **Fixtures (${c.fixtures.length}) compiled against the Wave A stub baseline:**`);
+    for (const f of c.fixtures) {
+      lines.push(`  - \`${f.fixture}\`: javac exit \`${f.exitCode}\`, failed as required \`${f.failedAsExpected}\``);
+    }
+    lines.push(`- **All fixtures failed as required (semantic gate cannot be satisfied by stubs):** \`${c.failedAsExpected}\``);
+  } else {
+    lines.push(
+      `- **Fixture:** \`${bundle.semanticFixture}\` compiled against the Wave A stub baseline.`,
+      `- **javac exit code:** \`${c.exitCode}\``,
+      `- **Failed as required (semantic gate cannot be satisfied by stubs):** \`${c.failedAsExpected}\``
+    );
+  }
+  lines.push('', '```text', (c.outputPreview || '').trim(), '```');
+  return lines.join('\n');
 }
 
 function renderDiagnostic(report) {
@@ -237,6 +286,18 @@ function renderMarkdown(report) {
       '## Bundle Controls & Retransform Budget',
       '',
       renderControls(report)
+    );
+  }
+  if (report.bundle === 'S3') {
+    lines.push(
+      '',
+      '## Optional S4 (ArchUnit 1.5.1) — Skipped',
+      '',
+      'S4 was intentionally not run and no `s4_<shortCommit>` report exists. Spec 75 §4.6 plans the '
+        + 'in-memory constant-pool/`Code` bytecode classifier (Wave A T21 #313 / T22 #314) with an explicit '
+        + 'non-goal of an external ArchUnit JAR, so the classifier has not been proven insufficient for '
+        + 'Plane 1 #3 fidelity. ArchUnit never gates any Wave B kata; if classifier insufficiency is later '
+        + 'demonstrated, S4 can be dispatched separately.'
     );
   }
   lines.push(

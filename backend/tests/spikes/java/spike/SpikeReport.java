@@ -49,6 +49,7 @@ final class SpikeReport {
         List<Double> semanticDurationsMs = new ArrayList<>();
         List<String> semanticEvents = new ArrayList<>();
         List<String> semanticClosed = new ArrayList<>();
+        List<Map<String, Object>> semanticFixtures = new ArrayList<>();
         String demonstratedCapability;
 
         int stillReachableLoaders;
@@ -62,6 +63,7 @@ final class SpikeReport {
         int variantsObserved;
         Map<String, Object> s2aControls = new LinkedHashMap<>();
         Map<String, Object> s2bControls = new LinkedHashMap<>();
+        Map<String, Object> s3Controls = new LinkedHashMap<>();
         Map<String, Object> retransformBudget = new LinkedHashMap<>();
         List<String> leakedThreadNames = new ArrayList<>();
         int nonDaemonLeakedThreads;
@@ -109,6 +111,7 @@ final class SpikeReport {
         semantic.put("demonstratedCapability", m.demonstratedCapability);
         semantic.put("events", m.semanticEvents);
         semantic.put("closed", m.semanticClosed);
+        semantic.put("fixtures", m.semanticFixtures);
         result.put("semantic", semantic);
 
         Map<String, Object> cleanup = new LinkedHashMap<>();
@@ -135,6 +138,7 @@ final class SpikeReport {
         result.put("cleanup", cleanup);
         result.put("s2aControls", m.s2aControls);
         result.put("s2bControls", m.s2bControls);
+        result.put("s3Controls", m.s3Controls);
         result.put("retransformBudget", m.retransformBudget);
 
         Map<String, Object> details = new LinkedHashMap<>();

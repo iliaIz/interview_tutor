@@ -77,7 +77,7 @@ final class SpikeMockitoSupport {
     }
 
     private void start() {
-        if (bundle.isS1()) {
+        if (bundle.isS1() || bundle.isS3()) {
             return;
         }
         try {
@@ -186,7 +186,7 @@ final class SpikeMockitoSupport {
     }
 
     private void validateFinalStateInternal() throws Throwable {
-        if (bundle.isS1()) {
+        if (bundle.isS1() || bundle.isS3()) {
             return;
         }
         if (bundle.isS2a()) {
@@ -242,18 +242,14 @@ final class SpikeMockitoSupport {
     }
 
     void beginSubmission() {
-        if (bundle.isS1()) {
-            return;
-        }
+        if (bundle.isS1() || bundle.isS3()) { return; }
         submissionActive = true;
         currentSubmissionVariant = 0;
         currentSubmissionCleanup = 0;
     }
 
     void endSubmission() {
-        if (bundle.isS1()) {
-            return;
-        }
+        if (bundle.isS1() || bundle.isS3()) { return; }
         submissionActive = false;
         submissions++;
         maxVariantPerSubmission = Math.max(maxVariantPerSubmission, currentSubmissionVariant);
@@ -263,14 +259,12 @@ final class SpikeMockitoSupport {
     }
 
     void beforeVariant(String phaseLabel) {
-        if (bundle.isS1()) {
-            return;
-        }
+        if (bundle.isS1() || bundle.isS3()) { return; }
         phase = phaseLabel;
     }
 
     void afterVariant() {
-        if (bundle.isS1()) {
+        if (bundle.isS1() || bundle.isS3()) {
             cleanupRuns++;
             return;
         }
@@ -305,9 +299,7 @@ final class SpikeMockitoSupport {
     }
 
     void recordTcclRestored(boolean restored) {
-        if (bundle.isS1()) {
-            return;
-        }
+        if (bundle.isS1() || bundle.isS3()) { return; }
         variantsObserved++;
         tcclRestoredAfterEveryVariant &= restored;
     }
@@ -344,12 +336,13 @@ final class SpikeMockitoSupport {
         m.s2aControls = SpikeMockitoReport.s2aControls(this);
         m.s2bControls = SpikeMockitoReport.s2bControls(this);
         m.retransformBudget = SpikeMockitoReport.retransformBudget(this);
+        boolean mockitoCleanup = !(bundle.isS1() || bundle.isS3());
         m.inlineMocksCleared = cleanupRuns > 0 && allInlineMocksCleared;
-        m.threadLocalsClean = bundle.isS1() ? true : (cleanupRuns > 0 && allThreadLocalsClean);
+        m.threadLocalsClean = mockitoCleanup ? (cleanupRuns > 0 && allThreadLocalsClean) : true;
         m.cleanupFailures = new ArrayList<>(cleanupFailures);
         m.cleanupFailureCount = cleanupFailureCount;
         m.cleanupCount = cleanupRuns;
-        m.tcclRestoredAfterEveryVariant = bundle.isS1() ? m.tcclRestored : tcclRestoredAfterEveryVariant;
+        m.tcclRestoredAfterEveryVariant = mockitoCleanup ? tcclRestoredAfterEveryVariant : m.tcclRestored;
         m.variantsObserved = variantsObserved;
     }
 }

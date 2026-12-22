@@ -2,7 +2,7 @@
 
 /**
  * Spec 76 spike bundle registry: pinned jars, fixtures, soak counts, control
- * summaries and verdict/fallback wording for S1, S2a and S2b.
+ * summaries and verdict/fallback wording for S1, S2a, S2b and S3.
  */
 
 const S1 = Object.freeze({
@@ -126,7 +126,130 @@ const S2B = Object.freeze({
   })
 });
 
-const BUNDLES = Object.freeze({ S1, S2a: S2A, S2b: S2B });
+const S3 = Object.freeze({
+  id: 'S3',
+  label: 'Standalone Spring WebMvc 7.1.1 + single Jackson 2.22.1 generation + Hibernate Validator '
+    + '9.2.0.Final (ParameterMessageInterpolator) + JSONAssert/json-path/networknt 2.0.8 offline',
+  soak: 100,
+  expectedJars: Object.freeze([
+    ...MOJI_JUNIT_ASSERTJ_JARS,
+    'spring-webmvc-7.1.1.jar',
+    'spring-web-7.1.1.jar',
+    'spring-test-7.1.1.jar',
+    'spring-context-7.1.1.jar',
+    'spring-beans-7.1.1.jar',
+    'spring-core-7.1.1.jar',
+    'spring-expression-7.1.1.jar',
+    'spring-aop-7.1.1.jar',
+    'jakarta.servlet-api-6.1.0.jar',
+    'micrometer-observation-1.18.1.jar',
+    'commons-logging-1.3.5.jar',
+    'jspecify-1.0.1.jar',
+    'jackson-databind-2.22.1.jar',
+    'jackson-core-2.22.1.jar',
+    'jackson-annotations-2.22.jar',
+    'jackson-datatype-jsr310-2.22.1.jar',
+    'jackson-dataformat-yaml-2.22.1.jar',
+    'snakeyaml-2.5.jar',
+    'hibernate-validator-9.2.0.Final.jar',
+    'jakarta.validation-api-3.1.1.jar',
+    'jboss-logging-3.6.3.Final.jar',
+    'classmate-1.8.0.jar',
+    'hibernate-accessor-0.1.0.jar',
+    'jsonassert-2.0-rc1.jar',
+    'json-20240303.jar',
+    'json-path-3.0.0.jar',
+    'json-smart-2.6.0.jar',
+    'accessors-smart-2.6.0.jar',
+    'asm-9.7.1.jar',
+    'json-schema-validator-2.0.8.jar',
+    'itu-1.14.0.jar',
+    'slf4j-api-2.0.17.jar'
+  ]),
+  forbiddenJars: Object.freeze([]),
+  forbiddenJarPrefixes: Object.freeze(['mockito', 'byte-buddy', 'jakarta.el', 'xstream', 'tools.jackson']),
+  requireAnyByteBuddy: false,
+  singleArtifactPrefixes: Object.freeze([
+    'jackson-databind-',
+    'jackson-core-',
+    'jackson-annotations-',
+    'jackson-datatype-jsr310-',
+    'jackson-dataformat-yaml-'
+  ]),
+  fixtures: Object.freeze([
+    'fixtures/spike/SpikeFixtureModel.java',
+    'fixtures/spike/SpikeFixtureSut.java',
+    'fixtures/spike/s3/SpikeFixtureTest.java',
+    'fixtures/spike/s3/schema/order-v1.schema.json',
+    'fixtures/spike/s3/schema/order-v2-closed.schema.json',
+    'fixtures/spike/semantic/SpikeS3U1AdviceFixture.java',
+    'fixtures/spike/semantic/SpikeS3ValidationFixture.java',
+    'fixtures/spike/semantic/SpikeS3JacksonMoneyFixture.java',
+    'fixtures/spike/semantic/SpikeS3SchemaFixture.java'
+  ]),
+  semanticFixtures: Object.freeze([
+    Object.freeze({
+      relPath: 'fixtures/spike/semantic/SpikeS3U1AdviceFixture.java',
+      className: 'spike.semantic.SpikeS3U1AdviceFixture',
+      expectedEvents: Object.freeze([
+        'u1:problem-detail-media-type', 'u1:idempotency-first', 'u1:idempotency-replay',
+        'u1:etag-if-match', 'u1:weak-etag-412', 'u1:scrubbed-500', 'u1:strict-media-type'
+      ]),
+      expectedClosed: Object.freeze(['u1:advice-cleanup'])
+    }),
+    Object.freeze({
+      relPath: 'fixtures/spike/semantic/SpikeS3ValidationFixture.java',
+      className: 'spike.semantic.SpikeS3ValidationFixture',
+      expectedEvents: Object.freeze([
+        'validation:group-sequence-short-circuit', 'validation:el-literal', 'validation:cross-field',
+        'validation:indexed-paths', 'validation:query-param-422', 'validation:malformed-json-400'
+      ]),
+      expectedClosed: Object.freeze(['validation:validator-closed'])
+    }),
+    Object.freeze({
+      relPath: 'fixtures/spike/semantic/SpikeS3JacksonMoneyFixture.java',
+      className: 'spike.semantic.SpikeS3JacksonMoneyFixture',
+      expectedEvents: Object.freeze([
+        'jackson:polymorphic-type', 'jackson:money-scale', 'jackson:offset-preserved',
+        'jackson:type-reference', 'jackson:trailing-rejected', 'jackson:pii-masked',
+        'jackson:non-extensible'
+      ]),
+      expectedClosed: Object.freeze(['jackson:cleanup'])
+    }),
+    Object.freeze({
+      relPath: 'fixtures/spike/semantic/SpikeS3SchemaFixture.java',
+      className: 'spike.semantic.SpikeS3SchemaFixture',
+      expectedEvents: Object.freeze([
+        'schema:classpath-loaded', 'schema:v1-valid', 'schema:closed-v2-rejected',
+        'schema:tolerant-reader', 'schema:format-assertion', 'schema:unsupported-version-400',
+        'schema:headers'
+      ]),
+      expectedClosed: Object.freeze(['schema:cleanup'])
+    })
+  ]),
+  semanticFixture: 'fixtures/spike/semantic/SpikeS3U1AdviceFixture.java',
+  stubBaselineClasses: Object.freeze([
+    'org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.class'
+  ]),
+  inlineMocksApplicable: false,
+  staticAgentJar: null,
+  controls: 'Standalone MockMvc (no full Spring ApplicationContext, no Spring Boot context, no network/socket); '
+    + 'exactly one Jackson generation (2.21.10+ or 3.1.10+, mixing fails); Hibernate Validator 9.x '
+    + 'ParameterMessageInterpolator with Unified EL absent; per-test ObjectMapper/ValidatorFactory created and '
+    + 'released/closed in teardown; no shared caches retaining mutant Class<?> keys; offline classpath schema IRI',
+  recommendations: Object.freeze({
+    PASS: 'S3 PASS: standalone Spring WebMvc 7.1.1 + single Jackson 2.22.1 generation + Hibernate Validator 9.2.0.Final with ParameterMessageInterpolator + JSONAssert/json-path/networknt 2.0.8 offline passes under the unchanged production envelope. S3 PASS authorizes Spec 79 content planning for #28-#30 and U1/U2 only. No production integration, heap or flag change without a separate post-spike ADR/spec.',
+    CONDITIONAL_FAIL: 'S3 CONDITIONAL_FAIL: #28-#30 and U1/U2 stay deferred until a follow-up ADR approves a production-config diff; no partial fake Spring/Jackson/Validation semantics under real library names.',
+    FAIL: 'S3 FAIL: #28-#30 and U1/U2 stay deferred; no partial fake Spring/Jackson/Validation semantics under real library names.'
+  }),
+  fallbacks: Object.freeze({
+    PASS: 'S3 PASS authorizes Spec 79 content planning for #28-#30 and U1/U2 only; production integration, heap or flag changes require a separate post-spike ADR/spec.',
+    CONDITIONAL_FAIL: 'S3 CONDITIONAL_FAIL: #28-#30 and U1/U2 stay deferred until a follow-up ADR approves a production-config diff; no partial fake Spring/Jackson/Validation semantics under real library names.',
+    FAIL: 'S3 FAIL: #28-#30 and U1/U2 stay deferred; no partial fake Spring/Jackson/Validation semantics under real library names.'
+  })
+});
+
+const BUNDLES = Object.freeze({ S1, S2a: S2A, S2b: S2B, S3 });
 
 function getBundle(id) {
   const bundle = BUNDLES[id];
