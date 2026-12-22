@@ -42,7 +42,7 @@ function requirePath(p, label, checker) {
 
 function verifyPrerequisites(spikeRoot, stubBaseline) {
   const libs = path.join(spikeRoot, '.libs');
-  requirePath(libs, 'pinned bundle jars directory', fs.statSync(libs).isDirectory());
+  requirePath(libs, 'pinned bundle jars directory', p => fs.statSync(p).isDirectory());
   const jars = fs.readdirSync(libs).filter(f => f.endsWith('.jar'));
   const expectedJars = [
     'junit-platform-launcher-6.1.3.jar',
