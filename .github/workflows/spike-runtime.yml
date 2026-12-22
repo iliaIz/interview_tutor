@@ -1,0 +1,104 @@
+name: Spike Runtime Harness (Spec 76)
+
+# Remote-CI-only bundle spike harness. Never runs in production deploy.
+# Bundle S1 is implemented by T40; S2a/S2b/S3/S4 are separate tickets.
+on:
+  workflow_dispatch:
+    inputs:
+      bundle:
+        description: 'Spike bundle to measure'
+        required: true
+        default: 'S1'
+        type: choice
+        options:
+          - S1
+          - S2a
+          - S2b
+          - S3
+          - S4
+  # Feature-branch harness changes trigger S1 automatically (feature branches only, never main).
+  push:
+    branches:
+      - 'feat/**'
+    paths:
+      - 'backend/tests/spikes/**'
+      - '.github/workflows/spike-runtime.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spike-runtime-${{ github.ref }}-${{ inputs.bundle }}
+  cancel-in-progress: false
+
+jobs:
+  spike-bundle-s1:
+    name: Spike Bundle S1 (JUnit 6.1.3 + AssertJ 3.27.7)
+    if: ${{ github.event_name == 'push' || inputs.bundle == 'S1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 LTS (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve Pinned Spike Bundle Jars (CI only)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/backend/tests/spikes/.libs"
+          mvn -q -B -f backend/tests/spikes/pom.xml dependency:copy-dependencies \
+            -DoutputDirectory="$GITHUB_WORKSPACE/backend/tests/spikes/.libs" \
+            -DincludeScope=runtime
+          ls -1 "$GITHUB_WORKSPACE/backend/tests/spikes/.libs"
+
+      - name: Compile Spike Driver
+        run: |
+          mkdir -p backend/tests/spikes/.build/driver
+          javac -cp "$GITHUB_WORKSPACE/backend/tests/spikes/.libs/*" \
+            -d "$GITHUB_WORKSPACE/backend/tests/spikes/.build/driver" \
+            $(find backend/tests/spikes/java -name '*.java')
+
+      - name: Compile Wave A Stub Baseline (negative control)
+        run: |
+          mkdir -p backend/tests/spikes/.build/stub-baseline
+          javac -d backend/tests/spikes/.build/stub-baseline \
+            $(find backend/src/services/sandbox/runner -name '*.java')
+
+      - name: Run S1 Spike Harness (Canonical Container Envelope)
+        run: |
+          node backend/tests/spikes/run_bundle_spike.js \
+            --bundle "${{ inputs.bundle || 'S1' }}" \
+            --spike-root "$GITHUB_WORKSPACE/backend/tests/spikes" \
+            --output-dir "$GITHUB_WORKSPACE/docs/roadmap/wave_20_testing_arena_research_intake/spikes" \
+            --commit "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --soak 100 \
+            --timeout-ms 2500 \
+            --stub-baseline "$GITHUB_WORKSPACE/backend/tests/spikes/.build/stub-baseline"
+
+      - name: Persist Spike Report Back to Branch
+        if: always()
+        run: |
+          REPORT_DIR="docs/roadmap/wave_20_testing_arena_research_intake/spikes"
+          if [ ! -d "$REPORT_DIR" ]; then
+            echo "No spike report directory produced."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$REPORT_DIR"
+          if git diff --cached --quiet; then
+            echo "Spike report already committed for this commit."
+          else
+            git commit -m "docs(spec-76): persist S1 spike report (${{ github.run_id }})"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
