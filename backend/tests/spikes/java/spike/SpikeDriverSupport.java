@@ -55,12 +55,12 @@ final class SpikeDriverSupport {
         }
     }
 
-    static FixtureSources loadFixtures(Path fixtureRoot) throws IOException {
+    static FixtureSources loadFixtures(Path fixtureRoot, SpikeBundle bundle) throws IOException {
         return new FixtureSources(
             readSource(fixtureRoot.resolve("spike/SpikeFixtureModel.java")),
             readSource(fixtureRoot.resolve("spike/SpikeFixtureSut.java")),
-            readSource(fixtureRoot.resolve("spike/SpikeFixtureTest.java")),
-            readSource(fixtureRoot.resolve("spike/semantic/SpikeSemanticFixture.java")));
+            readSource(fixtureRoot.resolve(bundle.testFixtureRelPath)),
+            readSource(fixtureRoot.resolve(bundle.semanticFixtureRelPath)));
     }
 
     static Path compileFixture(Path baseDir, String model, String sut, String test, String classpath)
@@ -87,31 +87,38 @@ final class SpikeDriverSupport {
         return classes;
     }
 
-    ExecResult executeInChild(Path classesDir, String className, boolean semantic) throws Exception {
+    ExecResult executeInChild(Path classesDir, String className, boolean semantic, SpikeBundle bundle,
+                              SpikeMockitoSupport mockito, String phase) throws Exception {
         long start = System.nanoTime();
         ExecResult out = new ExecResult();
         ClassLoader original = Thread.currentThread().getContextClassLoader();
         SpikeClassLoader loader = new SpikeClassLoader(classesDir.toUri().toURL(), SpikeDriver.class.getClassLoader());
         classloaderRefs.add(new WeakReference<>(loader));
         classloadersCreated++;
+        mockito.beforeVariant(phase);
         try {
             Thread.currentThread().setContextClassLoader(loader);
             Class<?> testClass = Class.forName(className, true, loader);
             out.junit = runner.run(testClass);
             if (semantic) {
-                Class<?> semClass = Class.forName("spike.semantic.SpikeSemanticFixture", false, loader);
+                Class<?> semClass = Class.forName(bundle.semanticClassName, false, loader);
                 out.semanticEvents = readStaticList(semClass, "EVENTS");
                 out.semanticClosed = readStaticList(semClass, "CLOSED");
-                out.semanticCleanupObserved = out.semanticClosed.contains("class-cleanup");
-                out.semanticEventsComplete = out.semanticEvents.contains("outer:afterAll")
-                    && out.semanticEvents.contains("test:two");
+                out.semanticCleanupObserved = out.semanticClosed.containsAll(bundle.expectedClosed);
+                out.semanticEventsComplete = out.semanticEvents.containsAll(bundle.expectedEvents);
             }
         } finally {
             Thread.currentThread().setContextClassLoader(original);
+            boolean restored = Thread.currentThread().getContextClassLoader() == original;
+            mockito.recordTcclRestored(restored);
             try {
-                loader.close();
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
+                mockito.afterVariant();
+            } finally {
+                try {
+                    loader.close();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
             }
         }
         out.durationMs = (System.nanoTime() - start) / 1_000_000.0;

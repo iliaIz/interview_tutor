@@ -14,43 +14,50 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * S1 spike driver: runs inside the canonical container envelope and writes raw measured
- * evidence to JSON. Every metric is sampled from the real runtime; any sampling failure
- * aborts the run (never replaced by a default).
+ * Spike driver: runs inside the canonical container envelope and writes raw measured
+ * evidence to JSON for the selected bundle (S1, S2a, S2b). Every metric is sampled from the
+ * real runtime; any sampling failure aborts the run (never replaced by a default).
  */
 public final class SpikeDriver {
-
-    private static final String DEMONSTRATED_CAPABILITY =
-        "@RegisterExtension @Order onion + ExtensionContext.Store AutoCloseable cleanup + AssertJ SoftAssertions "
-            + "(JUnit 6.1.3 / AssertJ 3.27.7)";
 
     private final Path work;
     private final Path fixtureRoot;
     private final int soak;
     private final long timeoutMs;
     private final boolean diagnostic;
+    private final SpikeBundle bundle;
     private final SpikeMetrics metrics = new SpikeMetrics();
     private final SpikeJUnitRunner runner;
     private final SpikeDriverSupport support;
+    private SpikeMockitoSupport mockito;
 
-    private SpikeDriver(Path work, Path fixtureRoot, int soak, long timeoutMs, boolean diagnostic) {
+    private SpikeDriver(Path work, Path fixtureRoot, int soak, long timeoutMs, boolean diagnostic,
+                        SpikeBundle bundle) {
         this.work = work;
         this.fixtureRoot = fixtureRoot;
         this.soak = soak;
         this.timeoutMs = timeoutMs;
         this.diagnostic = diagnostic;
+        this.bundle = bundle;
         this.runner = new SpikeJUnitRunner(timeoutMs);
         this.support = new SpikeDriverSupport(runner);
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 5) {
+        if (args.length < 6) {
             throw new IllegalArgumentException(
-                "Usage: SpikeDriver <workDir> <fixtureRoot> <soakIterations> <timeoutMs> <outputFile> [diagnostic]");
+                "Usage: SpikeDriver <workDir> <fixtureRoot> <soakIterations> <timeoutMs> <outputFile> "
+                    + "<bundle> [diagnostic]");
         }
-        boolean diagnostic = args.length > 5 && "diagnostic".equals(args[5]);
+        SpikeBundle bundle = SpikeBundle.parse(args[5]);
+        boolean diagnostic = args.length > 6 && "diagnostic".equals(args[6]);
+        int soak = Integer.parseInt(args[2]);
+        if (soak != bundle.soak) {
+            throw new IllegalArgumentException(
+                "Soak mismatch for bundle " + bundle.id + ": expected " + bundle.soak + " got " + soak);
+        }
         SpikeDriver driver = new SpikeDriver(Path.of(args[0]), Path.of(args[1]),
-            Integer.parseInt(args[2]), Long.parseLong(args[3]), diagnostic);
+            soak, Long.parseLong(args[3]), diagnostic, bundle);
         Path output = Path.of(args[4]);
         Files.createDirectories(output.toAbsolutePath().getParent());
         String json = SpikeJson.stringify(driver.execute());
@@ -60,10 +67,12 @@ public final class SpikeDriver {
 
     private Map<String, Object> execute() throws Exception {
         SpikeReport.Measurement m = new SpikeReport.Measurement();
+        m.bundle = bundle.id;
         m.envelope = SpikeEnvelope.verify(diagnostic);
+        mockito = SpikeMockitoSupport.initialize(bundle);
         m.soakIterations = soak;
         m.watchdogTimeoutMs = timeoutMs;
-        m.demonstratedCapability = DEMONSTRATED_CAPABILITY;
+        m.demonstratedCapability = bundle.capability;
 
         String nativeStart = metrics.jcmdNativeMemorySummary();
         Map<String, Object> buffersStart = SpikeMetrics.bufferPools();
@@ -73,24 +82,25 @@ public final class SpikeDriver {
         Instant processStart = ProcessHandle.current().info().startInstant()
             .orElseThrow(() -> new IllegalStateException("Cannot read process start instant"));
 
-        SpikeDriverSupport.FixtureSources fixtures = SpikeDriverSupport.loadFixtures(fixtureRoot);
+        SpikeDriverSupport.FixtureSources fixtures = SpikeDriverSupport.loadFixtures(fixtureRoot, bundle);
         traceBuffers(m, "after-fixture-load");
         String classpath = compileClasspath();
 
         Path semanticClasses = SpikeDriverSupport.compileSingle(work.resolve("semantic-build"),
-            "spike/semantic/SpikeSemanticFixture.java", fixtures.semantic, classpath);
+            bundle.semanticFixtureRelPath, fixtures.semantic, classpath);
         Path coldClasses = SpikeDriverSupport.compileFixture(work.resolve("cold-build"),
             fixtures.model, fixtures.sut, fixtures.test, classpath);
         traceBuffers(m, "after-initial-compile");
-        SpikeDriverSupport.ExecResult cold = support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false);
+        SpikeDriverSupport.ExecResult cold = support.executeInChild(coldClasses, "spike.SpikeFixtureTest",
+            false, bundle, mockito, "warmup");
         m.coldStartMs = Math.round(cold.durationMs);
         m.coldProcessStartMs = Duration.between(processStart, Instant.now()).toMillis();
         if (!cold.junit.passed) m.baselineFailures++;
         if (cold.junit.timedOut) m.timeoutFailures++;
         traceBuffers(m, "after-cold-run");
 
-        support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false);
-        support.executeInChild(semanticClasses, "spike.semantic.SpikeSemanticFixture", true);
+        support.executeInChild(coldClasses, "spike.SpikeFixtureTest", false, bundle, mockito, "warmup");
+        support.executeInChild(semanticClasses, bundle.semanticClassName, true, bundle, mockito, "warmup");
         SpikeDriverSupport.deleteRecursively(work.resolve("cold-build"));
         traceBuffers(m, "after-warmup");
 
@@ -102,6 +112,7 @@ public final class SpikeDriver {
         runSemanticGate(m, semanticClasses);
         SpikeDriverSupport.deleteRecursively(work.resolve("semantic-build"));
         traceBuffers(m, "after-semantic-gate");
+        mockito.validateFinalState();
 
         runner.close();
         m.stillReachableLoaders = support.countReachableLoaders();
@@ -144,6 +155,7 @@ public final class SpikeDriver {
         m.gcPauseMsTotal = metrics.gcPauseMsTotal();
         m.gcPauseCount = metrics.gcPauseCount();
         m.testDurationsCount = m.testDurationsMs.size();
+        mockito.populateReport(m);
         return SpikeReport.build(m);
     }
 
@@ -197,9 +209,11 @@ public final class SpikeDriver {
                                   SpikeDriverSupport.FixtureSources fixtures, String classpath) throws Exception {
         long submissionStart = System.nanoTime();
         Path iterDir = work.resolve("iter").resolve(String.format("%03d", i));
+        mockito.beginSubmission();
         Path baselineClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("baseline"),
             fixtures.model, fixtures.sut, fixtures.test, classpath);
-        SpikeDriverSupport.ExecResult baseline = support.executeInChild(baselineClasses, "spike.SpikeFixtureTest", false);
+        SpikeDriverSupport.ExecResult baseline = support.executeInChild(baselineClasses, "spike.SpikeFixtureTest",
+            false, bundle, mockito, "variant");
         if (!baseline.junit.passed) m.baselineFailures++;
         if (baseline.junit.timedOut) m.timeoutFailures++;
         m.testDurationsMs.addAll(baseline.junit.testDurationsMs);
@@ -209,7 +223,8 @@ public final class SpikeDriver {
             String mutated = SpikeDriverSupport.applyMutation(fixtures.sut, SpikeDriverSupport.MUTANTS[k]);
             Path mutantClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("m" + (k + 1)),
                 fixtures.model, mutated, fixtures.test, classpath);
-            SpikeDriverSupport.ExecResult mutant = support.executeInChild(mutantClasses, "spike.SpikeFixtureTest", false);
+            SpikeDriverSupport.ExecResult mutant = support.executeInChild(mutantClasses, "spike.SpikeFixtureTest",
+                false, bundle, mockito, "variant");
             m.totalMutantRuns++;
             if (mutant.junit.timedOut) m.timeoutFailures++;
             m.testDurationsMs.addAll(mutant.junit.testDurationsMs);
@@ -220,6 +235,7 @@ public final class SpikeDriver {
                 killedThisIteration++;
             }
         }
+        mockito.endSubmission();
         double submissionMs = (System.nanoTime() - submissionStart) / 1_000_000.0;
         m.submissionDurationsMs.add(submissionMs);
 
@@ -265,7 +281,7 @@ public final class SpikeDriver {
         List<String> firstClosed = null;
         for (int r = 0; r < m.semanticRuns; r++) {
             SpikeDriverSupport.ExecResult sem = support.executeInChild(semanticClasses,
-                "spike.semantic.SpikeSemanticFixture", true);
+                bundle.semanticClassName, true, bundle, mockito, "semantic");
             m.semanticDurationsMs.add(sem.durationMs);
             if (sem.junit.passed) m.semanticPassedRuns++;
             m.semanticCleanupObserved &= sem.semanticCleanupObserved;

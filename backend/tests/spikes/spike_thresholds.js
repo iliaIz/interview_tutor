@@ -1,7 +1,10 @@
 /**
- * Spec 76 4.3 / 4.4 strict threshold evaluation and verdict derivation for the S1 spike.
- * Every value comes from the measured raw report; missing or non-numeric data throws.
+ * Spec 76 4.3 / 4.4 strict threshold evaluation and verdict derivation for spike
+ * bundles S1, S2a and S2b. Every value comes from the measured raw report; missing or
+ * non-numeric data throws.
  */
+
+const { getBundle } = require('./spike_bundles');
 
 const EXPECTED_ENVELOPE = Object.freeze({
   memoryMb: 384,
@@ -27,7 +30,8 @@ const THRESHOLDS = Object.freeze({
   metaspaceDeltaAbsMb: 5,
   classCountDeltaAbs: 200,
   peakThreadsExclusive: 100,
-  minSemanticRuns: 3
+  minSemanticRuns: 3,
+  retransformBudget: 24
 });
 
 function num(value, label) {
@@ -44,10 +48,31 @@ function bool(value, label) {
   return value;
 }
 
-function validateRawReport(raw) {
+function requireBools(obj, fields, label) {
+  for (const field of fields) bool(obj[field], `${label}.${field}`);
+}
+
+function requireNums(obj, fields, label) {
+  for (const field of fields) num(obj[field], `${label}.${field}`);
+}
+
+function requireArrays(obj, fields, label) {
+  for (const field of fields) {
+    if (!Array.isArray(obj[field])) {
+      throw new Error(`Metric sampling/report failure: ${label}.${field} is not an array`);
+    }
+  }
+}
+
+function validateRawReport(raw, bundleArg) {
   if (!raw || typeof raw !== 'object') throw new Error('Raw spike report missing');
-  if (raw.bundle !== 'S1') throw new Error(`Raw spike report bundle mismatch: ${raw.bundle}`);
+  const bundle = bundleArg || getBundle(raw.bundle || 'S1');
+  if (raw.bundle !== bundle.id) throw new Error(`Raw spike report bundle mismatch: ${raw.bundle} vs ${bundle.id}`);
   if (!raw.envelope || typeof raw.envelope !== 'object') throw new Error('Raw report missing envelope');
+  if (!Array.isArray(raw.envelope.jvmInputArguments)
+    || raw.envelope.jvmInputArguments.some(a => typeof a !== 'string')) {
+    throw new Error('Raw report envelope.jvmInputArguments must be an array of strings');
+  }
   if (!raw.metrics || typeof raw.metrics !== 'object') throw new Error('Raw report missing metrics');
   if (!raw.details || !Array.isArray(raw.details.iterations)) throw new Error('Raw report missing iteration details');
   if (raw.details.iterations.length !== raw.soakIterations) {
@@ -81,7 +106,34 @@ function validateRawReport(raw) {
   num(raw.cleanup.nonDaemonLeakedThreads, 'cleanup.nonDaemonLeakedThreads');
   num(raw.cleanup.classloadersStillReachable, 'cleanup.classloadersStillReachable');
   num(raw.cleanup.nativeBufferGrowthBytes, 'cleanup.nativeBufferGrowthBytes');
+  requireBools(raw.cleanup, ['inlineMocksCleared', 'threadLocalsClean', 'tcclRestoredAfterEveryVariant'], 'cleanup');
+  requireArrays(raw.cleanup, ['cleanupFailures'], 'cleanup');
+  requireNums(raw.cleanup, ['cleanupFailureCount', 'cleanupCount', 'variantsObserved'], 'cleanup');
   num(raw.details.baselineFailures, 'details.baselineFailures');
+
+  for (const key of ['s2aControls', 's2bControls', 'retransformBudget']) {
+    if (!raw[key] || typeof raw[key] !== 'object') throw new Error(`Raw report missing ${key}`);
+  }
+  if (bundle.id === 'S2a') {
+    const a = raw.s2aControls;
+    requireBools(a, ['applicable', 'activeMockMakerIsProxy', 'noJavaAgent', 'noByteBuddyInstrumentation',
+      'premainAttachInstrumentationPresent', 'premainAttachAccessInstrumentationPresent',
+      'byteBuddyInstallerInstrumentationPresent', 'noMockitobootTempJar', 'finalCheckPassed'], 's2aControls');
+    requireArrays(a, ['javaAgentArgs', 'mockitobootTempJars', 'startupViolations', 'finalViolations'],
+      's2aControls');
+  }
+  if (bundle.id === 'S2b') {
+    const b = raw.s2bControls;
+    requireBools(b, ['applicable', 'staticAgentOnly', 'activeMockMakerIsInline', 'byteBuddyAgentLoadedAtStartup',
+      'byteBuddyAgentLoadedAtEnd', 'selfAttachAttempted', 'finalCheckPassed'], 's2bControls');
+    requireArrays(b, ['staticAgentArgs', 'finalViolations'], 's2bControls');
+  }
+  if (bundle.id !== 'S1') {
+    const rb = raw.retransformBudget;
+    requireBools(rb, ['applicable', 'withinBudget'], 'retransformBudget');
+    requireNums(rb, ['limit', 'submissionsMeasured', 'maxTotalRetransformsPerSubmission', 'totalRetransforms'],
+      'retransformBudget');
+  }
   return raw;
 }
 
@@ -89,8 +141,24 @@ function check(conditions, id, group, ok, detail) {
   conditions.push({ id, group, ok, detail });
 }
 
+function envelopeIdentityOk(raw, env, expectedEnv, bundle) {
+  const baseOk = env.memoryMb === expectedEnv.memoryMb
+    && env.pidsLimit === expectedEnv.pidsLimit
+    && env.tmpFsMb === expectedEnv.tmpFsMb
+    && env.network === expectedEnv.network
+    && env.jvmFlags === expectedEnv.jvmFlags
+    && env.selfCheckPassed === true
+    && raw.soakIterations === bundle.soak;
+  const agents = env.jvmInputArguments.filter(a => a.startsWith('-javaagent:'));
+  if (bundle.id === 'S2b') {
+    return baseOk && agents.length === 1 && agents[0] === `-javaagent:/spike/.libs/${bundle.staticAgentJar}`;
+  }
+  return baseOk && agents.length === 0;
+}
+
 function evaluateRaw(raw, options) {
-  validateRawReport(raw);
+  const bundle = getBundle((options && options.bundleId) || (raw && raw.bundle) || 'S1');
+  validateRawReport(raw, bundle);
   const stubBaselineFailed = options && options.stubBaselineFailed;
   const diagnostic = !!(options && options.diagnostic);
   const expectedEnv = diagnostic ? DIAGNOSTIC_ENVELOPE : EXPECTED_ENVELOPE;
@@ -101,15 +169,9 @@ function evaluateRaw(raw, options) {
   const c = raw.cleanup;
   const s = raw.semantic;
 
-  const envOk = env.memoryMb === expectedEnv.memoryMb
-    && env.pidsLimit === expectedEnv.pidsLimit
-    && env.tmpFsMb === expectedEnv.tmpFsMb
-    && env.network === expectedEnv.network
-    && env.jvmFlags === expectedEnv.jvmFlags
-    && env.selfCheckPassed === true
-    && raw.soakIterations === 100;
-  check(conditions, 'envelope.identity', 'envelope', envOk,
-    `memory=${env.memoryMb}m pids=${env.pidsLimit} tmpfs=${env.tmpFsMb}m net=${env.network} jvm=${env.jvmFlags} soak=${raw.soakIterations}`);
+  check(conditions, 'envelope.identity', 'envelope', envelopeIdentityOk(raw, env, expectedEnv, bundle),
+    `memory=${env.memoryMb}m pids=${env.pidsLimit} tmpfs=${env.tmpFsMb}m net=${env.network} `
+    + `jvm=${env.jvmFlags} soak=${raw.soakIterations} agents=${JSON.stringify(env.jvmInputArguments.filter(a => a.startsWith('-javaagent:')))}`);
 
   check(conditions, 'memory.peakRssMb', 'memory', m.peakRssMb <= THRESHOLDS.peakRssMb,
     `peakRssMb=${m.peakRssMb} <= ${THRESHOLDS.peakRssMb}`);
@@ -140,6 +202,68 @@ function evaluateRaw(raw, options) {
   check(conditions, 'cleanup.nativeBuffers', 'cleanup', c.nativeBufferGrowthBytes <= 0,
     `nativeBufferGrowthBytes=${c.nativeBufferGrowthBytes}`);
 
+  if (bundle.id !== 'S1') {
+    check(conditions, 'cleanup.inlineMocksCleared', 'cleanup', c.inlineMocksCleared === true,
+      `inlineMocksCleared=${c.inlineMocksCleared}`);
+    check(conditions, 'cleanup.threadLocals', 'cleanup', c.threadLocalsClean === true,
+      `threadLocalsClean=${c.threadLocalsClean}`);
+    check(conditions, 'cleanup.tcclEveryVariant', 'cleanup',
+      c.tcclRestoredAfterEveryVariant === true && c.variantsObserved > 0,
+      `tcclRestoredAfterEveryVariant=${c.tcclRestoredAfterEveryVariant} variantsObserved=${c.variantsObserved}`);
+    check(conditions, 'cleanup.failures', 'cleanup',
+      c.cleanupFailureCount === 0 && c.cleanupFailures.length === 0 && c.cleanupCount > 0,
+      `cleanupFailureCount=${c.cleanupFailureCount} cleanupCount=${c.cleanupCount}`);
+  }
+
+  if (bundle.id === 'S2a') {
+    const a = raw.s2aControls;
+    const rb = raw.retransformBudget;
+    check(conditions, 's2a.applicable', 's2aControls', a.applicable === true, `applicable=${a.applicable}`);
+    check(conditions, 's2a.proxyMockMaker', 's2aControls', a.activeMockMakerIsProxy === true,
+      `activeMockMaker=${a.activeMockMaker} proxy=${a.activeMockMakerIsProxy}`);
+    check(conditions, 's2a.noJavaAgent', 's2aControls', a.noJavaAgent === true && a.javaAgentArgs.length === 0,
+      `noJavaAgent=${a.noJavaAgent} javaAgentArgs=${JSON.stringify(a.javaAgentArgs)}`);
+    check(conditions, 's2a.noByteBuddyInstrumentation', 's2aControls',
+      a.noByteBuddyInstrumentation === true
+        && a.premainAttachInstrumentationPresent === false
+        && a.premainAttachAccessInstrumentationPresent === false
+        && a.byteBuddyInstallerInstrumentationPresent === false,
+      `noByteBuddyInstrumentation=${a.noByteBuddyInstrumentation} startupViolations=${JSON.stringify(a.startupViolations)}`);
+    check(conditions, 's2a.noMockitobootTempJar', 's2aControls', a.noMockitobootTempJar === true,
+      `noMockitobootTempJar=${a.noMockitobootTempJar} tempJars=${JSON.stringify(a.mockitobootTempJars)}`);
+    check(conditions, 's2a.finalCheck', 's2aControls', a.finalCheckPassed === true,
+      `finalCheckPassed=${a.finalCheckPassed} finalViolations=${JSON.stringify(a.finalViolations)}`);
+    check(conditions, 's2a.zeroRetransforms', 'retransform',
+      rb.applicable === false && rb.totalRetransforms === 0 && rb.withinBudget === true,
+      `applicable=${rb.applicable} totalRetransforms=${rb.totalRetransforms} withinBudget=${rb.withinBudget}`);
+  }
+
+  if (bundle.id === 'S2b') {
+    const b = raw.s2bControls;
+    const rb = raw.retransformBudget;
+    check(conditions, 's2b.applicable', 's2bControls', b.applicable === true, `applicable=${b.applicable}`);
+    check(conditions, 's2b.staticAgentOnly', 's2bControls',
+      b.staticAgentOnly === true && b.staticAgentArgs.length === 1,
+      `staticAgentOnly=${b.staticAgentOnly} staticAgentArgs=${JSON.stringify(b.staticAgentArgs)}`);
+    check(conditions, 's2b.inlineMockMaker', 's2bControls', b.activeMockMakerIsInline === true,
+      `activeMockMaker=${b.activeMockMaker} inline=${b.activeMockMakerIsInline}`);
+    check(conditions, 's2b.noSelfAttach', 's2bControls',
+      b.selfAttachAttempted === false && b.byteBuddyAgentLoadedAtStartup === false && b.byteBuddyAgentLoadedAtEnd === false,
+      `selfAttachAttempted=${b.selfAttachAttempted} loadedAtStartup=${b.byteBuddyAgentLoadedAtStartup} `
+      + `loadedAtEnd=${b.byteBuddyAgentLoadedAtEnd}`);
+    check(conditions, 's2b.finalCheck', 's2bControls', b.finalCheckPassed === true,
+      `finalCheckPassed=${b.finalCheckPassed} finalViolations=${JSON.stringify(b.finalViolations)}`);
+    check(conditions, 'retransform.budget', 'retransform',
+      rb.applicable === true
+        && rb.limit === THRESHOLDS.retransformBudget
+        && rb.submissionsMeasured === bundle.soak
+        && rb.maxTotalRetransformsPerSubmission >= 0
+        && rb.maxTotalRetransformsPerSubmission <= THRESHOLDS.retransformBudget
+        && rb.withinBudget === true,
+      `applicable=${rb.applicable} limit=${rb.limit} submissions=${rb.submissionsMeasured} `
+      + `maxTotal=${rb.maxTotalRetransformsPerSubmission} withinBudget=${rb.withinBudget}`);
+  }
+
   check(conditions, 'fixture.baseline', 'fixture', raw.details.baselineFailures === 0,
     `baselineFailures=${raw.details.baselineFailures}`);
 
@@ -162,36 +286,32 @@ function canPassWithRaisedHeap(evalResult) {
   return evalResult.failedGroups.every(g => allowed.has(g));
 }
 
-function deriveVerdict(primary, diagnostic) {
+function deriveVerdict(primary, diagnostic, bundleId) {
+  const bundle = getBundle(bundleId || 'S1');
   if (primary.allOk) {
     return {
       verdict: 'PASS',
       diagnosticUsed: false,
-      recommendation: 'S1 PASS under the unchanged production envelope: Spec 79 may plan content for #23-#27 only. Any production parent-loader integration, heap or flag change still requires a separate post-spike ADR/spec; legacy 42 stay legacy_percentage.'
+      recommendation: bundle.recommendations.PASS
     };
   }
   if (diagnostic && diagnostic.verdict === 'PASS') {
     return {
       verdict: 'CONDITIONAL_FAIL',
       diagnosticUsed: true,
-      recommendation: 'S1 CONDITIONAL_FAIL: the bundle only passes with a raised heap/envelope (proposed post-spike ADR diff: cgroup --memory=768m, JVM -Xmx256m, -Xms16m/-XX:+UseSerialGC unchanged). #23-#27 stay deferred until that follow-up ADR is approved; no simulator-heavy substitute under real JUnit 6 names.'
+      recommendation: bundle.recommendations.CONDITIONAL_FAIL
     };
   }
   return {
     verdict: 'FAIL',
     diagnosticUsed: !!(diagnostic && diagnostic.verdict),
-    recommendation: 'S1 FAIL: #23-#27 stay deferred; no simulator-heavy substitute under real JUnit 6 names; a minimal stub subset requires a new spec and cannot claim JUnit 6 parity.'
+    recommendation: bundle.recommendations.FAIL
   };
 }
 
-function fallbackMapping(verdict) {
-  if (verdict === 'PASS') {
-    return 'S1 PASS authorizes Spec 79 content planning for #23-#27 only; production integration, heap or flag changes require a separate post-spike ADR/spec; legacy 42 remain legacy_percentage.';
-  }
-  if (verdict === 'CONDITIONAL_FAIL') {
-    return 'S1 CONDITIONAL_FAIL: #23-#27 stay deferred until a follow-up ADR approves a production-config diff; no simulator-heavy substitute under real JUnit 6 names.';
-  }
-  return 'S1 FAIL: #23-#27 stay deferred; no simulator-heavy substitute under real JUnit 6 names; a minimal stub subset requires a new spec and cannot claim JUnit 6 parity.';
+function fallbackMapping(verdict, bundleId) {
+  const bundle = getBundle(bundleId || 'S1');
+  return bundle.fallbacks[verdict] || bundle.fallbacks.FAIL;
 }
 
 module.exports = {

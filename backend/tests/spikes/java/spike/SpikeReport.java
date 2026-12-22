@@ -5,7 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Builds the raw S1 evidence payload (all values measured, never defaulted). */
+/** Builds the raw spike evidence payload (all values measured, never defaulted). */
 final class SpikeReport {
 
     private SpikeReport() {
@@ -53,6 +53,16 @@ final class SpikeReport {
 
         int stillReachableLoaders;
         boolean tcclRestored;
+        boolean inlineMocksCleared = true;
+        boolean threadLocalsClean = true;
+        boolean tcclRestoredAfterEveryVariant = true;
+        List<String> cleanupFailures = new ArrayList<>();
+        int cleanupFailureCount;
+        int cleanupCount;
+        int variantsObserved;
+        Map<String, Object> s2aControls = new LinkedHashMap<>();
+        Map<String, Object> s2bControls = new LinkedHashMap<>();
+        Map<String, Object> retransformBudget = new LinkedHashMap<>();
         List<String> leakedThreadNames = new ArrayList<>();
         int nonDaemonLeakedThreads;
         int classloadersCreated;
@@ -115,7 +125,17 @@ final class SpikeReport {
         cleanup.put("buffersEnd", m.buffersEnd);
         cleanup.put("nativeMemoryStart", m.nativeMemoryStart);
         cleanup.put("nativeMemoryEnd", m.nativeMemoryEnd);
+        cleanup.put("inlineMocksCleared", m.inlineMocksCleared);
+        cleanup.put("threadLocalsClean", m.threadLocalsClean);
+        cleanup.put("tcclRestoredAfterEveryVariant", m.tcclRestoredAfterEveryVariant);
+        cleanup.put("cleanupFailures", m.cleanupFailures);
+        cleanup.put("cleanupFailureCount", m.cleanupFailureCount);
+        cleanup.put("cleanupCount", m.cleanupCount);
+        cleanup.put("variantsObserved", m.variantsObserved);
         result.put("cleanup", cleanup);
+        result.put("s2aControls", m.s2aControls);
+        result.put("s2bControls", m.s2bControls);
+        result.put("retransformBudget", m.retransformBudget);
 
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("baselineFailures", m.baselineFailures);

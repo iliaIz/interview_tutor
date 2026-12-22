@@ -3,6 +3,9 @@
  * Pure function over the measured SpikeReportV1 payload (no hand-filled values).
  */
 
+const { getBundle } = require('./spike_bundles');
+const { fallbackMapping } = require('./spike_thresholds');
+
 function fmt(value, digits = 2) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return String(value);
   return Number.isInteger(value) ? String(value) : value.toFixed(digits);
@@ -10,6 +13,10 @@ function fmt(value, digits = 2) {
 
 function escapeCell(text) {
   return String(text == null ? '' : text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+}
+
+function jsonCell(value) {
+  return JSON.stringify(value == null ? null : value);
 }
 
 function table(headers, rows) {
@@ -71,15 +78,18 @@ function renderThresholds(report) {
 function renderSemantic(report) {
   const s = report.raw.semantic;
   const g = report.semanticGate;
+  const cleanupLabel = report.bundle === 'S1'
+    ? 'AutoCloseable store cleanup observed'
+    : 'Cleanup callbacks observed';
   const lines = [
     `- **Verdict:** ${g.passed ? 'PASS' : 'FAIL'}`,
     `- **Demonstrated capability:** ${g.demonstratedCapability}`,
     `- **Repeated runs:** ${s.passedRuns}/${s.runs} passed`,
     `- **Deterministic repeated runs:** ${g.deterministicRuns}`,
-    `- **AutoCloseable store cleanup observed:** ${s.cleanupObserved}`,
+    `- **${cleanupLabel}:** ${s.cleanupObserved}`,
     `- **Lifecycle events complete:** ${s.eventsComplete}`,
     `- **Observed events:** \`${(s.events || []).join(', ')}\``,
-    `- **Store close callbacks:** \`${(s.closed || []).join(', ')}\``
+    `- **Cleanup callbacks:** \`${(s.closed || []).join(', ')}\``
   ];
   return lines.join('\n');
 }
@@ -91,11 +101,50 @@ function renderCleanup(report) {
     [
       ['Classloader released (zero reachable weak refs)', `${c.classloaderReleased} (${c.classloadersStillReachable} reachable of ${c.classloadersCreated})`],
       ['TCCL restored', String(c.tcclRestored)],
+      ['TCCL restored after every variant', `${c.tcclRestoredAfterEveryVariant} (${c.variantsObserved} variants observed)`],
+      ['Inline mocks cleared after every variant', String(c.inlineMocksCleared)],
+      ['Thread locals clean after every variant', String(c.threadLocalsClean)],
+      ['Cleanup failures', `${c.cleanupFailureCount} across ${c.cleanupCount} cleanup passes`],
       ['Leaked threads', `${c.leakedThreads} (non-daemon: ${c.nonDaemonLeakedThreads})`],
       ['Native buffer growth (iteration 20 -> final)', `${fmt(c.nativeBufferGrowthBytes, 0)} bytes`],
       ['GC pause count', String(report.raw.details.gcPauseCount)]
     ]
   );
+}
+
+function renderControls(report) {
+  const a = report.s2aControls || {};
+  const b = report.s2bControls || {};
+  const rb = report.retransformBudget || {};
+  const rows = [];
+  if (report.bundle === 'S2a') {
+    rows.push(
+      ['S2a applicable', String(a.applicable)],
+      ['Active MockMaker', `${a.activeMockMaker} (proxy: ${a.activeMockMakerIsProxy})`],
+      ['No JVM -javaagent', `${a.noJavaAgent} ${jsonCell(a.javaAgentArgs)}`],
+      ['No ByteBuddy instrumentation', `${a.noByteBuddyInstrumentation} (PremainAttach=${a.premainAttachInstrumentationPresent}, PremainAttachAccess=${a.premainAttachAccessInstrumentationPresent}, Installer=${a.byteBuddyInstallerInstrumentationPresent})`],
+      ['No mockitoboot temp jar', `${a.noMockitobootTempJar} ${jsonCell(a.mockitobootTempJars)}`],
+      ['Final control validation', `${a.finalCheckPassed} violations=${jsonCell(a.finalViolations)}`]
+    );
+  } else if (report.bundle === 'S2b') {
+    rows.push(
+      ['S2b applicable', String(b.applicable)],
+      ['Static agent only', `${b.staticAgentOnly} ${jsonCell(b.staticAgentArgs)}`],
+      ['Active MockMaker', `${b.activeMockMaker} (inline: ${b.activeMockMakerIsInline})`],
+      ['No ByteBuddyAgent self-attach', `attempted=${b.selfAttachAttempted}, loadedAtStartup=${b.byteBuddyAgentLoadedAtStartup}, loadedAtEnd=${b.byteBuddyAgentLoadedAtEnd}`],
+      ['Final control validation', `${b.finalCheckPassed} violations=${jsonCell(b.finalViolations)}`]
+    );
+  }
+  rows.push(
+    ['Retransform budget applicable', String(rb.applicable)],
+    ['Retransform budget limit (per submission)', fmt(rb.limit)],
+    ['Submissions measured', fmt(rb.submissionsMeasured)],
+    ['Max retransforms per submission (variant / cleanup / total)', `${fmt(rb.maxVariantRetransformsPerSubmission)} / ${fmt(rb.maxCleanupRetransformsPerSubmission)} / ${fmt(rb.maxTotalRetransformsPerSubmission)}`],
+    ['Within retransform budget', String(rb.withinBudget)],
+    ['Total retransforms (variant / cleanup / semantic / warmup / other)', `${fmt(rb.variantRetransforms)} / ${fmt(rb.cleanupRetransforms)} / ${fmt(rb.semanticRetransforms)} / ${fmt(rb.warmupRetransforms)} / ${fmt(rb.otherRetransforms)}`],
+    ['Total retransformed classes', fmt(rb.totalRetransformedClasses)]
+  );
+  return table(['Control', 'Measured'], rows);
 }
 
 function renderIterations(report) {
@@ -123,8 +172,9 @@ function renderIterations(report) {
 function renderStubControl(report) {
   const c = report.stubBaselineControl;
   if (!c) return '_Not recorded._';
+  const bundle = getBundle(report.bundle);
   return [
-    `- **Fixture:** \`fixtures/spike/semantic/SpikeSemanticFixture.java\` compiled against the Wave A stub baseline.`,
+    `- **Fixture:** \`${bundle.semanticFixture}\` compiled against the Wave A stub baseline.`,
     `- **javac exit code:** \`${c.exitCode}\``,
     `- **Failed as required (semantic gate cannot be satisfied by stubs):** \`${c.failedAsExpected}\``,
     '',
@@ -146,12 +196,12 @@ function renderDiagnostic(report) {
 }
 
 function renderMarkdown(report) {
-  const fallbackMap = require('./spike_thresholds').fallbackMapping;
+  const bundle = getBundle(report.bundle);
   const lines = [
     `# Spike Report — ${report.bundle} (commit \`${report.commit.slice(0, 7)}\`)`,
     '',
     `- **Schema:** SpikeReportV1 (schemaVersion ${report.schemaVersion})`,
-    `- **Bundle:** ${report.bundle} — JUnit 6.1.3 + AssertJ 3.27.7 (parent-loader design)`,
+    `- **Bundle:** ${report.bundle} — ${bundle.label}`,
     `- **Commit:** \`${report.commit}\``,
     `- **GitHub Actions run ID:** \`${report.runId}\``,
     `- **Verdict:** **${report.verdict}**`,
@@ -179,7 +229,17 @@ function renderMarkdown(report) {
     '',
     '## Cleanup Proof',
     '',
-    renderCleanup(report),
+    renderCleanup(report)
+  ];
+  if (report.bundle !== 'S1') {
+    lines.push(
+      '',
+      '## Bundle Controls & Retransform Budget',
+      '',
+      renderControls(report)
+    );
+  }
+  lines.push(
     '',
     '## Soak Samples',
     '',
@@ -193,11 +253,11 @@ function renderMarkdown(report) {
     '',
     report.recommendation,
     '',
-    `> ${fallbackMap(report.verdict)}`,
+    `> ${fallbackMapping(report.verdict, report.bundle)}`,
     '',
     '> Evidence only: production flags, sandbox image, catalogs, and the legacy 42 remain untouched unless a separate post-spike ADR/spec approves a diff.',
     ''
-  ];
+  );
   return lines.join('\n');
 }
 

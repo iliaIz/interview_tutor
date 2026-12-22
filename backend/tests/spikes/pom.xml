@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Spike-only dependency pinning for the Spec 76 S1 real-classpath spike.
+  Spike-only dependency pinning for the Spec 76 real-classpath spikes
+  (S1 JUnit/AssertJ, S2a Mockito proxy, S2b Mockito inline + static agent).
   Never referenced by production builds, images or package.json.
   CI resolves these exact versions via `mvn dependency:copy-dependencies`.
 -->
@@ -12,13 +13,15 @@
   <artifactId>spike-runtime-s1</artifactId>
   <version>0.0.0-SPIKE</version>
   <packaging>pom</packaging>
-  <name>Spec 76 Spike Runtime S1</name>
+  <name>Spec 76 Spike Runtime (S1 / S2a / S2b)</name>
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>21</maven.compiler.release>
     <junit.version>6.1.3</junit.version>
     <assertj.version>3.27.7</assertj.version>
+    <mockito.version>5.25.0</mockito.version>
+    <byte-buddy.version>1.18.17</byte-buddy.version>
   </properties>
 
   <dependencies>
@@ -41,4 +44,63 @@
       <scope>compile</scope>
     </dependency>
   </dependencies>
+
+  <profiles>
+    <!-- S2a: Mockito 5.25.0 mockito-proxy (interfaces only, no agent, no objenesis). -->
+    <profile>
+      <id>s2a</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.mockito</groupId>
+          <artifactId>mockito-proxy</artifactId>
+          <version>${mockito.version}</version>
+          <scope>compile</scope>
+        </dependency>
+        <dependency>
+          <groupId>org.mockito</groupId>
+          <artifactId>mockito-core</artifactId>
+          <version>${mockito.version}</version>
+          <scope>compile</scope>
+        </dependency>
+        <dependency>
+          <groupId>net.bytebuddy</groupId>
+          <artifactId>byte-buddy</artifactId>
+          <version>${byte-buddy.version}</version>
+          <scope>compile</scope>
+        </dependency>
+        <dependency>
+          <groupId>net.bytebuddy</groupId>
+          <artifactId>byte-buddy-agent</artifactId>
+          <version>${byte-buddy.version}</version>
+          <scope>compile</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+
+    <!-- S2b: Mockito 5.25.0 inline ByteBuddy + static -javaagent:mockito-core-5.25.0.jar.
+         Deliberately NO mockito-proxy jar so the default inline MockMaker is selected. -->
+    <profile>
+      <id>s2b</id>
+      <dependencies>
+        <dependency>
+          <groupId>org.mockito</groupId>
+          <artifactId>mockito-core</artifactId>
+          <version>${mockito.version}</version>
+          <scope>compile</scope>
+        </dependency>
+        <dependency>
+          <groupId>net.bytebuddy</groupId>
+          <artifactId>byte-buddy</artifactId>
+          <version>${byte-buddy.version}</version>
+          <scope>compile</scope>
+        </dependency>
+        <dependency>
+          <groupId>net.bytebuddy</groupId>
+          <artifactId>byte-buddy-agent</artifactId>
+          <version>${byte-buddy.version}</version>
+          <scope>compile</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
 </project>

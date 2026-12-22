@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Spec 76 S1 real-classpath spike harness (runs on the GitHub Actions host runner).
+ * Spec 76 real-classpath spike harness (runs on the GitHub Actions host runner).
  *
- * Flow: verify pinned jars + compiled driver + stub baseline -> negative control (the semantic
- * fixture must NOT compile against the Wave A stub baseline) -> canonical-container run ->
- * strict §4.3 evaluation -> optional raised-heap diagnostic -> verdict -> persist
- * SpikeReportV1 JSON + markdown under docs/roadmap/.../spikes/ and print SPIKE_REPORT_JSON=...
+ * Flow for the selected bundle (S1, S2a, S2b): verify pinned jars + compiled driver +
+ * stub baseline -> negative control (the semantic fixture must NOT compile against the
+ * Wave A stub baseline) -> canonical-container run -> strict §4.3 evaluation -> optional
+ * raised-heap diagnostic -> verdict -> persist SpikeReportV1 JSON + markdown under
+ * docs/roadmap/.../spikes/ and print SPIKE_REPORT_JSON=...
  *
  * Exit code 0 means a measured report was persisted (even FAIL/CONDITIONAL_FAIL).
  * Any harness or measurement failure exits non-zero (fail-closed, no default values).
@@ -17,9 +18,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const container = require('./spike_container');
 const thresholds = require('./spike_thresholds');
+const { getBundle } = require('./spike_bundles');
 const { renderMarkdown } = require('./spike_markdown');
-
-const SUPPORTED_BUNDLES = new Set(['S1']);
 
 function parseArgs(argv) {
   const args = {};
@@ -40,40 +40,39 @@ function requirePath(p, label, checker) {
   if (checker && !checker(p)) throw new Error(`Prerequisite failed check (${label}): ${p}`);
 }
 
-function verifyPrerequisites(spikeRoot, stubBaseline) {
+function spikePath(spikeRoot, rel) {
+  return path.join(spikeRoot, ...rel.split('/'));
+}
+
+function verifyPrerequisites(spikeRoot, stubBaseline, bundle) {
   const libs = path.join(spikeRoot, '.libs');
   requirePath(libs, 'pinned bundle jars directory', p => fs.statSync(p).isDirectory());
   const jars = fs.readdirSync(libs).filter(f => f.endsWith('.jar'));
-  const expectedJars = [
-    'junit-platform-launcher-6.1.3.jar',
-    'junit-jupiter-engine-6.1.3.jar',
-    'junit-jupiter-api-6.1.3.jar',
-    'assertj-core-3.27.7.jar'
-  ];
-  for (const jar of expectedJars) {
+  for (const jar of bundle.expectedJars) {
     if (!jars.includes(jar)) {
       throw new Error(`Pinned jar missing from ${libs}: ${jar} (present: ${jars.join(', ')})`);
     }
   }
-  if (!jars.some(j => j.startsWith('byte-buddy-'))) {
-    throw new Error(`AssertJ transitive ByteBuddy jar missing from ${libs}`);
+  for (const jar of bundle.forbiddenJars) {
+    if (jars.includes(jar)) {
+      throw new Error(`Forbidden jar present in ${libs} for bundle ${bundle.id}: ${jar}`);
+    }
+  }
+  if (bundle.requireAnyByteBuddy && !jars.some(j => j.startsWith('byte-buddy-'))) {
+    throw new Error(`ByteBuddy jar missing from ${libs}`);
   }
   requirePath(path.join(spikeRoot, '.build', 'driver', 'spike', 'SpikeDriver.class'), 'compiled spike driver');
-  for (const rel of [
-    'fixtures/spike/SpikeFixtureModel.java',
-    'fixtures/spike/SpikeFixtureSut.java',
-    'fixtures/spike/SpikeFixtureTest.java',
-    'fixtures/spike/semantic/SpikeSemanticFixture.java'
-  ]) {
-    requirePath(path.join(spikeRoot, rel), `fixture source ${rel}`);
+  for (const rel of bundle.fixtures) {
+    requirePath(spikePath(spikeRoot, rel), `fixture source ${rel}`);
   }
   requirePath(stubBaseline, 'compiled Wave A stub baseline', p => fs.statSync(p).isDirectory());
-  requirePath(path.join(stubBaseline, 'org', 'junit', 'jupiter', 'api', 'extension', 'ExtensionContext.class'),
-    'stub baseline JUnit extension stubs');
+  for (const rel of bundle.stubBaselineClasses) {
+    requirePath(path.join(stubBaseline, ...rel.split('/')), `stub baseline class ${rel}`);
+  }
 }
 
-function runStubBaselineControl(spikeRoot, stubBaseline) {
-  const fixture = path.join(spikeRoot, 'fixtures', 'spike', 'semantic', 'SpikeSemanticFixture.java');
+function runStubBaselineControl(spikeRoot, stubBaseline, bundle) {
+  const fixture = spikePath(spikeRoot, bundle.semanticFixture);
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spike-stub-control-'));
   try {
     const args = ['-d', outDir, '-cp', stubBaseline, '--release', '21', '-proc:none', fixture];
@@ -118,12 +117,12 @@ function runContainerAndRead(opts) {
   }
 }
 
-function buildReport(args, raw, primaryEval, diagnostic, stubControl) {
-  const verdictInfo = thresholds.deriveVerdict(primaryEval, diagnostic ? diagnostic.summary : null);
+function buildReport(args, raw, primaryEval, diagnostic, stubControl, bundle) {
+  const verdictInfo = thresholds.deriveVerdict(primaryEval, diagnostic ? diagnostic.summary : null, bundle.id);
   const s = raw.semantic;
   const report = {
     schemaVersion: 1,
-    bundle: 'S1',
+    bundle: raw.bundle,
     commit: args.commit,
     runId: String(args['run-id']),
     verdict: verdictInfo.verdict,
@@ -157,8 +156,15 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl) {
     cleanup: {
       classloaderReleased: raw.cleanup.classloaderReleased,
       tcclRestored: raw.cleanup.tcclRestored,
-      leakedThreads: raw.cleanup.leakedThreads
+      leakedThreads: raw.cleanup.leakedThreads,
+      inlineMocksCleared: raw.cleanup.inlineMocksCleared,
+      threadLocalsClean: raw.cleanup.threadLocalsClean,
+      tcclRestoredAfterEveryVariant: raw.cleanup.tcclRestoredAfterEveryVariant,
+      cleanupFailureCount: raw.cleanup.cleanupFailureCount
     },
+    s2aControls: raw.s2aControls,
+    s2bControls: raw.s2bControls,
+    retransformBudget: raw.retransformBudget,
     recommendation: verdictInfo.recommendation,
     thresholdChecks: primaryEval.conditions,
     failedGroups: primaryEval.failedGroups,
@@ -187,28 +193,30 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const bundle = args.bundle || 'S1';
-  if (!SUPPORTED_BUNDLES.has(bundle)) {
-    throw new Error(`Bundle ${bundle} is not implemented in this ticket (T40 covers S1 only; S2a/S2b/S3/S4 are separate tickets).`);
-  }
+  const bundle = getBundle(args.bundle || 'S1');
   if (!args.commit) throw new Error('--commit is required');
   if (!args['output-dir']) throw new Error('--output-dir is required');
   if (!args['stub-baseline']) throw new Error('--stub-baseline is required');
   const spikeRoot = path.resolve(args['spike-root'] || path.join(__dirname));
   const stubBaseline = path.resolve(args['stub-baseline']);
   const outputDir = path.resolve(args['output-dir']);
-  const soak = Number(args.soak || 100);
+  const soak = args.soak !== undefined ? Number(args.soak) : bundle.soak;
   const timeoutMs = Number(args['timeout-ms'] || 2500);
-  if (!Number.isInteger(soak) || soak < 20) throw new Error(`Invalid --soak: ${args.soak}`);
+  if (!Number.isInteger(soak) || soak !== bundle.soak) {
+    throw new Error(`Invalid --soak for bundle ${bundle.id}: expected ${bundle.soak}, got ${args.soak}`);
+  }
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error(`Invalid --timeout-ms: ${args['timeout-ms']}`);
   const runId = args['run-id'] || process.env.GITHUB_RUN_ID || 'local';
   const commit = String(args.commit);
 
-  verifyPrerequisites(spikeRoot, stubBaseline);
-  const stubControl = runStubBaselineControl(spikeRoot, stubBaseline);
+  verifyPrerequisites(spikeRoot, stubBaseline, bundle);
+  const stubControl = runStubBaselineControl(spikeRoot, stubBaseline, bundle);
 
-  const raw = runContainerAndRead({ spikeRoot, soak, timeoutMs });
-  const primaryEval = thresholds.evaluateRaw(raw, { stubBaselineFailed: stubControl.failedAsExpected });
+  const raw = runContainerAndRead({ spikeRoot, soak, timeoutMs, bundle: bundle.id });
+  const primaryEval = thresholds.evaluateRaw(raw, {
+    stubBaselineFailed: stubControl.failedAsExpected,
+    bundleId: bundle.id
+  });
 
   let diagnostic = null;
   if (thresholds.canPassWithRaisedHeap(primaryEval)) {
@@ -217,12 +225,14 @@ function main() {
       spikeRoot,
       soak,
       timeoutMs,
+      bundle: bundle.id,
       memoryMb: raised.memoryMb,
       jvmFlags: raised.jvmFlags,
       diagnostic: true
     });
     const diagEval = thresholds.evaluateRaw(diagRaw, {
       stubBaselineFailed: stubControl.failedAsExpected,
+      bundleId: bundle.id,
       diagnostic: true
     });
     diagnostic = {
@@ -237,12 +247,13 @@ function main() {
     raw,
     primaryEval,
     diagnostic,
-    stubControl
+    stubControl,
+    bundle
   );
 
   fs.mkdirSync(outputDir, { recursive: true });
   const shortCommit = commit.slice(0, 7);
-  const baseName = `${bundle.toLowerCase()}_${shortCommit}`;
+  const baseName = `${bundle.id.toLowerCase()}_${shortCommit}`;
   const jsonPath = path.join(outputDir, `${baseName}.json`);
   const mdPath = path.join(outputDir, `${baseName}.md`);
   fs.writeFileSync(jsonPath, JSON.stringify(report, null, 2) + '\n', 'utf8');

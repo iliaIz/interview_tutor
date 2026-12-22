@@ -1,12 +1,14 @@
 /**
- * Builds and executes the canonical-container JVM command for the S1 spike.
+ * Builds and executes the canonical-container JVM command for a spike bundle (S1/S2a/S2b).
  * Container limits mirror docker-compose.prod.yml sandbox: 384m memory, 512 pids,
  * read-only rootfs, 32 MB /tmp tmpfs (exec), no network. JVM flags start from the
  * production flags and add only NativeMemoryTracking for the required jcmd summary.
+ * S2b additionally passes the single static -javaagent:mockito-core-5.25.0.jar.
  */
 
 const { spawnSync } = require('child_process');
 const path = require('path');
+const { getBundle } = require('./spike_bundles');
 
 const CANONICAL_JVM_FLAGS = ['-Xms16m', '-Xmx128m', '-XX:+UseSerialGC'];
 const DIAGNOSTIC_RAISED_HEAP = Object.freeze({
@@ -20,6 +22,7 @@ function toPosix(p) {
 }
 
 function buildDockerRunArgs(opts) {
+  const bundle = getBundle(opts.bundle || 'S1');
   const memoryMb = opts.memoryMb || 384;
   const jvmFlags = opts.jvmFlags || CANONICAL_JVM_FLAGS;
   const spikeRoot = toPosix(path.resolve(opts.spikeRoot));
@@ -42,15 +45,21 @@ function buildDockerRunArgs(opts) {
     opts.image || 'eclipse-temurin:21-jdk',
     ...jvmFlags,
     '-XX:NativeMemoryTracking=summary',
-    '-Djava.io.tmpdir=/tmp',
+    '-Djava.io.tmpdir=/tmp'
+  ];
+  if (bundle.staticAgentJar) {
+    args.push(`-javaagent:/spike/.libs/${bundle.staticAgentJar}`);
+  }
+  args.push(
     '-cp', '/spike/.build/driver:/spike/.libs/*',
     'spike.SpikeDriver',
     workDir,
     '/spike/fixtures',
-    String(opts.soak || 100),
+    String(opts.soak || bundle.soak),
     String(opts.timeoutMs || 2500),
-    rawOutput
-  ];
+    rawOutput,
+    bundle.id
+  );
   if (opts.diagnostic) {
     args.push('diagnostic');
   }
