@@ -278,12 +278,16 @@ public class CollectionAssert<E> extends AbstractAssert<CollectionAssert<E>, Col
             return myself();
         }
         for (E item : actual) {
+            boolean satisfied;
             try {
                 requirements.accept(item);
+                satisfied = true;
+            } catch (AssertionError ignored) {
+                satisfied = false;
+            }
+            if (satisfied) {
                 failWithMessage("element <%s> unexpectedly satisfied requirements", item);
                 return myself();
-            } catch (AssertionError ignored) {
-                // element correctly rejected the requirements
             }
         }
         return myself();
