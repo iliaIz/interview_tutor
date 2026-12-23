@@ -21,7 +21,8 @@ import { normalizePracticeContext } from '@interview-prep/shared';
 import { usePracticeTutorStore } from '../../store/usePracticeTutorStore';
 import { useAppStore } from '../../store/useAppStore';
 import { MutantDiffInspector } from './MutantDiffInspector';
-import { resolveRequiredMutationScore } from './mutationPolicy';
+import { resolveMutationVerdict } from './mutationRadarView';
+import { MutationSemanticDiagnostics } from './MutationSemanticDiagnostics';
 
 interface MutationRadarWidgetProps {
   report: MutationExecutionResponse;
@@ -36,17 +37,11 @@ export const MutationRadarWidget: React.FC<MutationRadarWidgetProps> = ({
 
   const sendMessage = usePracticeTutorStore((s) => s.sendMessage);
   const activePracticeChallenge = useAppStore((s) => s.activePracticeChallenge);
-  const effectiveRequiredScore = resolveRequiredMutationScore(
-    activePracticeChallenge,
-    requiredScore ?? report.requiredScore
-  );
-
-  const isPassed = report.baselinePassed && report.mutationScore >= effectiveRequiredScore;
-  const scoreColor = isPassed
-    ? 'from-emerald-500 to-teal-500 text-emerald-400'
-    : report.mutationScore >= 50
-    ? 'from-amber-500 to-yellow-500 text-amber-400'
-    : 'from-rose-500 to-pink-500 text-rose-400';
+  // Spec 78 §4.2/§6.2: server passedThreshold/requiredScore are authoritative; no client pass formula overrides them.
+  const verdict = resolveMutationVerdict(report, requiredScore, activePracticeChallenge);
+  const effectiveRequiredScore = verdict.requiredScore;
+  const isPassed = verdict.isPassed;
+  const scoreColor = verdict.scoreColor;
   const practiceWorkspaceFiles = useAppStore((s) => s.practiceWorkspaceFiles);
   const activeWorkspaceFileIndex = useAppStore((s) => s.activeWorkspaceFileIndex);
   const currentFile = practiceWorkspaceFiles[activeWorkspaceFileIndex] || practiceWorkspaceFiles[0];
@@ -158,6 +153,9 @@ export const MutationRadarWidget: React.FC<MutationRadarWidgetProps> = ({
           <span>{report.executionTimeMs} ms</span>
         </div>
       </div>
+
+      {/* 2.5 Spec 78 semantic_v2 telemetry (observe-only probes never alter Gate 3 score) */}
+      <MutationSemanticDiagnostics report={report} />
 
       {/* 3. Metrics Grid */}
       <div className={`grid grid-cols-2 ${(report.stillbornCount ?? 0) > 0 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-3`}>

@@ -31,6 +31,7 @@ import type { TestQualityFinding } from './testQualityTypes';
 import { JvmMutationEngine } from './JvmMutationEngine';
 import { resolveManifestMutationDefaults } from './MutationContractResolver';
 import { evaluateAssertionProbeGate } from './AssertionProbeGate';
+import { buildGate3MutationScorePayload } from './gate3MutationPayload';
 import { runCandidateRefactorResilienceProbe } from './RefactorResilienceProbe';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
 
@@ -248,23 +249,14 @@ export class ChallengeEvaluationSession {
         gate3QualityFindings = Array.isArray(mutResult?.qualityFindings)
           ? mutResult.qualityFindings
           : mapGate2QualityFindings(staticVerdict);
-        mutationScorePayload = {
-          killedMutants: mutResult?.killedCount ?? 0,
+        mutationScorePayload = buildGate3MutationScorePayload({
+          mutResult,
           totalMutants,
-          percentage: mutScore,
-          ...(sandboxResult.assertionProbe ? { assertionProbe: sandboxResult.assertionProbe } : {}),
-          ...(refactorResilienceProbe ? { refactorResilienceProbe } : {}),
-          ...(mutResult?.gradingContract !== undefined ? { gradingContract: mutResult.gradingContract } : {}),
-          ...(mutResult?.rawKillPercentage !== undefined ? { rawKillPercentage: mutResult.rawKillPercentage } : {}),
-          ...(mutResult?.explicitKills !== undefined ? { explicitKills: mutResult.explicitKills } : {}),
-          ...(mutResult?.crashKills !== undefined ? { crashKills: mutResult.crashKills } : {}),
-          ...(mutResult?.timedOutCount !== undefined ? { timedOutCount: mutResult.timedOutCount } : {}),
-          ...(mutResult?.abortedCount !== undefined ? { abortedCount: mutResult.abortedCount } : {}),
-          ...(mutResult?.oracleDiversity !== undefined ? { oracleDiversity: mutResult.oracleDiversity } : {}),
-          ...(mutResult?.warningPenalty !== undefined ? { warningPenalty: mutResult.warningPenalty } : {}),
-          ...(mutResult?.killMatrix !== undefined ? { killMatrix: mutResult.killMatrix } : {}),
-          ...(gate3QualityFindings.length > 0 ? { qualityFindings: gate3QualityFindings } : {})
-        };
+          mutationScore: mutScore,
+          assertionProbe: sandboxResult.assertionProbe,
+          refactorResilienceProbe,
+          qualityFindings: gate3QualityFindings
+        });
 
         const failedExecution = hasZeroMutants || Boolean(mutResult?.error) || !mutResult?.passedThreshold;
         if (failedExecution) {

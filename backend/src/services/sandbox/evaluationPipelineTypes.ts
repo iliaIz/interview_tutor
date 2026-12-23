@@ -48,6 +48,9 @@ export interface EvaluationMutationScorePayload {
   oracleDiversity?: number;
   warningPenalty?: number;
   killMatrix?: Record<string, string[]>;
+  passedThreshold?: boolean;
+  requiredScore?: number;
+  stillbornCount?: number;
   qualityFindings?: TestQualityFinding[];
   assertionProbe?: BaselineAssertionProbe;
   refactorResilienceProbe?: RefactorResilienceProbeResult;

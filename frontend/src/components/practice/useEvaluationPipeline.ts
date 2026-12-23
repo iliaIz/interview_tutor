@@ -180,7 +180,11 @@ export function useEvaluationPipeline() {
         setStepperState((prev) => ({ ...prev, mutation: { status: 'error', label: errMsg } }));
         addLog(`PITest сбой: ${errMsg}`, 'error');
         setActiveError({ message: errMsg, canRetryAiOnly: false });
-        if (payload.evaluation || (Array.isArray(payload.astViolations) && payload.astViolations.length > 0)) {
+        if (
+          payload.evaluation ||
+          payload.mutationScore ||
+          (Array.isArray(payload.astViolations) && payload.astViolations.length > 0)
+        ) {
           setActivePracticeReport(buildEvaluationReport(payload, gateStatesRef.current));
         }
       }

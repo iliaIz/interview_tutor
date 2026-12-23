@@ -271,6 +271,55 @@ async function runSpec43Tests() {
   console.log('  ✅ Gate 3 zero-mutant fail-closed & DEFAULT_REQUIRED_MUTATION_SCORE (80) verified');
 
   console.log('\n🎉 All Spec 43 + Spec 66 T2 ChallengeEvaluationSession tests PASSED!\n');
+  // 8. Spec 78 T27: Gate 3 payload maps passedThreshold/requiredScore/stillbornCount verbatim when present,
+  // and omits them for legacy runner results (no fabricated defaults).
+  const { buildGate3MutationScorePayload } = require('../dist/services/sandbox/gate3MutationPayload');
+  const semanticPayload = buildGate3MutationScorePayload({
+    mutResult: {
+      isMutationRun: true, baselinePassed: true, totalMutants: 5, killedCount: 5, survivedCount: 0,
+      stillbornCount: 0, mutationScore: 100, passedThreshold: false, requiredScore: 0,
+      explicitKills: 4, crashKills: 1, timedOutCount: 0, abortedCount: 0,
+      oracleDiversity: 0.75, warningPenalty: 0, gradingContract: 'semantic_v2', rawKillPercentage: 90,
+      killMatrix: { m1: ['T1'] }, executionTimeMs: 25, mutantResults: []
+    },
+    totalMutants: 5,
+    mutationScore: 100,
+    assertionProbe: { status: 'OK', sites: [] },
+    qualityFindings: []
+  });
+  assert.strictEqual(semanticPayload.passedThreshold, false, 'passedThreshold=false must be preserved (not dropped by truthiness filter)');
+  assert.strictEqual(semanticPayload.requiredScore, 0, 'requiredScore=0 must be preserved');
+  assert.strictEqual(semanticPayload.stillbornCount, 0, 'stillbornCount=0 must be preserved');
+  assert.strictEqual(semanticPayload.gradingContract, 'semantic_v2');
+  assert.strictEqual(semanticPayload.explicitKills, 4);
+  assert.strictEqual(semanticPayload.crashKills, 1);
+  assert.strictEqual(semanticPayload.oracleDiversity, 0.75);
+  assert.strictEqual(semanticPayload.warningPenalty, 0);
+  assert.deepStrictEqual(semanticPayload.killMatrix, { m1: ['T1'] });
+  assert.strictEqual(semanticPayload.percentage, 100);
+  assert.ok(semanticPayload.assertionProbe, 'assertionProbe telemetry carried without altering score');
+  assert.strictEqual('qualityFindings' in semanticPayload, false, 'Empty explicit qualityFindings stays omitted');
+
+  const legacyPayload = buildGate3MutationScorePayload({
+    mutResult: {
+      isMutationRun: true, baselinePassed: true, totalMutants: 4, killedCount: 4, survivedCount: 0,
+      mutationScore: 100, passedThreshold: true, requiredScore: 75, executionTimeMs: 40, mutantResults: []
+    },
+    totalMutants: 4,
+    mutationScore: 100,
+    qualityFindings: []
+  });
+  assert.strictEqual(legacyPayload.passedThreshold, true, 'Legacy engine reported passedThreshold still maps');
+  assert.strictEqual(legacyPayload.requiredScore, 75);
+  assert.strictEqual('stillbornCount' in legacyPayload, false, 'Legacy result without stillbornCount must omit it');
+  assert.strictEqual('gradingContract' in legacyPayload, false, 'Legacy result without gradingContract must omit it');
+  assert.strictEqual('explicitKills' in legacyPayload, false, 'Legacy result without explicitKills must omit it');
+  assert.strictEqual(legacyPayload.killedMutants, 4);
+  assert.strictEqual(legacyPayload.percentage, 100);
+  const okMutationEvent = okEvents.find((e) => e.gate === 'MUTATION_TESTS' && e.status === 'PASSED');
+  assert.strictEqual(okMutationEvent?.payload?.mutationScore?.passedThreshold, true, 'Session Gate 3 event exposes server passedThreshold');
+  assert.strictEqual(okMutationEvent?.payload?.mutationScore?.requiredScore, 75, 'Session Gate 3 event exposes server requiredScore');
+  console.log('  ? Spec 78 T27 Gate 3 payload mapping (present/legacy) verified');
 }
 
 runSpec43Tests().catch((err) => {

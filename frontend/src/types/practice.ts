@@ -1,3 +1,23 @@
+import type {
+  BaselineAssertionProbe,
+  EvaluationMutationScorePayload,
+  GradingContract,
+  OracleDimension,
+  RefactorResilienceProbeResult,
+  TestQualityFinding
+} from './mutationTelemetry';
+
+export type {
+  AssertionSiteProbe,
+  BaselineAssertionProbe,
+  EvaluationMutationScorePayload,
+  GradingContract,
+  OracleDimension,
+  RefactorResilienceProbeResult,
+  TestQualityFinding,
+  TestQualityRule
+} from './mutationTelemetry';
+
 export type ChallengeCategory = 'all' | 'raiffeisen' | 'alfa_digital' | 'machine_coding' | 'lld_bigtech' | 'lld_fintech' | 'lld_concurrency' | 'refactoring_kata' | 'concurrency_lab' | 'java21_idioms' | 'testing_mutation' | 'spring_transactions' | 'design_patterns';
 
 export interface MutantDefinition {
@@ -49,6 +69,18 @@ export interface MutationExecutionResponse {
   executionTimeMs: number;
   mutantResults: MutantResult[];
   qualityViolations?: TestQualityViolation[];
+  gradingContract?: GradingContract;
+  rawKillPercentage?: number;
+  explicitKills?: number;
+  crashKills?: number;
+  timedOutCount?: number;
+  abortedCount?: number;
+  oracleDiversity?: number;
+  warningPenalty?: number;
+  killMatrix?: Record<string, string[]>;
+  qualityFindings?: TestQualityFinding[];
+  assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
   error?: string;
 }
 
@@ -140,6 +172,9 @@ export interface CodingChallenge {
   challengeMode?: 'machine_coding' | 'write_the_tests';
   curriculumOrder?: number;
   requiredMutationScore?: number;
+  gradingContract?: GradingContract;
+  starterTestMode?: 'review_repair';
+  oracleDimensions?: OracleDimension[];
   mutants?: MutantDefinition[];
   mutantsCount?: number;
   astRules?: string[];
@@ -220,6 +255,9 @@ export interface EvaluationResult {
     message: string;
   }>;
   mutationGatePassed?: boolean;
+  mutationScore?: EvaluationMutationScorePayload;
+  assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
 }
 
 export interface SandboxExecutionResponse {

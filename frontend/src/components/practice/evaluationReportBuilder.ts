@@ -1,4 +1,9 @@
-import { EvaluationResult } from '../../types/practice';
+import {
+  BaselineAssertionProbe,
+  EvaluationMutationScorePayload,
+  EvaluationResult,
+  RefactorResilienceProbeResult
+} from '../../types/practice';
 
 export type EvaluationGateType =
   | 'JVM_UNIT_TESTS'
@@ -121,6 +126,51 @@ export function normalizeConcurrencyFindings(result: EvaluationResult | null | u
     .filter((f): f is NormalizedConcurrencyFinding => Boolean(f));
 }
 
+export interface ForwardedMutationTelemetry {
+  mutationScore?: EvaluationMutationScorePayload;
+  assertionProbe?: BaselineAssertionProbe;
+  refactorResilienceProbe?: RefactorResilienceProbeResult;
+}
+
+/**
+ * Spec 78 §4.2 / §6.2: forwards every optional mutation telemetry field from SSE/persisted
+ * payloads verbatim. Fields are never recomputed or dropped; absent fields stay absent.
+ */
+export function forwardMutationTelemetry(
+  payload: any,
+  gates: Record<EvaluationGateType, GateState>
+): ForwardedMutationTelemetry {
+  const sources = [
+    payload?.mutationScore,
+    payload?.evaluation?.mutationScore,
+    gates?.MUTATION_TESTS?.payload?.mutationScore
+  ].filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object');
+
+  let mutationScore: EvaluationMutationScorePayload | undefined;
+  if (sources.length > 0) {
+    const merged: Record<string, unknown> = {};
+    for (const source of sources) {
+      for (const [key, value] of Object.entries(source)) {
+        if (value !== undefined && merged[key] === undefined) {
+          merged[key] = value;
+        }
+      }
+    }
+    mutationScore = merged as unknown as EvaluationMutationScorePayload;
+  }
+
+  const assertionProbe = (payload?.assertionProbe ??
+    payload?.evaluation?.assertionProbe ??
+    payload?.evaluation?.sandboxResult?.assertionProbe ??
+    mutationScore?.assertionProbe) as BaselineAssertionProbe | undefined;
+  const refactorResilienceProbe = (payload?.refactorResilienceProbe ??
+    payload?.evaluation?.refactorResilienceProbe ??
+    gates?.MUTATION_TESTS?.payload?.refactorResilienceProbe ??
+    mutationScore?.refactorResilienceProbe) as RefactorResilienceProbeResult | undefined;
+
+  return { mutationScore, assertionProbe, refactorResilienceProbe };
+}
+
 export function buildEvaluationReport(payload: any, gates: Record<EvaluationGateType, GateState>): EvaluationResult {
   const testResults = payload?.testResults || gates.JVM_UNIT_TESTS.payload?.testResults;
   const astViolations =
@@ -149,7 +199,16 @@ export function buildEvaluationReport(payload: any, gates: Record<EvaluationGate
       : (typeof payload?.score === 'number' ? payload.score : (failed === 0 && passed > 0 ? 75 : 0)));
 
   const isSolidCompliant = astViolations.length === 0 && !astFailed;
-  const mutationGatePassed = mutationFailed ? false : payload?.evaluation?.mutationGatePassed;
+  const telemetry = forwardMutationTelemetry(payload, gates);
+  const serverPassedThreshold = telemetry.mutationScore?.passedThreshold;
+  const mutationGatePassed = mutationFailed
+    ? false
+    : payload?.evaluation?.mutationGatePassed ?? serverPassedThreshold;
+  const telemetrySpread = {
+    ...(telemetry.mutationScore ? { mutationScore: telemetry.mutationScore } : {}),
+    ...(telemetry.assertionProbe ? { assertionProbe: telemetry.assertionProbe } : {}),
+    ...(telemetry.refactorResilienceProbe ? { refactorResilienceProbe: telemetry.refactorResilienceProbe } : {})
+  };
 
   if (payload?.evaluation?.scoreBreakdown) {
     const ev = payload.evaluation;
@@ -184,7 +243,8 @@ export function buildEvaluationReport(payload: any, gates: Record<EvaluationGate
       evaluationTimestamp: ev.evaluationTimestamp ?? new Date().toISOString(),
       astSignalsSummary: ev.astSignalsSummary ?? astViolations.map((v: any) => v.message || v.rule),
       ...(astViolations.length > 0 ? { astViolations } : {}),
-      ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {})
+      ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {}),
+      ...telemetrySpread
     };
   }
 
@@ -220,6 +280,7 @@ export function buildEvaluationReport(payload: any, gates: Record<EvaluationGate
     evaluationTimestamp: new Date().toISOString(),
     astSignalsSummary: astViolations.map((v: any) => v.message || v.rule),
     ...(astViolations.length > 0 ? { astViolations } : {}),
-    ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {})
+    ...(mutationGatePassed !== undefined ? { mutationGatePassed } : {}),
+    ...telemetrySpread
   };
 }

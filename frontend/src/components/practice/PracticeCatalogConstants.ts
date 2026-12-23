@@ -52,8 +52,38 @@ export const TESTING_ARCHETYPE_PRESENTATION: Array<{
   { id: 'mockito', label: 'Mockito 5 Verification', badge: '🎭 Mockito 5', icon: CheckCircle2 },
   { id: 'fsm', label: 'State Machines & Retries', badge: '🔄 Automata', icon: FlameIcon },
   { id: 'concurrency', label: 'Concurrency & Loom', badge: '⚡ Loom & Races', icon: Zap },
-  { id: 'archunit', label: 'ArchUnit & Slices', badge: '🏛️ ArchUnit', icon: Layers }
+  { id: 'archunit', label: 'ArchUnit & Slices', badge: '🏛️ ArchUnit', icon: Layers },
+  { id: 'concurrency_vthreads', label: 'Concurrency & Virtual Threads', badge: '⚡ VThreads', icon: Zap },
+  { id: 'time_identity_determinism', label: 'Time, Identity & Determinism', badge: '⏱ Determinism', icon: Terminal },
+  { id: 'interaction_mockito', label: 'Interaction & Mockito', badge: '🎭 Interactions', icon: CheckCircle2 },
+  { id: 'sociable_fakes_fixtures', label: 'Sociable Fakes & Fixtures', badge: '🧩 Sociable Fakes', icon: Shield },
+  { id: 'test_adequacy_review', label: 'Test Adequacy Review', badge: '🔍 Adequacy Review', icon: Crosshair }
 ];
+
+export interface TestingCapabilityTierPresentation {
+  id: string;
+  label: string;
+  badge: string;
+  icon: React.ComponentType<any>;
+}
+
+/**
+ * Spec 78 §4.2: presentation-only labels/icons/badges for Wave A capability tiers.
+ * Counts and catalog membership are always derived from loaded manifests.
+ */
+export const TESTING_CAPABILITY_TIER_PRESENTATION: TestingCapabilityTierPresentation[] = [
+  { id: 'in_sandbox_now', label: 'In Sandbox Now', badge: 'In Sandbox', icon: CheckCircle2 },
+  { id: 'generic_stub_enhancement', label: 'Generic Stub Enhancement', badge: 'Stub Enhanced', icon: Terminal },
+  { id: 'real_classpath_spike', label: 'Real Classpath Spike', badge: 'Classpath Spike', icon: Layers }
+];
+
+export function getTestingCapabilityTierLabel(id: string): string {
+  return TESTING_CAPABILITY_TIER_PRESENTATION.find((tier) => tier.id === id)?.label || id;
+}
+
+export function getTestingCapabilityTierBadge(id: string): string {
+  return TESTING_CAPABILITY_TIER_PRESENTATION.find((tier) => tier.id === id)?.badge || id;
+}
 
 export interface TestingArchetypeOption {
   id: string;
