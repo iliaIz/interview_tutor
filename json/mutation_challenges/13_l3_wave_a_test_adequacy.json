@@ -165,5 +165,181 @@
       "TYPED_NEGATIVE_EXCEPTION",
       "BOUNDARY_PARAMETERIZED_INPUT"
     ]
+  },
+  {
+    "id": "kata_test_metamorphic_split_allocator",
+    "slug": "kata-test-metamorphic-split-allocator",
+    "title": "KATA-TEST-60: Harden a Largest-Remainder Split Suite with Metamorphic Oracles",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-60",
+    "curriculumOrder": 60,
+    "badge": "🧮 Metamorphic Split Oracle",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records, BigDecimal largest-remainder allocation, JUnit 5, AssertJ metamorphic oracles",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Аудит и починка «зелёного» suite для ProportionalSplitAllocator: убрать ERROR-дефекты и выразить законы Largest Remainder (сохранение копейки, перестановка + tie-break по id, монотонность веса, неизменяемость входа, нулевой вес) метаморфическими оракулами.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.split.allocator` реализован **ProportionalSplitAllocator** - распределение денежной суммы пропорционально весам методом наибольших остатков (Largest Remainder) с детерминированным порядком результата.\n\nКонтракт production-кода:\n- `WeightEntry(String id, int weight)` - `id` не пустой, `weight >= 0`.\n- `Allocation(String id, BigDecimal amount)` - результат распределения для одной статьи.\n- `InvalidSplitRequestException(String code, String message)` - типизированное исключение с кодами `INVALID_TOTAL`, `EMPTY_ENTRIES`, `ZERO_TOTAL_WEIGHT`.\n- `ProportionalSplitAllocator.allocate(BigDecimal totalAmount, List<WeightEntry> entries)` возвращает `List<Allocation>`, отсортированный по `id`:\n  1. `totalAmount == null` или отрицательный - `INVALID_TOTAL`; пустой список - `EMPTY_ENTRIES`; сумма весов 0 - `ZERO_TOTAL_WEIGHT`.\n  2. Масштаб результата равен масштабу `totalAmount`.\n  3. Базовая доля - целая часть `totalUnits * weight / totalWeight`; остаток центов распределяется по убыванию дробного остатка, при равенстве остатков - меньшему `id`.\n  4. Статьи с весом 0 в результат не попадают и центов не получают.\n  5. Входной список `entries` НЕ модифицируется (порядок и содержимое сохраняются).\n\nВ workspace уже лежит `ProportionalSplitAllocatorTest.java`: тесты проходят baseline и дают высокое покрытие ветвей, но это «зелёная иллюзия» - оракулы проверяют только сумму/размер и пропускают семантические законы, а сканер качества находит ERROR-дефект (тавтологическая проверка) и предупреждения (широкий `RuntimeException`).\n\n### Ваша цель\n\nПроведите аудит и починку `ProportionalSplitAllocatorTest.java` (production-файлы не изменяйте):\n- уберите ВСЕ находки сканера ERROR и широкие/тавтологические проверки;\n- выразите законы Largest Remainder через метаморфические и алгебраические оракулы, а не через копирование арифметики:\n  - сохранение копейки: сумма долей равна исходной сумме;\n  - инвариантность к перестановке входа + детерминированный tie-break по `id`;\n  - монотонность по весу (больший вес получает не меньше);\n  - неизменяемость переданного вызывающим списка `entries`;\n  - семантика нулевого веса: статья отсутствует в результате и не забирает центы;\n  - типизированные исключения с кодами для некорректных запросов;\n- используйте явные утверждения (каждое AssertJ-утверждение маркируйте `.as(...)`, `assertThrows` - с конкретным типом, сообщением и односоставной lambda);\n- никаких `Thread.sleep`, `try/catch` внутри `@Test`, широких `RuntimeException`/`Exception`/`Throwable` в `assertThrows`.\n\nGolden/final должен давать 0 scanner ERROR, 0 warnings, score 100 и явно убивать все 5 мутантов. Starter проходит baseline, но набирает < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Детерминированность: никаких случайных порядков и реального времени.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/split/allocator/WeightEntry.java",
+        "content": "package com.enterprise.split.allocator;\n\npublic record WeightEntry(String id, int weight) {\n    public WeightEntry {\n        if (id == null || id.isBlank()) {\n            throw new IllegalArgumentException(\"id must not be blank\");\n        }\n        if (weight < 0) {\n            throw new IllegalArgumentException(\"weight must not be negative: \" + weight);\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/split/allocator/Allocation.java",
+        "content": "package com.enterprise.split.allocator;\n\nimport java.math.BigDecimal;\n\npublic record Allocation(String id, BigDecimal amount) {\n    public Allocation {\n        if (id == null || id.isBlank()) {\n            throw new IllegalArgumentException(\"id must not be blank\");\n        }\n        if (amount == null) {\n            throw new IllegalArgumentException(\"amount must not be null\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/split/allocator/InvalidSplitRequestException.java",
+        "content": "package com.enterprise.split.allocator;\n\npublic class InvalidSplitRequestException extends RuntimeException {\n    public static final String INVALID_TOTAL = \"INVALID_TOTAL\";\n    public static final String EMPTY_ENTRIES = \"EMPTY_ENTRIES\";\n    public static final String ZERO_TOTAL_WEIGHT = \"ZERO_TOTAL_WEIGHT\";\n\n    private final String code;\n\n    public InvalidSplitRequestException(String code, String message) {\n        super(message);\n        this.code = code;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "content": "package com.enterprise.split.allocator;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.Comparator;\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\n\npublic final class ProportionalSplitAllocator {\n    public List<Allocation> allocate(BigDecimal totalAmount, List<WeightEntry> entries) {\n        if (totalAmount == null || totalAmount.signum() < 0) {\n            throw new InvalidSplitRequestException(\n                InvalidSplitRequestException.INVALID_TOTAL,\n                \"totalAmount must be non-negative\");\n        }\n        if (entries == null || entries.isEmpty()) {\n            throw new InvalidSplitRequestException(\n                InvalidSplitRequestException.EMPTY_ENTRIES,\n                \"entries must not be empty\");\n        }\n        long totalWeight = 0L;\n        for (WeightEntry entry : entries) {\n            totalWeight += entry.weight();\n        }\n        if (totalWeight == 0L) {\n            throw new InvalidSplitRequestException(\n                InvalidSplitRequestException.ZERO_TOTAL_WEIGHT,\n                \"total weight must be positive\");\n        }\n        int scale = Math.max(totalAmount.scale(), 0);\n        long totalUnits = totalAmount.movePointRight(scale).longValueExact();\n        List<Share> shares = new ArrayList<>();\n        Map<String, Share> shareById = new HashMap<>();\n        long assigned = 0L;\n        for (WeightEntry entry : entries) {\n            long numerator = totalUnits * entry.weight();\n            long floorUnits = numerator / totalWeight;\n            long remainder = numerator % totalWeight;\n            if (entry.weight() > 0) {\n                Share share = new Share(entry.id(), entry.weight(), floorUnits, remainder);\n                shares.add(share);\n                shareById.put(entry.id(), share);\n                assigned += floorUnits;\n            }\n        }\n        List<Share> candidates = new ArrayList<>(shares);\n        candidates.sort(Comparator.comparingLong(Share::remainder).reversed()\n            .thenComparing(Share::id));\n        long extra = Math.min(totalUnits - assigned, candidates.size());\n        for (int i = 0; i < extra; i++) {\n            candidates.get(i).units++;\n        }\n        List<WeightEntry> outputOrder = new ArrayList<>(entries);\n        outputOrder.sort(Comparator.comparing(WeightEntry::id));\n        List<Allocation> result = new ArrayList<>();\n        for (WeightEntry entry : outputOrder) {\n            Share share = shareById.get(entry.id());\n            if (share != null) {\n                result.add(new Allocation(entry.id(), BigDecimal.valueOf(share.units, scale)));\n            }\n        }\n        return List.copyOf(result);\n    }\n\n    private static final class Share {\n        private final String id;\n        private final int weight;\n        private long units;\n        private final long remainder;\n\n        private Share(String id, int weight, long units, long remainder) {\n            this.id = id;\n            this.weight = weight;\n            this.units = units;\n            this.remainder = remainder;\n        }\n\n        private String id() {\n            return id;\n        }\n\n        private int weight() {\n            return weight;\n        }\n\n        private long remainder() {\n            return remainder;\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/split/allocator/ProportionalSplitAllocatorTest.java",
+        "content": "package com.enterprise.split.allocator;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass ProportionalSplitAllocatorTest {\n\n    private final ProportionalSplitAllocator allocator = new ProportionalSplitAllocator();\n\n    @Test\n    void equalSplitReturnsExpectedAmounts() {\n        List<Allocation> allocations = allocator.allocate(\n            new BigDecimal(\"10.00\"),\n            new ArrayList<>(List.of(\n                new WeightEntry(\"alpha\", 1),\n                new WeightEntry(\"beta\", 1))));\n        assertThat(allocations)\n            .as(\"two equal weights split 10.00 evenly\")\n            .containsExactly(\n                new Allocation(\"alpha\", new BigDecimal(\"5.00\")),\n                new Allocation(\"beta\", new BigDecimal(\"5.00\")));\n    }\n\n    @Test\n    void threeWaySplitPreservesTotal() {\n        List<Allocation> allocations = allocator.allocate(\n            new BigDecimal(\"100.00\"),\n            new ArrayList<>(List.of(\n                new WeightEntry(\"alpha\", 1),\n                new WeightEntry(\"beta\", 1),\n                new WeightEntry(\"gamma\", 1))));\n        BigDecimal total = BigDecimal.ZERO;\n        for (Allocation allocation : allocations) {\n            total = total.add(allocation.amount());\n        }\n        assertThat(total)\n            .as(\"three-way split sums back to 100.00\")\n            .isEqualByComparingTo(new BigDecimal(\"100.00\"));\n        assertThat(true)\n            .as(\"allocation total sanity check always holds\")\n            .isTrue();\n    }\n\n    @Test\n    void singleEntryReceivesFullTotal() {\n        List<Allocation> allocations = allocator.allocate(\n            new BigDecimal(\"25.00\"),\n            new ArrayList<>(List.of(new WeightEntry(\"solo\", 3))));\n        assertThat(allocations)\n            .as(\"single entry receives the whole amount\")\n            .containsExactly(new Allocation(\"solo\", new BigDecimal(\"25.00\")));\n    }\n\n    @Test\n    void largeEqualSplitStaysBalanced() {\n        List<Allocation> allocations = allocator.allocate(\n            new BigDecimal(\"9.00\"),\n            new ArrayList<>(List.of(\n                new WeightEntry(\"a\", 1),\n                new WeightEntry(\"b\", 1),\n                new WeightEntry(\"c\", 1))));\n        assertThat(allocations)\n            .as(\"balanced split returns allocation for every entry\")\n            .hasSize(3);\n    }\n\n    @Test\n    void zeroWeightEntryDoesNotRemoveOtherEntries() {\n        List<Allocation> allocations = allocator.allocate(\n            new BigDecimal(\"100.00\"),\n            new ArrayList<>(List.of(\n                new WeightEntry(\"alpha\", 0),\n                new WeightEntry(\"beta\", 1),\n                new WeightEntry(\"gamma\", 1))));\n        assertThat(allocations)\n            .as(\"positive-weight entry beta is still present\")\n            .anyMatch(allocation -> \"beta\".equals(allocation.id()));\n    }\n\n    @Test\n    void invalidInputsAreRejected() {\n        assertThrows(RuntimeException.class,\n            () -> allocator.allocate(\n                new BigDecimal(\"-1.00\"),\n                new ArrayList<>(List.of(new WeightEntry(\"alpha\", 1)))));\n        assertThrows(RuntimeException.class,\n            () -> allocator.allocate(new BigDecimal(\"10.00\"), new ArrayList<>()));\n        assertThrows(RuntimeException.class,\n            () -> allocator.allocate(\n                new BigDecimal(\"10.00\"),\n                new ArrayList<>(List.of(new WeightEntry(\"alpha\", 0)))));\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_split_01_drop_remainder_cents",
+        "name": "Leftover cents are dropped instead of distributed",
+        "description": "Skips the largest-remainder distribution loop so floor shares sum to less than the requested total.",
+        "mutatorType": "DropRemainderCentsMutator",
+        "file": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "line": 51,
+        "riprStage": "RIPR_2",
+        "faultClass": "PENNY_CONSERVATION_BROKEN",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 50,
+          "removed": [
+            "        for (int i = 0; i < extra; i++) {"
+          ],
+          "added": [
+            "        for (int i = 0; i < 0; i++) {"
+          ],
+          "baseSha": "32efc356a612742e"
+        }
+      },
+      {
+        "id": "mutant_split_02_tie_break_input_order",
+        "name": "Tie-break falls back to input list order instead of entry id",
+        "description": "Removes the id comparator from the remainder ordering so equal remainders depend on the caller list order.",
+        "mutatorType": "TieBreakInputOrderMutator",
+        "file": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "line": 48,
+        "riprStage": "RIPR_2",
+        "faultClass": "PERMUTATION_DEPENDENT_TIE_BREAK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 47,
+          "removed": [
+            "        candidates.sort(Comparator.comparingLong(Share::remainder).reversed()",
+            "            .thenComparing(Share::id));"
+          ],
+          "added": [
+            "        candidates.sort(Comparator.comparingLong(Share::remainder).reversed());"
+          ],
+          "baseSha": "32efc356a612742e"
+        }
+      },
+      {
+        "id": "mutant_split_03_ascending_remainder_sort",
+        "name": "Remainder distribution sorts ascending instead of descending",
+        "description": "Awards leftover cents to the smallest remainder instead of the largest remainder.",
+        "mutatorType": "AscendingRemainderSortMutator",
+        "file": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "line": 48,
+        "riprStage": "RIPR_2",
+        "faultClass": "REMAINDER_ORDER_REVERSED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 47,
+          "removed": [
+            "        candidates.sort(Comparator.comparingLong(Share::remainder).reversed()"
+          ],
+          "added": [
+            "        candidates.sort(Comparator.comparingLong(Share::remainder)"
+          ],
+          "baseSha": "32efc356a612742e"
+        }
+      },
+      {
+        "id": "mutant_split_04_mutate_caller_list",
+        "name": "Allocator sorts the caller-owned entry list in place",
+        "description": "Sorts the caller mutable list directly instead of a defensive copy, reordering caller state.",
+        "mutatorType": "CallerListMutationMutator",
+        "file": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "line": 54,
+        "riprStage": "RIPR_2",
+        "faultClass": "CALLER_LIST_MUTATED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 53,
+          "removed": [
+            "        List<WeightEntry> outputOrder = new ArrayList<>(entries);"
+          ],
+          "added": [
+            "        List<WeightEntry> outputOrder = entries;"
+          ],
+          "baseSha": "32efc356a612742e"
+        }
+      },
+      {
+        "id": "mutant_split_05_zero_weight_absorbs_cent",
+        "name": "Zero-weight entry receives and absorbs a remainder cent",
+        "description": "Includes zero-weight entries with a floor of one unit so they appear in the result and consume part of the total.",
+        "mutatorType": "ZeroWeightAbsorbsCentMutator",
+        "file": "src/main/java/com/enterprise/split/allocator/ProportionalSplitAllocator.java",
+        "line": 40,
+        "riprStage": "RIPR_2",
+        "faultClass": "ZERO_WEIGHT_SEMANTICS_BROKEN",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "            if (entry.weight() > 0) {",
+            "                Share share = new Share(entry.id(), entry.weight(), floorUnits, remainder);",
+            "                shares.add(share);",
+            "                shareById.put(entry.id(), share);",
+            "                assigned += floorUnits;"
+          ],
+          "added": [
+            "            if (entry.weight() >= 0) {",
+            "                long effectiveUnits = entry.weight() == 0 ? 1L : floorUnits;",
+            "                Share share = new Share(entry.id(), entry.weight(), effectiveUnits, remainder);",
+            "                shares.add(share);",
+            "                shareById.put(entry.id(), share);",
+            "                assigned += effectiveUnits;"
+          ],
+          "baseSha": "32efc356a612742e"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/split/allocator/ProportionalSplitAllocatorTest.java",
+        "content": "package com.enterprise.split.allocator;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass ProportionalSplitAllocatorTest {\n\n    private final ProportionalSplitAllocator allocator = new ProportionalSplitAllocator();\n\n    @Test\n    void pennyConservationOnThreeWaySplit() {\n        List<WeightEntry> entries = new ArrayList<>(List.of(\n            new WeightEntry(\"gamma\", 1),\n            new WeightEntry(\"beta\", 1),\n            new WeightEntry(\"alpha\", 1)));\n        List<Allocation> allocations = allocator.allocate(new BigDecimal(\"100.00\"), entries);\n        assertThat(allocations)\n            .as(\"all three positive-weight entries receive an allocation\")\n            .hasSize(3);\n        BigDecimal total = BigDecimal.ZERO;\n        for (Allocation allocation : allocations) {\n            assertThat(allocation.amount())\n                .as(\"every allocated amount is non-negative for %s\", allocation.id())\n                .isGreaterThanOrEqualTo(new BigDecimal(\"0.00\"));\n            total = total.add(allocation.amount());\n        }\n        assertThat(total)\n            .as(\"penny conservation: allocations sum to the requested total\")\n            .isEqualByComparingTo(new BigDecimal(\"100.00\"));\n    }\n\n    @Test\n    void permutationInvarianceAndDeterministicIdTieBreak() {\n        List<WeightEntry> firstOrder = new ArrayList<>(List.of(\n            new WeightEntry(\"alpha\", 1),\n            new WeightEntry(\"beta\", 1),\n            new WeightEntry(\"gamma\", 1)));\n        List<WeightEntry> reversedOrder = new ArrayList<>(List.of(\n            new WeightEntry(\"gamma\", 1),\n            new WeightEntry(\"beta\", 1),\n            new WeightEntry(\"alpha\", 1)));\n        List<Allocation> first = allocator.allocate(new BigDecimal(\"100.00\"), firstOrder);\n        List<Allocation> second = allocator.allocate(new BigDecimal(\"100.00\"), reversedOrder);\n        assertThat(second)\n            .as(\"allocation result is invariant under input permutation and ordered by id\")\n            .isEqualTo(first);\n        assertThat(first)\n            .as(\"the leftover cent goes to the lexicographically smallest id on a tie\")\n            .containsExactly(\n                new Allocation(\"alpha\", new BigDecimal(\"33.34\")),\n                new Allocation(\"beta\", new BigDecimal(\"33.33\")),\n                new Allocation(\"gamma\", new BigDecimal(\"33.33\")));\n    }\n\n    @Test\n    void unequalRemaindersAwardCentsToLargestRemainder() {\n        List<WeightEntry> entries = new ArrayList<>(List.of(\n            new WeightEntry(\"a\", 3),\n            new WeightEntry(\"b\", 2),\n            new WeightEntry(\"c\", 1)));\n        List<Allocation> allocations = allocator.allocate(new BigDecimal(\"10.00\"), entries);\n        assertThat(allocations)\n            .as(\"largest-remainder method awards the single leftover cent to weight 1\")\n            .containsExactly(\n                new Allocation(\"a\", new BigDecimal(\"5.00\")),\n                new Allocation(\"b\", new BigDecimal(\"3.33\")),\n                new Allocation(\"c\", new BigDecimal(\"1.67\")));\n    }\n\n    @Test\n    void weightMonotonicityHoldsForHeavierShares() {\n        List<WeightEntry> entries = new ArrayList<>(List.of(\n            new WeightEntry(\"a\", 1),\n            new WeightEntry(\"b\", 2),\n            new WeightEntry(\"c\", 3)));\n        List<Allocation> allocations = allocator.allocate(new BigDecimal(\"100.00\"), entries);\n        assertThat(allocations)\n            .as(\"monotonicity scenario allocates all three entries\")\n            .hasSize(3);\n        for (int index : List.of(0, 1)) {\n            BigDecimal lighter = allocations.get(index).amount();\n            BigDecimal heavier = allocations.get(index + 1).amount();\n            assertThat(heavier)\n                .as(\"heavier entry %s receives at least as much as %s\",\n                    allocations.get(index + 1).id(), allocations.get(index).id())\n                .isGreaterThanOrEqualTo(lighter);\n        }\n        BigDecimal sum = BigDecimal.ZERO;\n        for (Allocation allocation : allocations) {\n            sum = sum.add(allocation.amount());\n        }\n        assertThat(sum)\n            .as(\"penny conservation still holds for unequal weights\")\n            .isEqualByComparingTo(new BigDecimal(\"100.00\"));\n    }\n\n    @Test\n    void callerEntryListIsNeverMutated() {\n        List<WeightEntry> entries = new ArrayList<>(List.of(\n            new WeightEntry(\"zeta\", 2),\n            new WeightEntry(\"alpha\", 1)));\n        List<WeightEntry> snapshot = List.copyOf(entries);\n        List<Allocation> allocations = allocator.allocate(new BigDecimal(\"10.00\"), entries);\n        assertThat(entries)\n            .as(\"allocator must not reorder or mutate the caller-owned entry list\")\n            .isEqualTo(snapshot);\n        assertThat(allocations)\n            .as(\"result remains deterministically ordered by entry id\")\n            .containsExactly(\n                new Allocation(\"alpha\", new BigDecimal(\"3.33\")),\n                new Allocation(\"zeta\", new BigDecimal(\"6.67\")));\n    }\n\n    @Test\n    void zeroWeightEntriesAreOmittedAndConsumeNoShare() {\n        List<WeightEntry> entries = new ArrayList<>(List.of(\n            new WeightEntry(\"alpha\", 0),\n            new WeightEntry(\"beta\", 1),\n            new WeightEntry(\"gamma\", 1)));\n        List<Allocation> allocations = allocator.allocate(new BigDecimal(\"100.00\"), entries);\n        assertThat(allocations)\n            .as(\"zero-weight entries are omitted from allocations\")\n            .hasSize(2);\n        assertThat(allocations)\n            .as(\"positive weights split the total equally\")\n            .containsExactly(\n                new Allocation(\"beta\", new BigDecimal(\"50.00\")),\n                new Allocation(\"gamma\", new BigDecimal(\"50.00\")));\n    }\n\n    @Test\n    void invalidRequestsRaiseTypedExceptionWithCode() {\n        InvalidSplitRequestException negativeTotal = assertThrows(\n            InvalidSplitRequestException.class,\n            () -> allocator.allocate(\n                new BigDecimal(\"-0.01\"),\n                new ArrayList<>(List.of(new WeightEntry(\"alpha\", 1)))),\n            \"negative total must raise typed exception\");\n        assertThat(negativeTotal.code())\n            .as(\"negative total carries INVALID_TOTAL code\")\n            .isEqualTo(InvalidSplitRequestException.INVALID_TOTAL);\n\n        InvalidSplitRequestException emptyEntries = assertThrows(\n            InvalidSplitRequestException.class,\n            () -> allocator.allocate(new BigDecimal(\"10.00\"), new ArrayList<>()),\n            \"empty entry list must raise typed exception\");\n        assertThat(emptyEntries.code())\n            .as(\"empty entries carry EMPTY_ENTRIES code\")\n            .isEqualTo(InvalidSplitRequestException.EMPTY_ENTRIES);\n\n        InvalidSplitRequestException zeroWeight = assertThrows(\n            InvalidSplitRequestException.class,\n            () -> allocator.allocate(\n                new BigDecimal(\"10.00\"),\n                new ArrayList<>(List.of(new WeightEntry(\"alpha\", 0)))),\n            \"all-zero weights must raise typed exception\");\n        assertThat(zeroWeight.code())\n            .as(\"zero total weight carries ZERO_TOTAL_WEIGHT code\")\n            .isEqualTo(InvalidSplitRequestException.ZERO_TOTAL_WEIGHT);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "test_adequacy_review",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "starterTestMode": "review_repair",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]
