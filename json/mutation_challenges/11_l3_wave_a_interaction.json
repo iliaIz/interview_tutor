@@ -337,5 +337,374 @@
     "archetype": "interaction_mockito",
     "capabilityTier": "generic_stub_enhancement",
     "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_webhook_callback_chain",
+    "slug": "kata-test-webhook-callback-chain",
+    "title": "KATA-TEST-52: Webhook Callback Chain and Sequential Void Stubs",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-52",
+    "curriculumOrder": 52,
+    "badge": "🔔 Callback Chain",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Mockito doAnswer/doNothing/doThrow, JUnit 5, AssertJ, synchronous settlement callbacks",
+    "timeLimitMinutes": 55,
+    "shortDescription": "Тестирование синхронных settlement-колбэков через Mockito doAnswer: подтверждение с подавлением сбоя телеметрии, последовательный стаб doNothing().doThrow(), маршрутизация retryable/terminal отказов без дублирования действий и проверка точных аргументов.",
+    "instructionsMarkdown": "### Что нужно сделать\n\nВ пакете `com.enterprise.clearing.webhook` реализовать **WebhookCallbackOrchestrator** - оркестратор пакетной отправки переводов в клиринговый клиент `ClearingClient` (`void submit(TransferOrder order, SettlementCallback callback)`) с обработкой синхронных колбэков `SettlementCallback` (`void onSettled(String txId)`, `void onDeclined(String code, boolean retryable)`). `TransferOrder` - `record(String orderId, String accountId, long amountCents)`.\n\nПорты:\n- `LedgerPort`: `void confirm(String orderId, String txId)` и `void refund(String orderId, String code)`.\n- `TelemetryPort`: `void increment(String metric)`.\n- `DeadLetterPort`: `void enqueue(String orderId, String code)`.\n\n**Поведенческий контракт:**\n- `processBatch(List<TransferOrder> orders)` проверяет `orders` на `null` и для каждого заказа по порядку вызывает `clearingClient.submit(order, callback)`.\n- При синхронном вызове `callback.onSettled(txId)` оркестратор подтверждает заказ в `LedgerPort.confirm(order.orderId(), txId)` с **точным** `txId`, а затем вызывает `telemetry.increment(\"settled\")`. Исключение `RuntimeException` из телеметрии **обязано подавляться**: сбой наблюдателя не должен отменять подтверждение и прерывать обработку остальных заказов пакета.\n- При `callback.onDeclined(code, retryable)`:\n  - если `retryable == true`, заказ отправляется в `DeadLetterPort.enqueue(order.orderId(), code)` с точным `code`, а `LedgerPort.refund` **не вызывается**;\n  - если `retryable == false`, вызывается `LedgerPort.refund(order.orderId(), code)` с точным `code`, а `DeadLetterPort.enqueue` **не вызывается**.\n- Ветки retryable и terminal взаимоисключающие: при retryable-отказе не должно быть возврата средств, при terminal-отказе не должно быть dead-letter записи.\n\n### Как тестировать\n\nВ `WebhookCallbackOrchestratorTest.java` (JUnit 5 + AssertJ + Mockito-совместимые стабы из инструментария, без `Thread.sleep` и фоновых потоков) нужны тесты, активирующие колбэки строго через `ClearingClient.submit`, и проверки отсутствия лишних действий. Целевой порог мутационной оценки - не ниже 80.\n\n**Рекомендации по стратегии (RIPR / semantic_v2):**\n- Настройте `doAnswer` на `ClearingClient.submit`: извлекайте `SettlementCallback` через `invocation.getArgument(1)` и синхронно вызывайте `onSettled` или `onDeclined` - без потоков, таймеров и ручного создания callback в обход `submit`.\n- Для проверки устойчивости пакета к сбою телеметрии используйте последовательный void-стаб `doNothing().doThrow(new RuntimeException(\"metrics down\")).doNothing().when(telemetry).increment(anyString())` на батче из трёх settled-заказов и убедитесь, что все три подтверждения дошли до `LedgerPort` в правильном порядке с точными `txId`.\n- Проверяйте обе ветки `onDeclined` через `doAnswer`: для `retryable = true` - точный `enqueue` и `verify(ledger, never()).refund(...)`; для `retryable = false` - точный `refund` и `verify(deadLetter, never()).enqueue(...)`.\n- Не ограничивайтесь `any()` в проверках `confirm`/`enqueue`/`refund`: сверяйте точные `orderId`, `txId` и `code`, чтобы поймать подмену аргументов и дублирование действий.\n- Для разнообразия оракулов используйте проверки состояния (списки подтверждений/отправленных заказов), выборочные `verify`/`never()` и точные аргументы; избегайте тотального `verifyNoMoreInteractions` на портах и не пишите циклы/`try-catch` внутри тестовых методов.\n- Каждое утверждение AssertJ снабжайте `.as(...)`; при необходимости обработки исключений выносите её в приватный helper вне `@Test`.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и Mockito-стабы из песочницы.\n- Публичный API классов и интерфейсов должен сохраняться; новые JAR или зависимости подключать нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/TransferOrder.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic record TransferOrder(String orderId, String accountId, long amountCents) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/SettlementCallback.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic interface SettlementCallback {\n    void onSettled(String txId);\n\n    void onDeclined(String code, boolean retryable);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/ClearingClient.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic interface ClearingClient {\n    void submit(TransferOrder order, SettlementCallback callback);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/LedgerPort.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic interface LedgerPort {\n    void confirm(String orderId, String txId);\n\n    void refund(String orderId, String code);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/TelemetryPort.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic interface TelemetryPort {\n    void increment(String metric);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/DeadLetterPort.java",
+        "content": "package com.enterprise.clearing.webhook;\n\npublic interface DeadLetterPort {\n    void enqueue(String orderId, String code);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "content": "package com.enterprise.clearing.webhook;\n\nimport java.util.List;\nimport java.util.Objects;\n\npublic final class WebhookCallbackOrchestrator {\n    private final ClearingClient clearingClient;\n    private final LedgerPort ledger;\n    private final TelemetryPort telemetry;\n    private final DeadLetterPort deadLetter;\n\n    public WebhookCallbackOrchestrator(\n        ClearingClient clearingClient,\n        LedgerPort ledger,\n        TelemetryPort telemetry,\n        DeadLetterPort deadLetter\n    ) {\n        this.clearingClient = Objects.requireNonNull(clearingClient, \"clearingClient\");\n        this.ledger = Objects.requireNonNull(ledger, \"ledger\");\n        this.telemetry = Objects.requireNonNull(telemetry, \"telemetry\");\n        this.deadLetter = Objects.requireNonNull(deadLetter, \"deadLetter\");\n    }\n\n    public void processBatch(List<TransferOrder> orders) {\n        Objects.requireNonNull(orders, \"orders\");\n        for (TransferOrder order : orders) {\n            clearingClient.submit(order, new SettlementCallback() {\n                @Override\n                public void onSettled(String txId) {\n                    ledger.confirm(order.orderId(), txId);\n                    try {\n                        telemetry.increment(\"settled\");\n                    } catch (RuntimeException ignored) {\n                    }\n                }\n\n                @Override\n                public void onDeclined(String code, boolean retryable) {\n                    if (retryable) {\n                        deadLetter.enqueue(order.orderId(), code);\n                    } else {\n                        ledger.refund(order.orderId(), code);\n                    }\n                }\n            });\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestratorTest.java",
+        "content": "package com.enterprise.clearing.webhook;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.invocation.InvocationOnMock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.doAnswer;\nimport static org.mockito.Mockito.mock;\n\nclass WebhookCallbackOrchestratorTest {\n\n    @Test\n    void confirmsSettledOrder() {\n        ClearingClient clearingClient = mock(ClearingClient.class);\n        LedgerPort ledger = mock(LedgerPort.class);\n        TelemetryPort telemetry = mock(TelemetryPort.class);\n        DeadLetterPort deadLetter = mock(DeadLetterPort.class);\n        List<String> confirmations = new ArrayList<>();\n        doAnswer((InvocationOnMock invocation) -> {\n            TransferOrder order = invocation.getArgument(0);\n            SettlementCallback callback = invocation.getArgument(1);\n            callback.onSettled(\"tx-\" + order.orderId());\n            return null;\n        }).when(clearingClient).submit(any(TransferOrder.class), any(SettlementCallback.class));\n        doAnswer((InvocationOnMock invocation) -> {\n            confirmations.add(invocation.getArgument(0) + \":\" + invocation.getArgument(1));\n            return null;\n        }).when(ledger).confirm(anyString(), anyString());\n        WebhookCallbackOrchestrator orchestrator = new WebhookCallbackOrchestrator(\n            clearingClient, ledger, telemetry, deadLetter);\n        orchestrator.processBatch(List.of(new TransferOrder(\"o-starter\", \"acct-starter\", 500L)));\n        assertThat(confirmations)\n            .as(\"settled order is confirmed with its transaction id\")\n            .containsExactly(\"o-starter:tx-o-starter\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_wco_01_inverted_retryable_branch",
+        "name": "InvertedRetryableBranchMutator",
+        "description": "Inverts the retryable check in onDeclined so transient declines refund the ledger while terminal declines are dead-lettered.",
+        "mutatorType": "InvertedRetryableBranchMutator",
+        "file": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "line": 39,
+        "riprStage": "RIPR_2",
+        "faultClass": "RETRY_ROUTING_INVERSION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 38,
+          "removed": [
+            "                    if (retryable) {"
+          ],
+          "added": [
+            "                    if (!retryable) {"
+          ],
+          "baseSha": "001c2952e46b09a5"
+        }
+      },
+      {
+        "id": "mutant_wco_02_telemetry_failure_aborts_batch",
+        "name": "TelemetryFailureAbortsBatchMutator",
+        "description": "Removes the try/catch around telemetry.increment so a telemetry exception escapes onSettled and aborts the remaining batch.",
+        "mutatorType": "TelemetryFailureAbortsBatchMutator",
+        "file": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "line": 31,
+        "riprStage": "RIPR_2",
+        "faultClass": "OBSERVER_FAILURE_PROPAGATION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 30,
+          "removed": [
+            "                    try {",
+            "                        telemetry.increment(\"settled\");",
+            "                    } catch (RuntimeException ignored) {",
+            "                    }"
+          ],
+          "added": [
+            "                    telemetry.increment(\"settled\");"
+          ],
+          "baseSha": "001c2952e46b09a5"
+        }
+      },
+      {
+        "id": "mutant_wco_03_confirm_after_telemetry",
+        "name": "ConfirmAfterTelemetryMutator",
+        "description": "Moves ledger.confirm after telemetry.increment inside the shared try block so a telemetry failure suppresses the ledger confirmation.",
+        "mutatorType": "ConfirmAfterTelemetryMutator",
+        "file": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_ORDERING",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "                    ledger.confirm(order.orderId(), txId);",
+            "                    try {",
+            "                        telemetry.increment(\"settled\");"
+          ],
+          "added": [
+            "                    try {",
+            "                        telemetry.increment(\"settled\");",
+            "                        ledger.confirm(order.orderId(), txId);"
+          ],
+          "baseSha": "001c2952e46b09a5"
+        }
+      },
+      {
+        "id": "mutant_wco_04_swapped_tx_id",
+        "name": "SwappedTxIdMutator",
+        "description": "Passes order.orderId() as the transaction id in ledger.confirm instead of the callback txId.",
+        "mutatorType": "SwappedTxIdMutator",
+        "file": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "CALLBACK_ARGUMENT_CORRUPTION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "                    ledger.confirm(order.orderId(), txId);"
+          ],
+          "added": [
+            "                    ledger.confirm(order.orderId(), order.orderId());"
+          ],
+          "baseSha": "001c2952e46b09a5"
+        }
+      },
+      {
+        "id": "mutant_wco_05_double_action_on_declined",
+        "name": "DoubleActionOnDeclinedMutator",
+        "description": "Removes the else branch in onDeclined so retryable declines both dead-letter and refund the ledger.",
+        "mutatorType": "DoubleActionOnDeclinedMutator",
+        "file": "src/main/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestrator.java",
+        "line": 41,
+        "riprStage": "RIPR_2",
+        "faultClass": "BRANCH_EXCLUSIVITY_LOSS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 40,
+          "removed": [
+            "                    } else {",
+            "                        ledger.refund(order.orderId(), code);",
+            "                    }"
+          ],
+          "added": [
+            "                    }",
+            "                    ledger.refund(order.orderId(), code);"
+          ],
+          "baseSha": "001c2952e46b09a5"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/clearing/webhook/WebhookCallbackOrchestratorTest.java",
+        "content": "package com.enterprise.clearing.webhook;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.invocation.InvocationOnMock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.doAnswer;\nimport static org.mockito.Mockito.doNothing;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\n\nclass WebhookCallbackOrchestratorTest {\n\n\n    private static void processWithoutFailure(WebhookCallbackOrchestrator orchestrator, List<TransferOrder> orders) {\n        try {\n            orchestrator.processBatch(orders);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"batch processing must tolerate telemetry failures\", failure);\n        }\n    }\n\n    @Test\n    void telemetryFailureIsSwallowedAndAllSettledOrdersAreConfirmed() {\n        ClearingClient clearingClient = mock(ClearingClient.class);\n        LedgerPort ledger = mock(LedgerPort.class);\n        TelemetryPort telemetry = mock(TelemetryPort.class);\n        DeadLetterPort deadLetter = mock(DeadLetterPort.class);\n        List<String> submitted = new ArrayList<>();\n        List<String> confirmations = new ArrayList<>();\n        doAnswer((InvocationOnMock invocation) -> {\n            TransferOrder order = invocation.getArgument(0);\n            SettlementCallback callback = invocation.getArgument(1);\n            submitted.add(order.orderId());\n            callback.onSettled(\"tx-\" + order.orderId());\n            return null;\n        }).when(clearingClient).submit(any(TransferOrder.class), any(SettlementCallback.class));\n        doAnswer((InvocationOnMock invocation) -> {\n            confirmations.add(invocation.getArgument(0) + \":\" + invocation.getArgument(1));\n            return null;\n        }).when(ledger).confirm(anyString(), anyString());\n        doNothing().doThrow(new RuntimeException(\"metrics down\")).doNothing()\n            .when(telemetry).increment(anyString());\n        WebhookCallbackOrchestrator orchestrator = new WebhookCallbackOrchestrator(\n            clearingClient, ledger, telemetry, deadLetter);\n        processWithoutFailure(orchestrator, List.of(\n            new TransferOrder(\"o-1\", \"acct-1\", 500L),\n            new TransferOrder(\"o-2\", \"acct-2\", 500L),\n            new TransferOrder(\"o-3\", \"acct-3\", 500L)\n        ));\n        assertThat(confirmations)\n            .as(\"all settled orders are confirmed even when telemetry fails once\")\n            .containsExactly(\"o-1:tx-o-1\", \"o-2:tx-o-2\", \"o-3:tx-o-3\");\n        assertThat(submitted)\n            .as(\"all orders in the batch reach the clearing client\")\n            .containsExactly(\"o-1\", \"o-2\", \"o-3\");\n    }\n\n    @Test\n    void retryableDeclineGoesToDeadLetterWithoutRefund() {\n        ClearingClient clearingClient = mock(ClearingClient.class);\n        LedgerPort ledger = mock(LedgerPort.class);\n        TelemetryPort telemetry = mock(TelemetryPort.class);\n        DeadLetterPort deadLetter = mock(DeadLetterPort.class);\n        doAnswer((InvocationOnMock invocation) -> {\n            SettlementCallback callback = invocation.getArgument(1);\n            callback.onDeclined(\"TEMP_TIMEOUT\", true);\n            return null;\n        }).when(clearingClient).submit(any(TransferOrder.class), any(SettlementCallback.class));\n        WebhookCallbackOrchestrator orchestrator = new WebhookCallbackOrchestrator(\n            clearingClient, ledger, telemetry, deadLetter);\n        orchestrator.processBatch(List.of(new TransferOrder(\"o-r\", \"acct-r\", 500L)));\n        verify(deadLetter, times(1)).enqueue(\"o-r\", \"TEMP_TIMEOUT\");\n        verify(ledger, never()).refund(anyString(), anyString());\n    }\n\n    @Test\n    void terminalDeclineRefundsLedgerWithoutDeadLetter() {\n        ClearingClient clearingClient = mock(ClearingClient.class);\n        LedgerPort ledger = mock(LedgerPort.class);\n        TelemetryPort telemetry = mock(TelemetryPort.class);\n        DeadLetterPort deadLetter = mock(DeadLetterPort.class);\n        doAnswer((InvocationOnMock invocation) -> {\n            SettlementCallback callback = invocation.getArgument(1);\n            callback.onDeclined(\"CARD_BLOCKED\", false);\n            return null;\n        }).when(clearingClient).submit(any(TransferOrder.class), any(SettlementCallback.class));\n        WebhookCallbackOrchestrator orchestrator = new WebhookCallbackOrchestrator(\n            clearingClient, ledger, telemetry, deadLetter);\n        orchestrator.processBatch(List.of(new TransferOrder(\"o-t\", \"acct-t\", 500L)));\n        verify(ledger, times(1)).refund(\"o-t\", \"CARD_BLOCKED\");\n        verify(deadLetter, never()).enqueue(anyString(), anyString());\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "interaction_mockito",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_strict_routing_policy",
+    "slug": "kata-test-strict-routing-policy",
+    "title": "KATA-TEST-53: Strict Routing Policy and assertArg Envelope Validation",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-53",
+    "curriculumOrder": 53,
+    "badge": "🛡️ Strict Routing",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Mockito STRICT_STUBS/assertArg, JUnit 5, AssertJ, routing policy evaluation",
+    "timeLimitMinutes": 55,
+    "shortDescription": "Тестирование строгой маршрутизации в Mockito STRICT_STUBS: точные стабы нормализации региона и границы риска, PotentialStubbingProblem, композитная проверка RouteEnvelope через assertArg без equals, fail-closed PolicyNotFoundException и гигиена стека матчеров.",
+    "instructionsMarkdown": "### Что нужно сделать\n\nВ пакете `com.enterprise.routing.policy` реализовать **StrictRoutingPolicyEvaluator** - evaluator маршрутизации запросов по строгой политике арендатора, региона и уровня риска. `RoutingRequest` - `record(String tenantId, String region, int priorityScore, long amountCents)`; `RiskTier` содержит `HIGH` и `STANDARD`; `RoutingRule` - `record(String primaryCluster, String fallbackCluster, int slaMs, boolean encrypted)`; `PolicyNotFoundException` - `RuntimeException`.\n\nПорты:\n- `PolicyRepository`: `Optional<RoutingRule> findRule(String tenantId, String normalizedRegion, RiskTier tier)`.\n- `DownstreamRouter`: `void dispatch(String targetCluster, RouteEnvelope envelope)`.\n\n`RouteEnvelope` - финальный класс с полями `tenantId`, `slaMs`, `encrypted`, `effectiveTier`, `traceTag` и соответствующими accessor-методами. Он **намеренно не переопределяет `equals()`/`hashCode()`**.\n\n**Поведенческий контракт:**\n- `evaluate(request)` проверяет `request` на `null`, нормализует регион через `request.region().trim().toUpperCase(Locale.ROOT)` и определяет `RiskTier`: `HIGH`, если `amountCents >= 100_000L` **или** `priorityScore >= 80`, иначе `STANDARD`.\n- В `PolicyRepository.findRule(tenantId, normalizedRegion, tier)` передаются точный `tenantId`, нормализованный регион и вычисленный tier.\n- Если `findRule` вернул `Optional.empty()`, необходимо **fail-closed**: бросить `PolicyNotFoundException` с сообщением, содержащим `tenantId`, нормализованный регион и tier, и **не вызывать** `DownstreamRouter`.\n- Если правило найдено: сформировать `RouteEnvelope` с `tenantId` запроса, `rule.slaMs()`, `rule.encrypted()`, вычисленным tier и `traceTag = tenantId + \":\" + normalizedRegion + \":\" + tier.name()`; вызвать `downstreamRouter.dispatch(rule.primaryCluster(), envelope)` и вернуть этот же конверт.\n\n### Как тестировать\n\nВ `StrictRoutingPolicyEvaluatorTest.java` (JUnit 5 + AssertJ + Mockito-совместимые стабы из инструментария, без `Thread.sleep` и фоновых потоков) нужны тесты строгой дисциплины стабов и точной проверки конверта/маршрута. Целевой порог мутационной оценки - не ниже 80.\n\n**Рекомендации по стратегии (RIPR / semantic_v2):**\n- Работайте в `@ExtendWith(MockitoExtension.class)` и `@MockitoSettings(strictness = Strictness.STRICT_STUBS)` с `@Mock`-полями `PolicyRepository` и `DownstreamRouter`.\n- Стаббите `findRule` **точными** аргументами (например, `when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))`), а не `any()`: тогда неверная нормализация региона или границы порога проявятся как `PotentialStubbingProblem`/несовпадение стаба. Для сообщения об ошибке в тесте можно использовать helper вне `@Test`, который переводит `RuntimeException` в `AssertionError`.\n- Проверяйте граничное значение `amountCents = 100_000L` и вход региона с пробелами/нижним регистром `\" eu \"`; убедитесь, что стаб срабатывает только на `\"EU\"` и `RiskTier.HIGH`.\n- Проверяйте `DownstreamRouter.dispatch` композитно: `verify(downstreamRouter, times(1)).dispatch(eq(\"eu-secure-1\"), assertArg((RouteEnvelope env) -> { ... }))` с проверкой всех полей `RouteEnvelope` (включая `encrypted`, `effectiveTier`, `traceTag`), поскольку `RouteEnvelope` не имеет `equals()`. Соблюдайте согласованность стека матчеров: на каждый аргумент ровно один матчер.\n- Для отсутствующего правила используйте типизированный `assertThrows(PolicyNotFoundException.class, () -> evaluator.evaluate(request), \"...сообщение...\")`, проверяйте текст сообщения и `verifyNoInteractions(downstreamRouter)`.\n- Для разнообразия оракулов сочетайте проверки значений, типизированного исключения, граничных аргументов и выборочных взаимодействий; каждое утверждение AssertJ снабжайте `.as(...)`, избегайте циклов/`try-catch` внутри `@Test`.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и Mockito-стабы из песочницы.\n- Публичный API классов и интерфейсов должен сохраняться; новые JAR или зависимости подключать нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/RoutingRequest.java",
+        "content": "package com.enterprise.routing.policy;\n\npublic record RoutingRequest(String tenantId, String region, int priorityScore, long amountCents) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/RiskTier.java",
+        "content": "package com.enterprise.routing.policy;\n\npublic enum RiskTier {\n    HIGH,\n    STANDARD\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/RoutingRule.java",
+        "content": "package com.enterprise.routing.policy;\n\npublic record RoutingRule(String primaryCluster, String fallbackCluster, int slaMs, boolean encrypted) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/PolicyNotFoundException.java",
+        "content": "package com.enterprise.routing.policy;\n\npublic class PolicyNotFoundException extends RuntimeException {\n    public PolicyNotFoundException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/PolicyRepository.java",
+        "content": "package com.enterprise.routing.policy;\n\nimport java.util.Optional;\n\npublic interface PolicyRepository {\n    Optional<RoutingRule> findRule(String tenantId, String normalizedRegion, RiskTier tier);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/DownstreamRouter.java",
+        "content": "package com.enterprise.routing.policy;\n\npublic interface DownstreamRouter {\n    void dispatch(String targetCluster, RouteEnvelope envelope);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/RouteEnvelope.java",
+        "content": "package com.enterprise.routing.policy;\n\nimport java.util.Objects;\n\npublic final class RouteEnvelope {\n    private final String tenantId;\n    private final int slaMs;\n    private final boolean encrypted;\n    private final RiskTier effectiveTier;\n    private final String traceTag;\n\n    public RouteEnvelope(\n        String tenantId,\n        int slaMs,\n        boolean encrypted,\n        RiskTier effectiveTier,\n        String traceTag\n    ) {\n        this.tenantId = Objects.requireNonNull(tenantId, \"tenantId\");\n        this.slaMs = slaMs;\n        this.encrypted = encrypted;\n        this.effectiveTier = Objects.requireNonNull(effectiveTier, \"effectiveTier\");\n        this.traceTag = Objects.requireNonNull(traceTag, \"traceTag\");\n    }\n\n    public String tenantId() {\n        return tenantId;\n    }\n\n    public int slaMs() {\n        return slaMs;\n    }\n\n    public boolean encrypted() {\n        return encrypted;\n    }\n\n    public RiskTier effectiveTier() {\n        return effectiveTier;\n    }\n\n    public String traceTag() {\n        return traceTag;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "content": "package com.enterprise.routing.policy;\n\nimport java.util.Locale;\nimport java.util.Objects;\nimport java.util.Optional;\n\npublic final class StrictRoutingPolicyEvaluator {\n    private final PolicyRepository policyRepository;\n    private final DownstreamRouter downstreamRouter;\n\n    public StrictRoutingPolicyEvaluator(\n        PolicyRepository policyRepository,\n        DownstreamRouter downstreamRouter\n    ) {\n        this.policyRepository = Objects.requireNonNull(policyRepository, \"policyRepository\");\n        this.downstreamRouter = Objects.requireNonNull(downstreamRouter, \"downstreamRouter\");\n    }\n\n    public RouteEnvelope evaluate(RoutingRequest request) {\n        Objects.requireNonNull(request, \"request\");\n        String normalizedRegion = request.region().trim().toUpperCase(Locale.ROOT);\n        RiskTier tier = (request.amountCents() >= 100_000L || request.priorityScore() >= 80)\n            ? RiskTier.HIGH\n            : RiskTier.STANDARD;\n        Optional<RoutingRule> found = policyRepository.findRule(\n            request.tenantId(), normalizedRegion, tier);\n        if (found.isEmpty()) {\n            throw new PolicyNotFoundException(\n                \"No routing policy for tenant=\" + request.tenantId()\n                    + \" region=\" + normalizedRegion + \" tier=\" + tier);\n        }\n        RoutingRule rule = found.get();\n        String traceTag = request.tenantId() + \":\" + normalizedRegion + \":\" + tier.name();\n        RouteEnvelope envelope = new RouteEnvelope(\n            request.tenantId(), rule.slaMs(), rule.encrypted(), tier, traceTag);\n        downstreamRouter.dispatch(rule.primaryCluster(), envelope);\n        return envelope;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+        "content": "package com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void evaluatesRoutingPolicyForRequest() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-starter\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true)));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluator.evaluate(\n            new RoutingRequest(\"t-starter\", \"EU\", 90, 50_000L));\n        assertThat(envelope.tenantId())\n            .as(\"envelope preserves tenant id\")\n            .isEqualTo(\"t-starter\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_srpe_01_amount_threshold_boundary",
+        "name": "AmountThresholdBoundaryMutator",
+        "description": "Changes the amount risk threshold from >= 100_000L to > 100_000L so the exact boundary amount is classified as STANDARD.",
+        "mutatorType": "AmountThresholdBoundaryMutator",
+        "file": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "RISK_THRESHOLD_OFF_BY_ONE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 21,
+          "removed": [
+            "        RiskTier tier = (request.amountCents() >= 100_000L || request.priorityScore() >= 80)"
+          ],
+          "added": [
+            "        RiskTier tier = (request.amountCents() > 100_000L || request.priorityScore() >= 80)"
+          ],
+          "baseSha": "1dea75900880385b"
+        }
+      },
+      {
+        "id": "mutant_srpe_02_missing_region_normalization",
+        "name": "MissingRegionNormalizationMutator",
+        "description": "Removes trim().toUpperCase(Locale.ROOT) normalization from the region before querying PolicyRepository.",
+        "mutatorType": "MissingRegionNormalizationMutator",
+        "file": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "line": 21,
+        "riprStage": "RIPR_2",
+        "faultClass": "REGION_NORMALIZATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 20,
+          "removed": [
+            "        String normalizedRegion = request.region().trim().toUpperCase(Locale.ROOT);"
+          ],
+          "added": [
+            "        String normalizedRegion = request.region();"
+          ],
+          "baseSha": "1dea75900880385b"
+        }
+      },
+      {
+        "id": "mutant_srpe_03_encryption_flag_cleared",
+        "name": "EncryptionFlagClearedMutator",
+        "description": "Passes false as the encrypted flag when constructing RouteEnvelope so encryption policy is lost.",
+        "mutatorType": "EncryptionFlagClearedMutator",
+        "file": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "line": 35,
+        "riprStage": "RIPR_2",
+        "faultClass": "SECURITY_FLAG_LOSS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 34,
+          "removed": [
+            "            request.tenantId(), rule.slaMs(), rule.encrypted(), tier, traceTag);"
+          ],
+          "added": [
+            "            request.tenantId(), rule.slaMs(), false, tier, traceTag);"
+          ],
+          "baseSha": "1dea75900880385b"
+        }
+      },
+      {
+        "id": "mutant_srpe_04_wrong_cluster_routing",
+        "name": "WrongClusterRoutingMutator",
+        "description": "Dispatches to rule.fallbackCluster() instead of rule.primaryCluster().",
+        "mutatorType": "WrongClusterRoutingMutator",
+        "file": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "line": 36,
+        "riprStage": "RIPR_2",
+        "faultClass": "CLUSTER_ROUTING_SWAP",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 35,
+          "removed": [
+            "        downstreamRouter.dispatch(rule.primaryCluster(), envelope);"
+          ],
+          "added": [
+            "        downstreamRouter.dispatch(rule.fallbackCluster(), envelope);"
+          ],
+          "baseSha": "1dea75900880385b"
+        }
+      },
+      {
+        "id": "mutant_srpe_05_silent_default_on_missing_policy",
+        "name": "SilentDefaultOnMissingPolicyMutator",
+        "description": "Replaces the missing-policy PolicyNotFoundException with a default routing rule and dispatch instead of failing closed.",
+        "mutatorType": "SilentDefaultOnMissingPolicyMutator",
+        "file": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+        "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "FAIL_OPEN_POLICY_DEFAULT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 26,
+          "removed": [
+            "        if (found.isEmpty()) {",
+            "            throw new PolicyNotFoundException(",
+            "                \"No routing policy for tenant=\" + request.tenantId()",
+            "                    + \" region=\" + normalizedRegion + \" tier=\" + tier);",
+            "        }",
+            "        RoutingRule rule = found.get();"
+          ],
+          "added": [
+            "        RoutingRule rule;",
+            "        if (found.isEmpty()) {",
+            "            rule = new RoutingRule(\"default-cluster\", \"default-cluster\", 5_000, false);",
+            "        } else {",
+            "            rule = found.get();",
+            "        }"
+          ],
+          "baseSha": "1dea75900880385b"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+        "content": "package com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport org.mockito.junit.jupiter.MockitoSettings;\nimport org.mockito.quality.Strictness;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.assertArg;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\n@MockitoSettings(strictness = Strictness.STRICT_STUBS)\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Mock\n    private PolicyRepository policyRepository;\n\n    @Mock\n    private DownstreamRouter downstreamRouter;\n\n\n    private static RouteEnvelope evaluateStrict(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n\n    @Test\n    void highRiskBoundaryRoutesToPrimaryClusterWithExactEnvelope() {\n        RoutingRequest request = new RoutingRequest(\"t-1\", \" eu \", 10, 100_000L);\n        RoutingRule rule = new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(rule));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateStrict(evaluator, request);\n        assertThat(envelope.tenantId())\n            .as(\"tenant id is preserved in the envelope\")\n            .isEqualTo(\"t-1\");\n        assertThat(envelope.slaMs())\n            .as(\"rule SLA is copied into the envelope\")\n            .isEqualTo(1_500);\n        assertThat(envelope.encrypted())\n            .as(\"rule encryption flag is copied into the envelope\")\n            .isTrue();\n        assertThat(envelope.effectiveTier())\n            .as(\"amount equal to the threshold is classified as HIGH\")\n            .isEqualTo(RiskTier.HIGH);\n        verify(downstreamRouter, times(1)).dispatch(eq(\"eu-secure-1\"), assertArg((RouteEnvelope env) -> {\n            assertThat(env.tenantId())\n                .as(\"dispatched envelope tenant matches request\")\n                .isEqualTo(\"t-1\");\n            assertThat(env.slaMs())\n                .as(\"dispatched envelope SLA matches rule\")\n                .isEqualTo(1_500);\n            assertThat(env.encrypted())\n                .as(\"dispatched envelope encryption matches rule\")\n                .isTrue();\n            assertThat(env.effectiveTier())\n                .as(\"dispatched envelope tier is HIGH\")\n                .isEqualTo(RiskTier.HIGH);\n            assertThat(env.traceTag())\n                .as(\"dispatched trace tag combines tenant region and tier\")\n                .isEqualTo(\"t-1:EU:HIGH\");\n        }));\n    }\n\n    @Test\n    void missingPolicyFailsClosedWithoutDispatching() {\n        RoutingRequest request = new RoutingRequest(\"t-missing\", \"US\", 5, 1_000L);\n        when(policyRepository.findRule(\"t-missing\", \"US\", RiskTier.STANDARD))\n            .thenReturn(Optional.empty());\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        PolicyNotFoundException thrown = assertThrows(\n            PolicyNotFoundException.class,\n            () -> evaluator.evaluate(request),\n            \"missing routing policy must fail closed\");\n        assertThat(thrown.getMessage())\n            .as(\"failure message identifies the tenant and normalized region\")\n            .contains(\"t-missing\")\n            .contains(\"US\");\n        verifyNoInteractions(downstreamRouter);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "interaction_mockito",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "refactorResilienceProbe": true
   }
 ]

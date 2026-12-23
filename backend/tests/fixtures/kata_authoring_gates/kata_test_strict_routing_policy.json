@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_strict_routing_policy",
+  "fixtureId": "kata_test_strict_routing_policy",
+  "description": "Semantics-preserving seam refactor: RouteEnvelope canonical constructor delegates non-null text checks to a private requireText helper; StrictRoutingPolicyEvaluator and all other production files remain byte-identical. Golden tests use class-level STRICT_STUBS with @Mock fields, exact PolicyRepository stubs, assertArg envelope validation, and typed PolicyNotFoundException checks.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport org.mockito.junit.jupiter.MockitoSettings;\nimport org.mockito.quality.Strictness;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.assertArg;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\n@MockitoSettings(strictness = Strictness.STRICT_STUBS)\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Mock\n    private PolicyRepository policyRepository;\n\n    @Mock\n    private DownstreamRouter downstreamRouter;\n\n\n    private static RouteEnvelope evaluateStrict(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n\n    @Test\n    void highRiskBoundaryRoutesToPrimaryClusterWithExactEnvelope() {\n        RoutingRequest request = new RoutingRequest(\"t-1\", \" eu \", 10, 100_000L);\n        RoutingRule rule = new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(rule));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateStrict(evaluator, request);\n        assertThat(envelope.tenantId())\n            .as(\"tenant id is preserved in the envelope\")\n            .isEqualTo(\"t-1\");\n        assertThat(envelope.slaMs())\n            .as(\"rule SLA is copied into the envelope\")\n            .isEqualTo(1_500);\n        assertThat(envelope.encrypted())\n            .as(\"rule encryption flag is copied into the envelope\")\n            .isTrue();\n        assertThat(envelope.effectiveTier())\n            .as(\"amount equal to the threshold is classified as HIGH\")\n            .isEqualTo(RiskTier.HIGH);\n        verify(downstreamRouter, times(1)).dispatch(eq(\"eu-secure-1\"), assertArg((RouteEnvelope env) -> {\n            assertThat(env.tenantId())\n                .as(\"dispatched envelope tenant matches request\")\n                .isEqualTo(\"t-1\");\n            assertThat(env.slaMs())\n                .as(\"dispatched envelope SLA matches rule\")\n                .isEqualTo(1_500);\n            assertThat(env.encrypted())\n                .as(\"dispatched envelope encryption matches rule\")\n                .isTrue();\n            assertThat(env.effectiveTier())\n                .as(\"dispatched envelope tier is HIGH\")\n                .isEqualTo(RiskTier.HIGH);\n            assertThat(env.traceTag())\n                .as(\"dispatched trace tag combines tenant region and tier\")\n                .isEqualTo(\"t-1:EU:HIGH\");\n        }));\n    }\n\n    @Test\n    void missingPolicyFailsClosedWithoutDispatching() {\n        RoutingRequest request = new RoutingRequest(\"t-missing\", \"US\", 5, 1_000L);\n        when(policyRepository.findRule(\"t-missing\", \"US\", RiskTier.STANDARD))\n            .thenReturn(Optional.empty());\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        PolicyNotFoundException thrown = assertThrows(\n            PolicyNotFoundException.class,\n            () -> evaluator.evaluate(request),\n            \"missing routing policy must fail closed\");\n        assertThat(thrown.getMessage())\n            .as(\"failure message identifies the tenant and normalized region\")\n            .contains(\"t-missing\")\n            .contains(\"US\");\n        verifyNoInteractions(downstreamRouter);\n    }\n}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_srpe_01_amount_threshold_boundary",
+      "mutant_srpe_02_missing_region_normalization",
+      "mutant_srpe_03_encryption_flag_cleared",
+      "mutant_srpe_04_wrong_cluster_routing",
+      "mutant_srpe_05_silent_default_on_missing_policy"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport org.mockito.junit.jupiter.MockitoSettings;\nimport org.mockito.quality.Strictness;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.assertArg;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\n@MockitoSettings(strictness = Strictness.STRICT_STUBS)\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Mock\n    private PolicyRepository policyRepository;\n\n    @Mock\n    private DownstreamRouter downstreamRouter;\n\n\n    private static RouteEnvelope evaluateStrict(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n\n    @Test\n    void highRiskBoundaryRoutesToPrimaryClusterWithExactEnvelope() {\n        RoutingRequest request = new RoutingRequest(\"t-1\", \" eu \", 10, 100_000L);\n        RoutingRule rule = new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(rule));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateStrict(evaluator, request);\n        assertThat(envelope.tenantId())\n            .as(\"tenant id is preserved in the envelope\")\n            .isEqualTo(\"t-1\");\n        assertThat(envelope.slaMs())\n            .as(\"rule SLA is copied into the envelope\")\n            .isEqualTo(1_500);\n        assertThat(envelope.encrypted())\n            .as(\"rule encryption flag is copied into the envelope\")\n            .isTrue();\n        assertThat(envelope.effectiveTier())\n            .as(\"amount equal to the threshold is classified as HIGH\")\n            .isEqualTo(RiskTier.HIGH);\n        verify(downstreamRouter, times(1)).dispatch(eq(\"eu-secure-1\"), assertArg((RouteEnvelope env) -> {\n            assertThat(env.tenantId())\n                .as(\"dispatched envelope tenant matches request\")\n                .isEqualTo(\"t-1\");\n            assertThat(env.slaMs())\n                .as(\"dispatched envelope SLA matches rule\")\n                .isEqualTo(1_500);\n            assertThat(env.encrypted())\n                .as(\"dispatched envelope encryption matches rule\")\n                .isTrue();\n            assertThat(env.effectiveTier())\n                .as(\"dispatched envelope tier is HIGH\")\n                .isEqualTo(RiskTier.HIGH);\n            assertThat(env.traceTag())\n                .as(\"dispatched trace tag combines tenant region and tier\")\n                .isEqualTo(\"t-1:EU:HIGH\");\n        }));\n    }\n\n    @Test\n    void missingPolicyFailsClosedWithoutDispatching() {\n        RoutingRequest request = new RoutingRequest(\"t-missing\", \"US\", 5, 1_000L);\n        when(policyRepository.findRule(\"t-missing\", \"US\", RiskTier.STANDARD))\n            .thenReturn(Optional.empty());\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        PolicyNotFoundException thrown = assertThrows(\n            PolicyNotFoundException.class,\n            () -> evaluator.evaluate(request),\n            \"missing routing policy must fail closed\");\n        assertThat(thrown.getMessage())\n            .as(\"failure message identifies the tenant and normalized region\")\n            .contains(\"t-missing\")\n            .contains(\"US\");\n        verifyNoInteractions(downstreamRouter);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_amount_threshold",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void amountThresholdBoundarySelectsHighRiskTier() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true)));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateOrFail(\n            evaluator, new RoutingRequest(\"t-1\", \"EU\", 10, 100_000L));\n        assertThat(envelope.effectiveTier())\n            .as(\"exact amount threshold stays HIGH risk\")\n            .isEqualTo(RiskTier.HIGH);\n    }\n\n\n    private static RouteEnvelope evaluateOrFail(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_region_normalization",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void paddedMixedCaseRegionIsNormalizedBeforeLookup() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true)));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateOrFail(\n            evaluator, new RoutingRequest(\"t-1\", \" eu \", 10, 150_000L));\n        assertThat(envelope.effectiveTier())\n            .as(\"normalized padded region resolves the HIGH risk rule\")\n            .isEqualTo(RiskTier.HIGH);\n    }\n\n\n    private static RouteEnvelope evaluateOrFail(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_encryption_flag",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void encryptedRuleFlagIsPreservedInEnvelope() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true)));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateOrFail(\n            evaluator, new RoutingRequest(\"t-1\", \"EU\", 90, 50_000L));\n        assertThat(envelope.encrypted())\n            .as(\"HIGH risk rule requests encryption in the envelope\")\n            .isTrue();\n    }\n\n\n    private static RouteEnvelope evaluateOrFail(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_primary_cluster",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void highRiskRuleDispatchesToPrimaryCluster() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-1\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.of(new RoutingRule(\"eu-secure-1\", \"eu-backup-2\", 1_500, true)));\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RouteEnvelope envelope = evaluateOrFail(\n            evaluator, new RoutingRequest(\"t-1\", \"EU\", 90, 50_000L));\n        assertThat(envelope.tenantId())\n            .as(\"envelope preserves tenant id\")\n            .isEqualTo(\"t-1\");\n        verify(downstreamRouter, times(1)).dispatch(eq(\"eu-secure-1\"), any());\n    }\n\n\n    private static RouteEnvelope evaluateOrFail(\n        StrictRoutingPolicyEvaluator evaluator,\n        RoutingRequest request\n    ) {\n        try {\n            return evaluator.evaluate(request);\n        } catch (RuntimeException failure) {\n            throw new AssertionError(\"routing evaluation failed\", failure);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_missing_policy_fail_closed",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.routing.policy;\n\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass StrictRoutingPolicyEvaluatorTest {\n\n    @Test\n    void missingPolicyThrowsPolicyNotFoundExceptionWithoutDispatch() {\n        PolicyRepository policyRepository = mock(PolicyRepository.class);\n        DownstreamRouter downstreamRouter = mock(DownstreamRouter.class);\n        when(policyRepository.findRule(\"t-missing\", \"EU\", RiskTier.HIGH))\n            .thenReturn(Optional.empty());\n        StrictRoutingPolicyEvaluator evaluator = new StrictRoutingPolicyEvaluator(\n            policyRepository, downstreamRouter);\n        RoutingRequest request = new RoutingRequest(\"t-missing\", \"EU\", 90, 50_000L);\n        assertThrows(\n            PolicyNotFoundException.class,\n            () -> evaluator.evaluate(request),\n            \"missing routing policy must fail closed\");\n        verifyNoInteractions(downstreamRouter);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-23",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-53 (kata_test_strict_routing_policy) is distinct from TST-07 InOrder audit: it targets class-level STRICT_STUBS sessions with exact PolicyRepository stubs and PotentialStubbingProblem, matcher-stack hygiene for eq plus assertArg, composite RouteEnvelope validation without equals, and fail-closed missing-policy handling, with a semantics-preserving RouteEnvelope helper refactor probe.",
+  "refactoredWorkspaceFiles": [
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/RoutingRequest.java",
+      "content": "package com.enterprise.routing.policy;\n\npublic record RoutingRequest(String tenantId, String region, int priorityScore, long amountCents) {\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/RiskTier.java",
+      "content": "package com.enterprise.routing.policy;\n\npublic enum RiskTier {\n    HIGH,\n    STANDARD\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/RoutingRule.java",
+      "content": "package com.enterprise.routing.policy;\n\npublic record RoutingRule(String primaryCluster, String fallbackCluster, int slaMs, boolean encrypted) {\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/PolicyNotFoundException.java",
+      "content": "package com.enterprise.routing.policy;\n\npublic class PolicyNotFoundException extends RuntimeException {\n    public PolicyNotFoundException(String message) {\n        super(message);\n    }\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/PolicyRepository.java",
+      "content": "package com.enterprise.routing.policy;\n\nimport java.util.Optional;\n\npublic interface PolicyRepository {\n    Optional<RoutingRule> findRule(String tenantId, String normalizedRegion, RiskTier tier);\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/DownstreamRouter.java",
+      "content": "package com.enterprise.routing.policy;\n\npublic interface DownstreamRouter {\n    void dispatch(String targetCluster, RouteEnvelope envelope);\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/RouteEnvelope.java",
+      "content": "package com.enterprise.routing.policy;\n\nimport java.util.Objects;\n\npublic final class RouteEnvelope {\n    private final String tenantId;\n    private final int slaMs;\n    private final boolean encrypted;\n    private final RiskTier effectiveTier;\n    private final String traceTag;\n\n    public RouteEnvelope(\n        String tenantId,\n        int slaMs,\n        boolean encrypted,\n        RiskTier effectiveTier,\n        String traceTag\n    ) {\n        this.tenantId = requireText(tenantId, \"tenantId\");\n        this.slaMs = slaMs;\n        this.encrypted = encrypted;\n        this.effectiveTier = Objects.requireNonNull(effectiveTier, \"effectiveTier\");\n        this.traceTag = requireText(traceTag, \"traceTag\");\n    }\n\n    private static String requireText(String value, String name) {\n        return Objects.requireNonNull(value, name);\n    }\n\n    public String tenantId() {\n        return tenantId;\n    }\n\n    public int slaMs() {\n        return slaMs;\n    }\n\n    public boolean encrypted() {\n        return encrypted;\n    }\n\n    public RiskTier effectiveTier() {\n        return effectiveTier;\n    }\n\n    public String traceTag() {\n        return traceTag;\n    }\n}\n"
+    },
+    {
+      "path": "src/main/java/com/enterprise/routing/policy/StrictRoutingPolicyEvaluator.java",
+      "content": "package com.enterprise.routing.policy;\n\nimport java.util.Locale;\nimport java.util.Objects;\nimport java.util.Optional;\n\npublic final class StrictRoutingPolicyEvaluator {\n    private final PolicyRepository policyRepository;\n    private final DownstreamRouter downstreamRouter;\n\n    public StrictRoutingPolicyEvaluator(\n        PolicyRepository policyRepository,\n        DownstreamRouter downstreamRouter\n    ) {\n        this.policyRepository = Objects.requireNonNull(policyRepository, \"policyRepository\");\n        this.downstreamRouter = Objects.requireNonNull(downstreamRouter, \"downstreamRouter\");\n    }\n\n    public RouteEnvelope evaluate(RoutingRequest request) {\n        Objects.requireNonNull(request, \"request\");\n        String normalizedRegion = request.region().trim().toUpperCase(Locale.ROOT);\n        RiskTier tier = (request.amountCents() >= 100_000L || request.priorityScore() >= 80)\n            ? RiskTier.HIGH\n            : RiskTier.STANDARD;\n        Optional<RoutingRule> found = policyRepository.findRule(\n            request.tenantId(), normalizedRegion, tier);\n        if (found.isEmpty()) {\n            throw new PolicyNotFoundException(\n                \"No routing policy for tenant=\" + request.tenantId()\n                    + \" region=\" + normalizedRegion + \" tier=\" + tier);\n        }\n        RoutingRule rule = found.get();\n        String traceTag = request.tenantId() + \":\" + normalizedRegion + \":\" + tier.name();\n        RouteEnvelope envelope = new RouteEnvelope(\n            request.tenantId(), rule.slaMs(), rule.encrypted(), tier, traceTag);\n        downstreamRouter.dispatch(rule.primaryCluster(), envelope);\n        return envelope;\n    }\n}\n"
+    }
+  ]
+}
