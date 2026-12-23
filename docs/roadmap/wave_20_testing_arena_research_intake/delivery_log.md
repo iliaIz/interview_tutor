@@ -201,3 +201,22 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
   scanner 63 suites 0 ERROR, test:mutation:stubs, golden 63/63 + equivalence
   63/63 (wall 48,179 ms), frontend catalog-contract + build; remote CI success.
 - Log appended: 2026-12-24 after green CI run `51458820261` on `dbd6e9b`.
+
+### 2026-12-24 - Platform hardening (item 1 after T39): Node 24 abort root cause + hermetic gateway test
+- Tickets: none (post-T39 local resilience chain recorded in registry 2.78)
+- Katas: none
+- Commits: pending
+- Remote CI: pending (dispatched with next code batch)
+- Issues closed: none
+- Deviations / decisions: corrected the 2.78 intermediate hypothesis - test 7
+  499 on Node 24 was caused by Node 24 `IncomingMessage.signal` (aborted at
+  handler start after body read), not by `res.on('close')`. Added shared
+  `clientAbort.ts` helper (`res` close before `writableEnded`) used by
+  `/api/eval` and `/api/interview/{greeting,turn}`; removed duplicate helper in
+  `practiceTutor.ts`; `test_llm_gateway_client.js` pins gateway env before
+  requiring `LlmGatewayClient` so untracked `backend/.env` cannot change the
+  default host assertion. Registry appended `2.79`.
+- Metrics: local Node v24.18.0 - backend build OK,
+  `test_llm_gateway_client.js` 6/6, `test_question_evaluation_service.js` 7/7,
+  `npm --prefix backend run test:practice:resilience` EXIT=0.
+- Log appended: 2026-12-24 (local green; remote gate pending next batch).
