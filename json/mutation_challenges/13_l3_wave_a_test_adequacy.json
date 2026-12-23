@@ -1,0 +1,169 @@
+[
+  {
+    "id": "kata_test_audit_coverage_illusion",
+    "slug": "kata-test-audit-coverage-illusion",
+    "title": "KATA-TEST-59: Audit and Harden a 96%-Covered TokenBucketRateLimiter Suite",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-59",
+    "curriculumOrder": 59,
+    "badge": "🕵️ Coverage Illusion Audit",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records, Clock injection, JUnit 5, AssertJ test-adequacy review and repair",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Аудит и починка «зелёного» suite для TokenBucketRateLimiter: убрать ERROR-дефекты (проглоченный try/catch, тавтология, широкий RuntimeException) и усилить oracle до точной границы исчерпания, burst-cap после простоя, отката баланса при отказе, точного retryAfter и типизированного InvalidPermitRequestException.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.ratelimit.bucket` реализован **TokenBucketRateLimiter** с ленивым пополнением токенов, инъекцией детерминированного `Clock` и серией из 5 семантических мутантов.\n\nКонтракт production-кода:\n- `RateLimiterConfig(int capacity, int refillPerSecond)` - неизменяемый `record`, оба параметра > 0.\n- `AcquireResult(boolean allowed, int remaining, Duration retryAfter)` - результат попытки; `remaining` не может быть отрицательным, `retryAfter` не null.\n- `InvalidPermitRequestException(String code, String message)` - типизированное исключение с кодом `NON_POSITIVE_PERMITS`.\n- `TokenBucketRateLimiter(RateLimiterConfig config, Clock clock)` - per-client корзины; `tryAcquire(clientId, permits)`:\n  1. `permits <= 0` - `InvalidPermitRequestException` с кодом `NON_POSITIVE_PERMITS`.\n  2. Ленивое пополнение от последнего обращения: `elapsedSeconds * refillPerSecond`, но НЕ выше `capacity` (burst ceiling).\n  3. Если доступно `>= permits` - списание, `allowed=true`, `remaining = available - permits`, `retryAfter = Duration.ZERO`.\n  4. Иначе - отказ БЕЗ частичного списания, `allowed=false`, `remaining = available`, `retryAfter = ceil((permits - available) / refillPerSecond)` секунд.\n\nВ workspace уже лежит `TokenBucketRateLimiterTest.java`: 8 тестов проходят baseline и дают высокое покрытие ветвей, но это «зелёная иллюзия покрытия» - только 1 из 5 мутантов убивается, а сканер качества находит ERROR-дефекты (проглоченный `try/catch`, тавтологическая проверка, широкий `RuntimeException`) и слабые oracle-проверки.\n\n### Ваша цель\n\nПроведите аудит и починку существующего `TokenBucketRateLimiterTest.java` (production-файлы не изменяйте):\n- сохраните осмысленный каркас, но уберите ВСЕ ERROR-находки сканера и слабые/тавтологические проверки;\n- проверьте точную границу исчерпания (`available == permits` разрешено);\n- проверьте ограничение burst-cap после длительного простоя;\n- проверьте отсутствие частичного списания при отказе (последующий запрос должен проходить);\n- проверьте точный `retryAfter` с округлением вверх до целых секунд;\n- проверьте типизированный `InvalidPermitRequestException` с кодом `NON_POSITIVE_PERMITS` для `0` и отрицательного числа;\n- каждое утверждение AssertJ маркируйте `.as(...)`, `assertThrows` используйте с конкретным типом, сообщением и односоставной lambda;\n- не используйте `Thread.sleep`, `try/catch` внутри `@Test`, широкие `RuntimeException`/`Exception`/`Throwable` и циклы/ветвления вокруг assert.\n\nGolden/final должен давать 0 scanner ERROR, 0 warnings, score 100 и явно убивать все 5 мутантов. Starter проходит baseline, но набирает < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Инъекция времени только через переданный `Clock` (в тестах - управляемые часы), без `Instant.now()`.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/ratelimit/bucket/RateLimiterConfig.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\npublic record RateLimiterConfig(int capacity, int refillPerSecond) {\n    public RateLimiterConfig {\n        if (capacity <= 0) {\n            throw new IllegalArgumentException(\"capacity must be positive\");\n        }\n        if (refillPerSecond <= 0) {\n            throw new IllegalArgumentException(\"refillPerSecond must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ratelimit/bucket/AcquireResult.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\nimport java.time.Duration;\nimport java.util.Objects;\n\npublic record AcquireResult(boolean allowed, int remaining, Duration retryAfter) {\n    public AcquireResult {\n        if (remaining < 0) {\n            throw new IllegalArgumentException(\"remaining must not be negative\");\n        }\n        Objects.requireNonNull(retryAfter, \"retryAfter\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ratelimit/bucket/InvalidPermitRequestException.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\npublic class InvalidPermitRequestException extends RuntimeException {\n    public static final String NON_POSITIVE_PERMITS = \"NON_POSITIVE_PERMITS\";\n\n    private final String code;\n\n    public InvalidPermitRequestException(String code, String message) {\n        super(message);\n        this.code = code;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.util.HashMap;\nimport java.util.Map;\nimport java.util.Objects;\n\npublic final class TokenBucketRateLimiter {\n    private final RateLimiterConfig config;\n    private final Clock clock;\n    private final Map<String, Long> tokens = new HashMap<>();\n    private final Map<String, Instant> lastRefill = new HashMap<>();\n\n    public TokenBucketRateLimiter(RateLimiterConfig config, Clock clock) {\n        this.config = Objects.requireNonNull(config, \"config\");\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n    }\n\n    public AcquireResult tryAcquire(String clientId, int permits) {\n        if (clientId == null || clientId.isBlank()) {\n            throw new IllegalArgumentException(\"clientId is required\");\n        }\n        if (permits <= 0) {\n            throw new InvalidPermitRequestException(\n                InvalidPermitRequestException.NON_POSITIVE_PERMITS,\n                \"permits must be positive: \" + permits);\n        }\n        Instant now = clock.instant();\n        int available = refill(clientId, now);\n        if (available >= permits) {\n            int remaining = available - permits;\n            tokens.put(clientId, (long) remaining);\n            lastRefill.put(clientId, now);\n            return new AcquireResult(true, remaining, Duration.ZERO);\n        }\n        long needed = permits - (long) available;\n        long seconds = (needed + config.refillPerSecond() - 1L) / config.refillPerSecond();\n        return new AcquireResult(false, available, Duration.ofSeconds(seconds));\n    }\n\n    private int refill(String clientId, Instant now) {\n        Long stored = tokens.get(clientId);\n        if (stored == null) {\n            tokens.put(clientId, (long) config.capacity());\n            lastRefill.put(clientId, now);\n            return config.capacity();\n        }\n        Instant last = lastRefill.get(clientId);\n        long elapsedSeconds = Duration.between(last, now).getSeconds();\n        if (elapsedSeconds <= 0L) {\n            return stored.intValue();\n        }\n        long refilled = stored + elapsedSeconds * config.refillPerSecond();\n        int available = (int) Math.min(config.capacity(), refilled);\n        tokens.put(clientId, (long) available);\n        lastRefill.put(clientId, now);\n        return available;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiterTest.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneId;\nimport java.time.ZoneOffset;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass TokenBucketRateLimiterTest {\n\n    private static final Instant START = Instant.parse(\"2026-03-15T10:00:00Z\");\n\n    @Test\n    void freshLimiterAllowsTypicalRequest() {\n        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(\n            new RateLimiterConfig(5, 1),\n            new MutableClock(START));\n        AcquireResult result = limiter.tryAcquire(\"client-a\", 2);\n        assertThat(result.allowed())\n            .as(\"typical request is allowed on a fresh bucket\")\n            .isTrue();\n        assertThat(result.remaining())\n            .as(\"fresh bucket of five leaves three after two permits\")\n            .isEqualTo(3);\n        assertThat(result.retryAfter())\n            .as(\"allowed result exposes retryAfter\")\n            .isNotNull();\n    }\n\n    @Test\n    void partialRefillAllowsSmallFollowUp() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 1), clock);\n        limiter.tryAcquire(\"client-b\", 2);\n        clock.advance(Duration.ofSeconds(2));\n        AcquireResult result = limiter.tryAcquire(\"client-b\", 1);\n        assertThat(result.allowed())\n            .as(\"small request succeeds after partial refill\")\n            .isTrue();\n        assertThat(result.remaining())\n            .as(\"partially refilled bucket leaves expected remainder\")\n            .isEqualTo(4);\n    }\n\n    @Test\n    void rejectsRequestLargerThanBalance() {\n        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(\n            new RateLimiterConfig(5, 1),\n            new MutableClock(START));\n        limiter.tryAcquire(\"client-c\", 2);\n        AcquireResult result = limiter.tryAcquire(\"client-c\", 4);\n        assertThat(result.allowed())\n            .as(\"request larger than current balance is denied\")\n            .isFalse();\n        assertThat(result.retryAfter())\n            .as(\"denied result exposes retryAfter\")\n            .isNotNull();\n    }\n\n    @Test\n    void separateClientsKeepSeparateBuckets() {\n        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(\n            new RateLimiterConfig(5, 1),\n            new MutableClock(START));\n        limiter.tryAcquire(\"client-one\", 2);\n        AcquireResult other = limiter.tryAcquire(\"client-two\", 2);\n        assertThat(other.allowed())\n            .as(\"second client is not affected by first client\")\n            .isTrue();\n        AcquireResult same = limiter.tryAcquire(\"client-one\", 1);\n        assertThat(same.allowed())\n            .as(\"first client remains usable\")\n            .isTrue();\n    }\n\n    @Test\n    void longIdleWindowStillAllowsSmallRequest() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 1), clock);\n        limiter.tryAcquire(\"client-d\", 2);\n        clock.advance(Duration.ofSeconds(10));\n        AcquireResult result = limiter.tryAcquire(\"client-d\", 1);\n        assertThat(result.allowed())\n            .as(\"small request after long idle is allowed\")\n            .isTrue();\n        assertThat(result.remaining())\n            .as(\"result reports some remaining tokens\")\n            .isNotNull();\n    }\n\n    @Test\n    void zeroPermitsAreRejected() {\n        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(\n            new RateLimiterConfig(5, 1),\n            new MutableClock(START));\n        assertThrows(RuntimeException.class, () -> limiter.tryAcquire(\"client-zero\", 0));\n    }\n\n    @Test\n    void negativePermitsAreCaughtAndLimiterStaysUsable() {\n        TokenBucketRateLimiter limiter = new TokenBucketRateLimiter(\n            new RateLimiterConfig(5, 1),\n            new MutableClock(START));\n        try {\n            limiter.tryAcquire(\"client-negative\", -1);\n        } catch (RuntimeException expected) {\n            AcquireResult result = limiter.tryAcquire(\"client-after-negative\", 1);\n            assertThat(result.allowed())\n                .as(\"limiter stays usable after negative request\")\n                .isTrue();\n        }\n    }\n\n    @Test\n    void configurationSanityAlwaysHolds() {\n        RateLimiterConfig config = new RateLimiterConfig(5, 1);\n        assertThat(config.capacity())\n            .as(\"configured capacity is positive\")\n            .isGreaterThan(0);\n        assertThat(config.refillPerSecond())\n            .as(\"configured refill rate is positive\")\n            .isGreaterThan(0);\n        assertThat(true)\n            .as(\"sanity check always holds\")\n            .isTrue();\n    }\n}\n\nfinal class MutableClock extends Clock {\n    private Instant current;\n\n    MutableClock(Instant start) {\n        this.current = start;\n    }\n\n    void advance(Duration duration) {\n        current = current.plus(duration);\n    }\n\n    @Override\n    public ZoneId getZone() {\n        return ZoneOffset.UTC;\n    }\n\n    @Override\n    public Clock withZone(ZoneId zone) {\n        return this;\n    }\n\n    @Override\n    public Instant instant() {\n        return current;\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_tbr_01_exhaustion_gt_boundary",
+        "name": "Exhaustion check uses strict greater-than instead of greater-or-equal",
+        "description": "Changes available >= permits to available > permits so an acquisition of exactly the remaining tokens is rejected at the exhaustion boundary.",
+        "mutatorType": "StrictBoundaryExhaustionMutator",
+        "file": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "line": 32,
+        "riprStage": "RIPR_2",
+        "faultClass": "EXHAUSTION_BOUNDARY_STRICT_GT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 31,
+          "removed": [
+            "        if (available >= permits) {"
+          ],
+          "added": [
+            "        if (available > permits) {"
+          ],
+          "baseSha": "aaa18429afa1d66a"
+        }
+      },
+      {
+        "id": "mutant_tbr_02_drop_burst_cap",
+        "name": "Refill ignores burst capacity ceiling",
+        "description": "Drops Math.min(config.capacity(), refilled) so a long idle window inflates tokens above the configured burst capacity.",
+        "mutatorType": "MissingBurstCapMutator",
+        "file": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "line": 56,
+        "riprStage": "RIPR_2",
+        "faultClass": "BURST_CAP_DROPPED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 55,
+          "removed": [
+            "        int available = (int) Math.min(config.capacity(), refilled);"
+          ],
+          "added": [
+            "        int available = (int) refilled;"
+          ],
+          "baseSha": "aaa18429afa1d66a"
+        }
+      },
+      {
+        "id": "mutant_tbr_03_rejection_drains_bucket",
+        "name": "Rejected multi-permit request drains remaining balance to zero",
+        "description": "Clears the stored token balance when a request is denied instead of preserving the available tokens for later acquisitions.",
+        "mutatorType": "RejectedRequestDrainsBalanceMutator",
+        "file": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "line": 38,
+        "riprStage": "RIPR_2",
+        "faultClass": "REJECTION_DRAINS_BALANCE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 37,
+          "removed": [],
+          "added": [
+            "        tokens.put(clientId, 0L);"
+          ],
+          "baseSha": "aaa18429afa1d66a"
+        }
+      },
+      {
+        "id": "mutant_tbr_04_retry_after_zero",
+        "name": "Rejected request reports zero retryAfter",
+        "description": "Returns Duration.ZERO instead of the computed wait duration when a request is rejected, hiding partial retry guidance.",
+        "mutatorType": "RetryAfterZeroMutator",
+        "file": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "line": 40,
+        "riprStage": "RIPR_2",
+        "faultClass": "RETRY_AFTER_ZERO",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "        return new AcquireResult(false, available, Duration.ofSeconds(seconds));"
+          ],
+          "added": [
+            "        return new AcquireResult(false, available, Duration.ZERO);"
+          ],
+          "baseSha": "aaa18429afa1d66a"
+        }
+      },
+      {
+        "id": "mutant_tbr_05_non_positive_permits_allowed",
+        "name": "Non-positive permit request returns allowed result instead of typed exception",
+        "description": "Replaces InvalidPermitRequestException for permits <= 0 with an allowed AcquireResult so invalid requests silently succeed.",
+        "mutatorType": "NonPositivePermitsAllowedMutator",
+        "file": "src/main/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiter.java",
+        "line": 26,
+        "riprStage": "RIPR_1",
+        "faultClass": "NON_POSITIVE_PERMITS_ALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 25,
+          "removed": [
+            "            throw new InvalidPermitRequestException(",
+            "                InvalidPermitRequestException.NON_POSITIVE_PERMITS,",
+            "                \"permits must be positive: \" + permits);"
+          ],
+          "added": [
+            "            return new AcquireResult(true, 0, Duration.ZERO);"
+          ],
+          "baseSha": "aaa18429afa1d66a"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/ratelimit/bucket/TokenBucketRateLimiterTest.java",
+        "content": "package com.enterprise.ratelimit.bucket;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneId;\nimport java.time.ZoneOffset;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass TokenBucketRateLimiterTest {\n\n    private static final Instant START = Instant.parse(\"2026-03-15T10:00:00Z\");\n\n    @Test\n    void exactBurstAtCapacityIsAllowedAndDrainsBucket() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 1), clock);\n        AcquireResult result = limiter.tryAcquire(\"client-burst\", 5);\n        assertThat(result.allowed())\n            .as(\"request equal to capacity is allowed at the exhaustion boundary\")\n            .isTrue();\n        assertThat(result.remaining())\n            .as(\"consuming the full burst leaves zero remaining tokens\")\n            .isEqualTo(0);\n        assertThat(result.retryAfter())\n            .as(\"allowed acquisition has zero retry delay\")\n            .isEqualTo(Duration.ZERO);\n    }\n\n    @Test\n    void longIdleWindowCapsRefillAtBurstCapacity() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(10, 2), clock);\n        AcquireResult first = limiter.tryAcquire(\"client-idle\", 1);\n        assertThat(first.allowed())\n            .as(\"first small acquisition is allowed\")\n            .isTrue();\n        assertThat(first.remaining())\n            .as(\"initial bucket starts at capacity 10 and leaves 9\")\n            .isEqualTo(9);\n        clock.advance(Duration.ofSeconds(10));\n        AcquireResult afterIdle = limiter.tryAcquire(\"client-idle\", 6);\n        assertThat(afterIdle.allowed())\n            .as(\"request within capped burst capacity is allowed after long idle\")\n            .isTrue();\n        assertThat(afterIdle.remaining())\n            .as(\"idle refill is capped at capacity 10 so six permits leave four\")\n            .isEqualTo(4);\n    }\n\n    @Test\n    void rejectedMultiPermitRequestKeepsBalanceIntact() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 1), clock);\n        AcquireResult consumed = limiter.tryAcquire(\"client-rollback\", 2);\n        assertThat(consumed.remaining())\n            .as(\"two permits consumed from capacity five leave three\")\n            .isEqualTo(3);\n        AcquireResult rejected = limiter.tryAcquire(\"client-rollback\", 5);\n        assertThat(rejected.allowed())\n            .as(\"request for five permits with three available is rejected\")\n            .isFalse();\n        assertThat(rejected.remaining())\n            .as(\"rejected request reports the untouched balance of three\")\n            .isEqualTo(3);\n        assertThat(rejected.retryAfter())\n            .as(\"two missing tokens at one per second need two seconds\")\n            .isEqualTo(Duration.ofSeconds(2));\n        AcquireResult followUp = limiter.tryAcquire(\"client-rollback\", 2);\n        assertThat(followUp.allowed())\n            .as(\"follow-up request proves rejection did not drain the balance\")\n            .isTrue();\n        assertThat(followUp.remaining())\n            .as(\"two permits from the preserved three leave one\")\n            .isEqualTo(1);\n    }\n\n    @Test\n    void retryAfterRoundsUpToWholeSeconds() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 2), clock);\n        AcquireResult consumed = limiter.tryAcquire(\"client-retry\", 3);\n        assertThat(consumed.remaining())\n            .as(\"three permits from capacity five leave two\")\n            .isEqualTo(2);\n        AcquireResult rejected = limiter.tryAcquire(\"client-retry\", 5);\n        assertThat(rejected.allowed())\n            .as(\"request for five permits with two available is rejected\")\n            .isFalse();\n        assertThat(rejected.remaining())\n            .as(\"rejected request reports remaining balance two\")\n            .isEqualTo(2);\n        assertThat(rejected.retryAfter())\n            .as(\"three missing tokens at two per second require two whole seconds\")\n            .isEqualTo(Duration.ofSeconds(2));\n    }\n\n    @Test\n    void singleMissingTokenReportsExactOneSecondRetry() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(3, 1), clock);\n        AcquireResult consumed = limiter.tryAcquire(\"client-one\", 3);\n        assertThat(consumed.remaining())\n            .as(\"exact burst consumption leaves zero tokens\")\n            .isEqualTo(0);\n        AcquireResult rejected = limiter.tryAcquire(\"client-one\", 1);\n        assertThat(rejected.allowed())\n            .as(\"empty bucket rejects a one-token request\")\n            .isFalse();\n        assertThat(rejected.retryAfter())\n            .as(\"one missing token at one per second requires one second\")\n            .isEqualTo(Duration.ofSeconds(1));\n    }\n\n    @Test\n    void nonPositivePermitsRejectedWithTypedExceptionAndStateUntouched() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(4, 1), clock);\n        InvalidPermitRequestException zeroError = assertThrows(\n            InvalidPermitRequestException.class,\n            () -> limiter.tryAcquire(\"client-invalid\", 0),\n            \"zero permits request must raise typed exception\");\n        assertThat(zeroError.code())\n            .as(\"zero permits error carries NON_POSITIVE_PERMITS code\")\n            .isEqualTo(InvalidPermitRequestException.NON_POSITIVE_PERMITS);\n        assertThat(zeroError)\n            .as(\"zero permits error message mentions positive requirement\")\n            .hasMessageContaining(\"positive\");\n        InvalidPermitRequestException negativeError = assertThrows(\n            InvalidPermitRequestException.class,\n            () -> limiter.tryAcquire(\"client-invalid\", -1),\n            \"negative permits request must raise typed exception\");\n        assertThat(negativeError.code())\n            .as(\"negative permits error carries NON_POSITIVE_PERMITS code\")\n            .isEqualTo(InvalidPermitRequestException.NON_POSITIVE_PERMITS);\n        AcquireResult valid = limiter.tryAcquire(\"client-invalid\", 1);\n        assertThat(valid.allowed())\n            .as(\"bucket remains usable after rejected non-positive requests\")\n            .isTrue();\n        assertThat(valid.remaining())\n            .as(\"untouched bucket of capacity four leaves three after one permit\")\n            .isEqualTo(3);\n    }\n\n    @Test\n    void clientsHaveIndependentBucketsAndLazyRefill() {\n        MutableClock clock = new MutableClock(START);\n        TokenBucketRateLimiter limiter =\n            new TokenBucketRateLimiter(new RateLimiterConfig(5, 2), clock);\n        AcquireResult firstClient = limiter.tryAcquire(\"client-a\", 4);\n        assertThat(firstClient.remaining())\n            .as(\"client-a leaves one token after consuming four\")\n            .isEqualTo(1);\n        AcquireResult secondClient = limiter.tryAcquire(\"client-b\", 3);\n        assertThat(secondClient.allowed())\n            .as(\"client-b has its own fresh bucket\")\n            .isTrue();\n        assertThat(secondClient.remaining())\n            .as(\"client-b leaves two tokens after consuming three\")\n            .isEqualTo(2);\n        clock.advance(Duration.ofSeconds(1));\n        AcquireResult refilled = limiter.tryAcquire(\"client-a\", 2);\n        assertThat(refilled.allowed())\n            .as(\"client-a lazily refills one token plus two per second\")\n            .isTrue();\n        assertThat(refilled.remaining())\n            .as(\"client-a balance becomes three then leaves one\")\n            .isEqualTo(1);\n    }\n}\n\nfinal class MutableClock extends Clock {\n    private Instant current;\n\n    MutableClock(Instant start) {\n        this.current = start;\n    }\n\n    void advance(Duration duration) {\n        current = current.plus(duration);\n    }\n\n    @Override\n    public ZoneId getZone() {\n        return ZoneOffset.UTC;\n    }\n\n    @Override\n    public Clock withZone(ZoneId zone) {\n        return this;\n    }\n\n    @Override\n    public Instant instant() {\n        return current;\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "test_adequacy_review",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "starterTestMode": "review_repair",
+    "assertionProbeRequired": true,
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  }
+]
