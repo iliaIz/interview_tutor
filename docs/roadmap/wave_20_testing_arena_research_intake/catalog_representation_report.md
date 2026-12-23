@@ -246,3 +246,51 @@ The T24 ticket text anticipated that `02_l1_reverse.json` stays full. That expec
 - Remote `ai-verify.yml` run `51312320989` on branch `feat/wave-20-specs-74-79`, commit `e8b58c18e41531d772ff544afbcce619be879169`: attempt 1 passed T24 representation gate (same metrics; `0.3225 ms`, all proofs passed) but failed later in unrelated `test_jfr_pinning_monitor.js` (`Expected JFR jdk.VirtualThreadPinned >= 1, got 0`, timing flake); failed job rerun (attempt 2) is **GREEN**. T24 did not modify the JFR test or runner.
 - Local workstation verification (supplementary): golden gate `42/42` wall `32,356 ms`; representation gate isolated `ALL PROOFS PASSED` (`0.4842 / 0.4901 ms <= 0.5 ms`); `test:practice:scanner`, `test:mutation:stubs`, `test:practice:mutation-challenges`, `test:practice:mutation-baselines`, `test_mutant_patch_codec.js`, `test_verify_local.js`, `verify-hygiene` green.
 - Manifest integrity: catalog SHA-256 before/after gate equal; `git diff -- json/mutation_challenges` empty; no catalog rewrite in T24 (deferred to T25).
+
+---
+
+## 9. T25 (#317 / Spec 77 T10) Baseline Catalog Cutover to Strict Per-Mutant Break-Even Representation
+
+This section records the one-shot migration of all 8 committed mutation catalog shards (`json/mutation_challenges/*.json`) from legacy full-content mutants (`mutatedContent`) to the strict per-mutant break-even encoded representation (`patch` line-hunk `formatVersion: 1` with `baseSha` and `removed`/`added`, or `full` `mutatedContent` fallback), plus the migrated-catalog proof-gate evidence.
+
+### 9.1 Methodology and real seams
+
+- **Migration CLI:** `backend/tests/migrate_mutation_catalog.js` (new, 78 lines) loads the real committed shards via `loadCatalogInputs()`, computes the strict plan with `planCatalogMigration()`, and re-validates every planned chosen mutant before writing: real TypeScript `validateMutantRepresentation` representation match, real `reconstructMutantContent` byte-identical decode against the workspace base, full-equivalent `mutatedContent` equality, strict per-mutant break-even rule, and non-growing check. It refuses to write on any failure; `--dry-run` proves the plan without touching manifests; post-migration it is idempotent (`plannedChanged=0`).
+- **Strict rule:** `chosen = patch` iff `JSON.stringify(compactMutant)` UTF-8 bytes `<` `JSON.stringify(fullMutant)` UTF-8 bytes, otherwise `full` - literal per-mutant comparison, no shard special cases.
+- **Newline-preserving serialization:** `mutation_representation_tooling.js` (`serializeShard`) preserves each shard's detected newline style (CRLF in the Windows working tree, LF in committed git/Linux blobs) and trailing newline. `roundTripExact` compares the current parsed raw reserialization to the raw text; all 8 shards are exact. `planCatalogMigration` also builds `fullParsed`/`fullSerialized` full-format equivalents so metrics can compare full vs chosen without relying on the old on-disk full bytes. Identity/metadata check against `HEAD`: kata key order, non-mutant fields, mutant key order (excluding representation keys), mutant order, and shard names unchanged (`IDENTITY_ISSUES 0`).
+- **Migrated-catalog proofs (`mutation_representation_catalog.js`):** asserts the on-disk catalog is `27 full / 135 patch`, every mutant's actual representation and serialized byte size match the strict plan (`actualMigratedMatched=162`), and `02_l1_reverse.json` is `2 full / 4 patch` matching the strict plan. All other lossless/break-even/negative/scanner/golden/latency/tooling proofs from T24 run unchanged on the migrated catalog.
+- **Metrics (`mutation_representation_metrics.js`):** full-format shard parse timing uses `shard.fullSerialized`; full no-op read iterates `plan.entries` using `entry.fullMutant.mutatedContent` (patch mutants no longer carry `mutatedContent` on disk).
+- **Tooling guards (`mutation_representation_gate.js`):** exercise a synthetic CRLF shard through `planCatalogMigration`, proving strict patch/full choice, determinism, CRLF round-trip/newline preservation (`syntheticRoundTripExact=true`), refusal on failed/unresolved gates, and temp-dir-only readback exact/lossless.
+- **Pre-flight assertion fix (`verify_all_mutation_challenges.js`):** PRIM-01 scalar assertions resolve `patch` mutants by decoding `applyMutantPatch(base, mutant.patch)` from `workspaceFiles`, falling back to legacy `mutatedContent`.
+
+### 9.2 Raw measurements (Linux 2-core GitHub runner, commit `4af8e1b`, run `51317609533`)
+
+| Shard | Katas | Mutants | Full bytes (LF) | Chosen bytes (LF) | Saved % | Patch / Full | `roundTripExact` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `01_l0_primitives.json` | 6 | 12 | 40,927 | 37,910 | 7.40% | 12 / 0 | true |
+| `02_l1_reverse.json` | 6 | 6 | 28,812 | 28,555 | 0.90% | 4 / 2 | true |
+| `03_l3_legacy_seams.json` | 5 | 22 | 110,524 | 61,470 | 44.40% | 21 / 1 | true |
+| `04_l3_junit5_boundaries.json` | 5 | 25 | 110,085 | 70,376 | 36.10% | 20 / 5 | true |
+| `05_l3_mockito_verification.json` | 5 | 24 | 85,751 | 62,711 | 26.90% | 19 / 5 | true |
+| `06_l3_state_machines.json` | 5 | 23 | 137,965 | 71,776 | 48.00% | 23 / 0 | true |
+| `07_l3_concurrency_loom.json` | 5 | 25 | 97,034 | 77,457 | 20.20% | 16 / 9 | true |
+| `08_l3_archunit_webmvc_jackson.json` | 5 | 25 | 118,572 | 91,962 | 22.40% | 20 / 5 | true |
+| **Total** | **42** | **162** | **729,670** | **502,217** | **31.17%** | **135 / 27** | **8/8** |
+
+- Raw shards (LF committed bytes): `729,670 -> 502,217 B` (`-227,453 B`, `-31.17%`); actual on disk is `27 full / 135 patch`; every mutant actual representation/bytes matches the strict plan (`162/162`).
+- `02_l1_reverse.json` actual `2 full / 4 patch` matching strict plan: `rev_01_corrupt_status` full (`+55 B`), `rev_02_boundary` patch (`-80 B`), `rev_03_vat_rate` patch (`-44 B`), `rev_04_skip_set` patch (`-376 B`), `rev_05_skip_audit` patch (`-190 B`), `rev_06_cyclic_import` full (`+85 B`); shard `28,812 -> 28,555 B`. The T25 ticket wording expected this shard to remain all-full, but that conflicts with the literal per-mutant break-even rule and the T10 no-shard-exemptions constraint; the literal rule was applied globally and the on-disk result matches the T24 strict plan. No shard special case was added.
+- Engine payloads (84): `1,043,980 -> 555,790 B` (`-488,190 B`, `-46.76%`); average `12,428.3 -> 6,616.5 B`; max `38,347 -> 14,851 B`; mutants section `676,122 -> 187,932 B`, non-growing `true`, payload break-even violations `0`; starter `498,769 -> 254,674 B`, golden `545,211 -> 301,116 B`.
+- Parse/load: shard `JSON.parse` total `0.592 -> 0.412 ms`; loader median `2.162 ms`; 84 payload parses `0.772 -> 0.577 ms`.
+- Apply latency: prepared sweep median **`0.2434 ms`** (`1.5 us/mutant`, max kata `15.89 us`, target `<= 0.5 ms`, met `true`; T10 baseline `0.3563 ms`); real decoder sweep `0.5275 ms` (`3.26 us/mutant`); full no-op read `0.0033 ms`.
+- Golden gate: wall **`31,085 ms`** (`summaryTotalLatencyMs=30,713`), baseline equivalence **`42/42`** matched, expected/actual pass sets identical.
+- Catalog/lossless proofs: workspace files checked `90`, missing `0`; actual lossless `162/162`; actual migrated matched `162/162`; chosen lossless `162/162`; full units `162/162`; strict break-even rule matched `162/162`; `noPatchLarger=162/162`.
+- Negative controls: union `12/12` rejected; patch candidates `162` (all lossless); drift `162/162`; corrupted `baseSha` `162/162`; tampered context `149/149`; range `162/162`; format `486/486`; shared TS/Java vectors `17/17` parity.
+- Scanner/AST: baseline katas `42` (warnings `48`); mutants `162`; scanner equal `162`, security equal `162`, static equal `162`; status `OK` `162`; compiler errors `0`; warnings `224/224`; security-blocked equivalent `1`.
+- Tooling guards: strict synthetic patch `true`, strict synthetic full `true`, deterministic `true`, `syntheticRoundTripExact=true`, guarded refusal `true`, unresolved-plan refusal `true`, readback exact `true`, readback lossless `true`; catalog hashes preserved `true`.
+- Result: `ALL PROOFS PASSED`, exit 0.
+
+### 9.3 Verification & CI provenance
+
+- Remote `ai-verify.yml` run `51317609533` on branch `feat/wave-20-specs-74-79`, commit `4af8e1bd19296444d08124b89f49de56a273eb77` (job `Quality Gate & Invariant Tests`, `158532358283`): **GREEN** (attempt 1). Migrated-catalog representation gate, golden gate `42/42`, scanner, mutation stubs, challenges, baselines, codec, catalog contract and frontend checks all passed.
+- Local workstation verification (supplementary): migration dry-run idempotent (`plannedChanged=0`); catalog proofs `CATALOG_OK true`; `test:practice:mutation-challenges`, `test:practice:mutation-baselines`, `test_mutant_patch_codec.js`, `test:mutation:stubs`, `test:practice:scanner`, golden gate `42/42` (wall `33,375 ms`) green. Local representation gate passed every proof except the latency assertion on Windows (`0.5316 / 0.5193 ms` under local load vs `0.5 ms` target); no threshold or methodology change was made, and remote CI measured `0.2434 ms` (`met=true`).
+- Manifest diff: 8 shards changed (`1535 insertions / 135 deletions` per `git diff --stat`), CRLF preserved locally; committed blobs LF; identity/metadata/order check against `HEAD` reported `0` issues.
