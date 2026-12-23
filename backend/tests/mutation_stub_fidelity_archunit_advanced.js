@@ -29,6 +29,17 @@ public class AdvancedBytecodeEvidenceTest {
             return expected.getMessage();
         }
     }
+    private String diagnostics(JavaClasses classes) {
+        StringBuilder sb = new StringBuilder();
+        for (JavaClass c : classes) {
+            sb.append(c.getName()).append("{");
+            for (JavaMethodCall call : c.getMethodCallsFromSelf()) {
+                sb.append(call.describe()).append(";");
+            }
+            sb.append("} ");
+        }
+        return sb.toString();
+    }
     private String clockViolation(JavaClasses classes) {
         ArchCondition<JavaClass> noInstantNow = new ArchCondition<JavaClass>("not call Instant.now()") {
             @Override
@@ -54,12 +65,18 @@ public class AdvancedBytecodeEvidenceTest {
     public void lambdaOnlyCallAndZeroArgClockCallCarryMethodAndLineEvidence() {
         JavaClasses classes = new ClassFileImporter().importPackages("com.stubs.adv.behavior");
         String lambdaMessage = lambdaViolation(classes);
-        assertTrue(lambdaMessage.contains("OrderRepository.save()V"), lambdaMessage);
-        assertTrue(lambdaMessage.contains("(line ") && !lambdaMessage.contains("(line 0)"), lambdaMessage);
+        if (!lambdaMessage.contains("OrderRepository.save()V")) {
+            throw new AssertionError("LAMBDA_DIAG msg=[" + lambdaMessage + "] all=" + diagnostics(classes));
+        }
+        if (!lambdaMessage.contains("(line ") || lambdaMessage.contains("(line 0)")) {
+            throw new AssertionError("LAMBDA_LINE_DIAG msg=[" + lambdaMessage + "]");
+        }
         assertEquals(lambdaMessage, lambdaViolation(classes), "lambda evidence must be deterministic");
         String clockMessage = clockViolation(classes);
-        assertTrue(clockMessage.contains("OrderPolicy.stamp -> java.time.Instant.now()Ljava/time/Instant;"), clockMessage);
-        assertTrue(clockMessage.contains("(line 11)"), clockMessage);
+        if (!clockMessage.contains("OrderPolicy.stamp -> java.time.Instant.now()Ljava/time/Instant;")) {
+            throw new AssertionError("CLOCK_DIAG msg=[" + clockMessage + "] all=" + diagnostics(classes));
+        }
+        assertTrue(clockMessage.contains("(line 11)"), "CLOCK_LINE_DIAG msg=[" + clockMessage + "]");
     }
     @Test
     public void syntheticBridgeAndAccessorMembersAreFilteredFromMethods() {
