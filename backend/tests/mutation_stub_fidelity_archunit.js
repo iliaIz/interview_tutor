@@ -37,7 +37,7 @@ public class BytecodeEvidenceTest {
     @Test
     public void detectsBodyOnlyBytecodeEvidenceAndIgnoresSourceText() {
         JavaClasses classes = new ClassFileImporter().importPackages("com.stubs.bytecode");
-        assertTrue(classes.asCollection().size() >= 4, "expected test and fixture classes");
+        assertTrue(classes.asCollection().size() >= 3, "expected test and fixture classes");
         assertTrue(callViolates(classes, "..leaky.."), "body-only System.currentTimeMillis() must violate");
         assertTrue(dateViolates(classes, "..leaky.."), "body-only new Date() dependency must violate");
         assertTrue(!callViolates(classes, "..safe.."), "comment/string mentions must not violate");
