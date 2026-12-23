@@ -1,201 +1,152 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import net from 'net';
-import { execFile, spawn } from 'child_process';
+import { execFile } from 'child_process';
+import {
+  COMPILER_SERVICE_CLASS,
+  buildSandbox,
+  checkBuildFreshness,
+  readBuildManifest,
+  resolveBuildPaths
+} from './SandboxBuildManifest';
+import { sendDaemonRequest, probeTcpPort } from './SandboxDaemonSocket';
+import {
+  ensureLocalDaemon,
+  getDaemonPidFilePath,
+  isLocalHost,
+  stopOwnedDaemon,
+  stopOwnedDaemonSync
+} from './SandboxDaemonLifecycle';
 
 /**
  * JvmDaemonClient.ts
  * Manages low-latency communication with the Hot Resident JVM Sandbox Daemon (< 80ms)
  * and provides resilient fallback to isolated subprocess execution.
- * Single responsibility: socket transport, lifecycle management, and connection resilience.
+ * Freshness/lifecycle logic lives in SandboxBuildManifest + SandboxDaemonLifecycle (Spec 80).
  * Cognitive bounding limit: <= 350 lines.
  */
 export class JvmDaemonClient {
-  private static binPath = path.resolve(__dirname, '../../../bin');
-  private static daemonPort = parseInt(process.env.SANDBOX_DAEMON_PORT || '8099', 10);
-  private static daemonHost = process.env.SANDBOX_DAEMON_HOST || '127.0.0.1';
-  private static isDaemonStarting = false;
+  private static binPath = resolveBuildPaths({}).binDir;
+  private static portOverride: number | null = null;
+  private static hostOverride: string | null = null;
+  private static verifiedFresh = false;
+  private static daemonEnsurePromise: Promise<boolean> | null = null;
 
-  public static ensureCompiled(): void {
-    if (this.daemonHost !== '127.0.0.1' && this.daemonHost !== 'localhost') {
-      return;
-    }
-    const classFile = path.join(this.binPath, 'com/assessment/sandbox/CompilerService.class');
-    if (!fs.existsSync(classFile)) {
-      let runnerDir = path.resolve(__dirname, 'runner');
-      if (!fs.existsSync(runnerDir) || !fs.existsSync(path.join(runnerDir, 'CompilerService.java'))) {
-        const srcCandidate = path.resolve(__dirname, '../../../src/services/sandbox/runner');
-        if (fs.existsSync(srcCandidate)) {
-          runnerDir = srcCandidate;
-        } else {
-          runnerDir = path.resolve(process.cwd(), 'src/services/sandbox/runner');
-        }
-      }
-      if (!fs.existsSync(this.binPath)) {
-        fs.mkdirSync(this.binPath, { recursive: true });
-      }
-      try {
-        const walk = (dir: string): string[] => {
-          let r: string[] = [];
-          for (const f of fs.readdirSync(dir)) {
-            const p = path.join(dir, f);
-            if (fs.statSync(p).isDirectory()) r = r.concat(walk(p));
-            else if (p.endsWith('.java')) r.push(p);
-          }
-          return r;
-        };
-        const javaFiles = walk(runnerDir);
-        const argFile = path.join(this.binPath, 'sources_argfile.txt');
-        fs.writeFileSync(argFile, javaFiles.join('\n'), 'utf8');
-        require('child_process').execSync(`javac -d "${this.binPath}" @"${argFile}"`);
-        try { fs.unlinkSync(argFile); } catch {}
-      } catch (e) {
-        console.error('Failed to precompile CompilerService.java:', e);
-      }
-    }
+  public static get daemonPort(): number {
+    if (this.portOverride !== null) return this.portOverride;
+    const parsed = parseInt(process.env.SANDBOX_DAEMON_PORT || '8099', 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 8099;
+  }
+
+  public static set daemonPort(value: number) {
+    this.portOverride = value;
+  }
+
+  public static get daemonHost(): string {
+    if (this.hostOverride !== null) return this.hostOverride;
+    return process.env.SANDBOX_DAEMON_HOST || '127.0.0.1';
+  }
+
+  public static set daemonHost(value: string) {
+    this.hostOverride = value;
+  }
+
+  public static getLocalDaemonPidFilePath(portOverride?: number): string {
+    return getDaemonPidFilePath(portOverride ?? this.daemonPort);
   }
 
   /**
-   * Deterministically polls daemon port until alive or timeout expires (Readiness Probe)
+   * Spec 80 §4.3: rebuild a missing/stale local bin via the shared clean builder.
+   * Successful checks are cached per process; failures throw explicit errors.
    */
+  public static ensureCompiled(): void {
+    if (!isLocalHost(this.daemonHost)) return;
+    if (this.verifiedFresh) return;
+    const { runnerDir, binDir } = resolveBuildPaths({ binDir: this.binPath });
+    const freshness = checkBuildFreshness({ runnerDir, binDir });
+    if (!freshness.fresh) {
+      // Stop an owned local daemon before replacing bin (Windows open-file safety).
+      try {
+        stopOwnedDaemonSync(this.daemonPort);
+      } catch {}
+      try {
+        buildSandbox({
+          runnerDir,
+          binDir,
+          javacVersion: freshness.javacVersion || undefined
+        });
+      } catch (err: any) {
+        throw new Error(`[SANDBOX_BUILD] Fresh bin build failed: ${err?.message || String(err)}`);
+      }
+      const rebuilt = readBuildManifest(binDir);
+      if (!rebuilt) {
+        throw new Error(`[SANDBOX_BUILD] Build completed without a valid sandbox-build.json in ${binDir}`);
+      }
+    }
+    const classFile = path.join(binDir, COMPILER_SERVICE_CLASS);
+    if (!fs.existsSync(classFile)) {
+      throw new Error(`[SANDBOX_BUILD] Missing compiled class ${classFile} after freshness check`);
+    }
+    this.verifiedFresh = true;
+  }
+
   public static async waitForDaemonPort(timeoutMs = 2000, pollIntervalMs = 50): Promise<boolean> {
+    const host = this.daemonHost;
+    const port = this.daemonPort;
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      const isUp = await new Promise<boolean>((resolve) => {
-        const socket = net.connect({ host: this.daemonHost, port: this.daemonPort }, () => {
-          socket.destroy();
-          resolve(true);
-        });
-        socket.on('error', () => {
-          socket.destroy();
-          resolve(false);
-        });
-      });
-      if (isUp) return true;
+      if (await probeTcpPort(host, port, Math.min(pollIntervalMs + 200, 1500))) return true;
       await new Promise((r) => setTimeout(r, pollIntervalMs));
     }
     return false;
   }
 
   /**
-   * Ensures the resident hot JVM daemon is running on daemonHost:daemonPort
-   * with deterministic readiness probe during cold start.
+   * Spec 80 §5.2: local host verifies identity/ownership and may replace only an
+   * owned stale daemon; remote host keeps wait-only behavior.
    */
   public static async ensureDaemonRunning(): Promise<boolean> {
-    const isAlreadyUp = await new Promise<boolean>((resolve) => {
-      let isDone = false;
-      const client = net.connect({ host: this.daemonHost, port: this.daemonPort }, () => {
-        if (!isDone) {
-          isDone = true;
-          client.destroy();
-          resolve(true);
-        }
-      });
-
-      client.setTimeout(1500, () => {
-        if (!isDone) {
-          isDone = true;
-          client.destroy();
-          resolve(false);
-        }
-      });
-
-      client.on('error', () => {
-        if (!isDone) {
-          isDone = true;
-          client.destroy();
-          resolve(false);
-        }
-      });
+    if (this.daemonEnsurePromise) return this.daemonEnsurePromise;
+    this.daemonEnsurePromise = this.ensureDaemonRunningInternal().finally(() => {
+      this.daemonEnsurePromise = null;
     });
+    return this.daemonEnsurePromise;
+  }
 
-    if (isAlreadyUp) {
-      return true;
-    }
-
-    if (this.daemonHost !== '127.0.0.1' && this.daemonHost !== 'localhost') {
-      // Remote container host (e.g. 'interview-sandbox'): wait up to 2.5s for remote container readiness
+  private static async ensureDaemonRunningInternal(): Promise<boolean> {
+    const host = this.daemonHost;
+    const port = this.daemonPort;
+    if (!isLocalHost(host)) {
+      if (await probeTcpPort(host, port, 1500)) return true;
       return this.waitForDaemonPort(2500, 100);
     }
-
-    if (!this.isDaemonStarting) {
-      this.isDaemonStarting = true;
-      try {
-        const child = spawn(
-          'java',
-          ['-Xms32m', '-Xmx256m', '-XX:+UseSerialGC', '-cp', this.binPath, 'com.assessment.sandbox.ResidentSandboxDaemon', String(this.daemonPort)],
-          { stdio: 'ignore', detached: true }
-        );
-        child.on('error', (err) => {
-          console.warn('ResidentSandboxDaemon spawn error:', err.message);
-          this.isDaemonStarting = false;
-        });
-        child.unref();
-        setTimeout(() => {
-          this.isDaemonStarting = false;
-        }, 3000);
-      } catch (e) {
-        console.error('Failed to spawn ResidentSandboxDaemon:', e);
-        this.isDaemonStarting = false;
-        return false;
-      }
+    this.ensureCompiled();
+    const { binDir } = resolveBuildPaths({ binDir: this.binPath });
+    const manifest = readBuildManifest(binDir);
+    if (!manifest) {
+      throw new Error(`[SANDBOX_DAEMON] Missing/invalid sandbox-build.json in ${binDir}; cannot verify daemon identity`);
     }
-
-    return this.waitForDaemonPort(2000, 50);
+    const result = await ensureLocalDaemon({
+      host,
+      port,
+      binPath: binDir,
+      buildId: manifest.buildId
+    });
+    return result.info.port === port;
   }
 
   /**
-   * Sends execution request to Hot Resident JVM Daemon (< 80ms)
+   * Spec 80 §5.2: explicit stop of the owned local daemon recorded in the PID file.
    */
+  public static async stopLocalDaemon(portOverride?: number): Promise<boolean> {
+    if (!isLocalHost(this.daemonHost)) return false;
+    const port = portOverride ?? this.daemonPort;
+    const result = await stopOwnedDaemon(port);
+    return result.stopped;
+  }
+
   public static async sendToDaemon(payloadJson: string, timeoutMs = 4000): Promise<string> {
-    return new Promise((resolve, reject) => {
-      let isDone = false;
-      const client = net.connect({ host: this.daemonHost, port: this.daemonPort });
-
-      const timer = setTimeout(() => {
-        if (!isDone) {
-          isDone = true;
-          client.destroy();
-          reject(new Error(`Daemon timeout (${timeoutMs}ms)`));
-        }
-      }, timeoutMs);
-
-      client.on('connect', () => {
-        const payloadBuf = Buffer.from(payloadJson, 'utf-8');
-        const header = Buffer.alloc(4);
-        header.writeInt32BE(payloadBuf.length, 0);
-        client.write(header);
-        client.write(payloadBuf);
-      });
-
-      let responseBuffer = Buffer.alloc(0);
-      let expectedLength = -1;
-
-      client.on('data', (chunk) => {
-        responseBuffer = Buffer.concat([responseBuffer, chunk]);
-        if (expectedLength === -1 && responseBuffer.length >= 4) {
-          expectedLength = responseBuffer.readInt32BE(0);
-        }
-        if (expectedLength !== -1 && responseBuffer.length >= 4 + expectedLength) {
-          if (!isDone) {
-            isDone = true;
-            clearTimeout(timer);
-            const body = responseBuffer.subarray(4, 4 + expectedLength).toString('utf-8');
-            client.destroy();
-            resolve(body);
-          }
-        }
-      });
-
-      client.on('error', (err) => {
-        if (!isDone) {
-          isDone = true;
-          clearTimeout(timer);
-          reject(err);
-        }
-      });
-    });
+    return sendDaemonRequest(this.daemonHost, this.daemonPort, payloadJson, timeoutMs);
   }
 
   /**
@@ -238,31 +189,35 @@ export class JvmDaemonClient {
    * Dual-mode compiler runner: tries fast Hot Resident Daemon with transient retry, falls back to CLI.
    */
   public static async runCompiler(payloadJson: string, timeoutMs = 10000): Promise<{ output: string; error?: string }> {
-    const isDaemonUp = await this.ensureDaemonRunning();
-    if (isDaemonUp) {
-      try {
-        const output = await this.sendToDaemon(payloadJson, timeoutMs);
-        return { output };
-      } catch (err: any) {
-        console.warn(`⚠️ Daemon failed during execution (${err?.message}), attempting 1 retry...`);
+    try {
+      this.ensureCompiled();
+      const isDaemonUp = await this.ensureDaemonRunning();
+      if (isDaemonUp) {
         try {
-          await new Promise((r) => setTimeout(r, 120));
           const output = await this.sendToDaemon(payloadJson, timeoutMs);
           return { output };
-        } catch (retryErr: any) {
-          console.warn(`⚠️ Daemon retry failed (${retryErr?.message}), evaluating fallback options...`);
+        } catch (err: any) {
+          console.warn(`⚠️ Daemon failed during execution (${err?.message}), attempting 1 retry...`);
+          try {
+            await new Promise((r) => setTimeout(r, 120));
+            const output = await this.sendToDaemon(payloadJson, timeoutMs);
+            return { output };
+          } catch (retryErr: any) {
+            console.warn(`⚠️ Daemon retry failed (${retryErr?.message}), evaluating fallback options...`);
+          }
         }
       }
+    } catch (err: any) {
+      return { output: '', error: err?.message || String(err) };
     }
 
-    if (this.daemonHost !== '127.0.0.1' && this.daemonHost !== 'localhost') {
+    if (!isLocalHost(this.daemonHost)) {
       return {
         output: '',
         error: `Sandbox daemon (${this.daemonHost}:${this.daemonPort}) недоступен. Убедитесь, что контейнер interview-sandbox запущен в Docker Compose.`
       };
     }
 
-    // Transparent fallback to isolated CLI process on local dev
     return this.executeViaCli(payloadJson, timeoutMs);
   }
 }
