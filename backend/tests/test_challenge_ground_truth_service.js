@@ -490,7 +490,7 @@ function runSpec70DifferentialMatrixTests() {
   }
 
   const elapsedMs = Date.now() - startedAt;
-  console.log(`  - Verified all 42 katas (starters, TODO skeletons, 5 analogies, reference solutions) in ${elapsedMs}ms`);
+  console.log(`  - Verified all ${katas.length} katas (starters, TODO skeletons, ${analogies.length} analogies, reference solutions) in ${elapsedMs}ms`);
   matrixDb.close();
 
   // SQL (sql_pair) differential matrix

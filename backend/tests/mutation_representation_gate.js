@@ -6,7 +6,7 @@
  *   2. negative controls with exact PATCH_* codes + shared Java/TS vectors
  *   3. strict per-mutant break-even lint + non-growing payload mutant sections
  *   4. scanner / AST / compiler-grade equivalence on full vs reconstructed sources
- *   5. golden-gate equivalence from the CI summary handoff (42 katas vs baseline)
+ *   5. golden-gate equivalence from the CI summary handoff (all snapshot katas vs baseline)
  *   6. reconstruction latency within the per-mutant-scaled budget (0.5 ms at the
  *      162-mutant baseline, i.e. <= 3.086 us/mutant; Spec 77 amendment 2026-12-24)
  *   7. migration helper guards (strict break-even, refusal, temp-dir write readback)

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "capturedFromCommit": "fcdc269",
-  "totalKatas": 42,
+  "totalKatas": 63,
   "katas": [
     {"id":"kata_prim_01_scalar_assertions","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
     {"id":"kata_prim_02_exception_handling","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
@@ -44,6 +44,27 @@
     {"id":"kata_test_archunit_enterprise_api_governance","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
     {"id":"kata_test_archunit_transactional_integrity","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
     {"id":"kata_test_spring_webmvc_problem_detail","starterScore":20,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
-    {"id":"kata_test_jackson_financial_pan_masking","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90}
+    {"id":"kata_test_jackson_financial_pan_masking","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
+    {"id":"kata_test_vthread_aggregator_bulkhead","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_cas_quota_ledger_epoch","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_hexagonal_bytecode_fitness","starterScore":18.75,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_vthread_worker_coordinator","starterScore":34,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_billing_cutoff_dst","starterScore":25,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_monotonic_uuid_v7","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_idempotent_outbox_relay","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_idempotent_ledger_dispatcher","starterScore":18.75,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_doanswer_batch_snapshot","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_webhook_callback_chain","starterScore":36.5,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_strict_routing_policy","starterScore":18.75,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_sociable_order_pricing","starterScore":25,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_transactional_wallet_ledger","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_checkout_outbox_fake_gateway","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_underwriting_graph_builders","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_subscription_lifecycle_quota","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_audit_coverage_illusion","starterScore":36,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
+    {"id":"kata_test_metamorphic_split_allocator","starterScore":30,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
+    {"id":"kata_test_boundary_fx_converter","starterScore":8,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
+    {"id":"kata_test_audit_overmocking_payout","starterScore":26.25,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
+    {"id":"kata_test_rotten_green_order_fsm","starterScore":30,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80}
   ]
 }

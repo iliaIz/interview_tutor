@@ -1,6 +1,6 @@
 /**
  * Spec 77 §4.6 / T24 (#316): golden-gate equivalence against the committed
- * pre-cutover evaluation baseline snapshot (42 katas).
+ * committed evaluation baseline snapshot (all snapshot katas).
  *
  * Shared by verify_mutation_golden_gate.js (self-check + summary emission) and
  * measure_mutation_representation.js (CI handoff validation). Verification only;
@@ -127,11 +127,25 @@ function compareGoldenGateResultsToBaseline(results, baseline) {
   }
 
   const extraKataIds = results.filter((r) => !baselineIds.has(r.id)).map((r) => r.id);
+  const extraKatas = [];
   for (const extraId of extraKataIds) {
     const extra = resultById.get(extraId);
     if (extra && extra.status !== 'PASS') {
       failures.push(`Added kata ${extraId} status=${extra.status} expected PASS`);
     }
+    const extraRow = extra ? rowFromResult(extra) : null;
+    extraKatas.push({
+      id: extraId,
+      order: extra ? extra.order : null,
+      status: extraRow ? extraRow.status : 'MISSING',
+      starterScore: extraRow ? extraRow.starterScore : null,
+      goldenScore: extraRow ? extraRow.goldenScore : null,
+      starterKilled: extraRow ? extraRow.starterKilled : null,
+      goldenKilled: extraRow ? extraRow.goldenKilled : null,
+      starterStillborn: extraRow ? extraRow.starterStillborn : null,
+      goldenStillborn: extraRow ? extraRow.goldenStillborn : null,
+      scannerVerdict: extraRow ? extraRow.scannerVerdict : null
+    });
   }
 
   const expectedPass = baseline.katas.map((k) => k.id);
@@ -151,6 +165,7 @@ function compareGoldenGateResultsToBaseline(results, baseline) {
     matchedKatas: perKata.filter((row) => row.matchesBaseline).length,
     failures,
     extraKataIds,
+    extraKatas,
     passFailSet: {
       expectedPass,
       actualPass,

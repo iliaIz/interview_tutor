@@ -4,7 +4,7 @@ import { TestQualityAnalyzerClient } from '../services/sandbox/TestQualityAnalyz
 import { TestQualityFinding } from '../services/sandbox/testQualityTypes';
 
 console.log('========================================================================');
-console.log('🧪 SPEC 72 P1b (T04) SHADOW VALIDATION — 42 GOLDEN SUITES');
+console.log('🧪 SPEC 72 P1b (T04) SHADOW VALIDATION — ALL GOLDEN SUITES');
 console.log('========================================================================\n');
 
 interface SourceFile { path: string; content: string; }
@@ -93,7 +93,9 @@ async function run(): Promise<void> {
     console.log('  ℹ️ Shadow WARNING distribution:', JSON.stringify(Object.fromEntries(warningCounts)));
   }
   console.log('\n========================================================================');
-  console.log('🎉 SHADOW VALIDATION PASSED; ZERO ERROR FALSE POSITIVES ACROSS 42 GOLDEN SUITES');
+  console.log(
+    `🎉 SHADOW VALIDATION PASSED; ZERO ERROR FALSE POSITIVES ACROSS ${challenges.length} GOLDEN SUITES`
+  );
   console.log('========================================================================');
 }
 

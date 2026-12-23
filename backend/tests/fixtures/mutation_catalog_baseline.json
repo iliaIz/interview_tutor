@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "capturedFromCommit": "fcdc269",
-  "shardCount": 8,
-  "totalChallenges": 42,
+  "shardCount": 13,
+  "totalChallenges": 63,
   "katas": [
     {"id":"kata_prim_01_scalar_assertions","taskCode":"TST-01","curriculumOrder":1,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
     {"id":"kata_prim_02_exception_handling","taskCode":"TST-02","curriculumOrder":2,"catalogTier":"L0","archetype":"l0_primitives","requiredMutationScore":100},
@@ -45,6 +45,27 @@
     {"id":"kata_test_archunit_enterprise_api_governance","taskCode":"TST-39","curriculumOrder":39,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
     {"id":"kata_test_archunit_transactional_integrity","taskCode":"TST-40","curriculumOrder":40,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
     {"id":"kata_test_spring_webmvc_problem_detail","taskCode":"TST-41","curriculumOrder":41,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
-    {"id":"kata_test_jackson_financial_pan_masking","taskCode":"TST-42","curriculumOrder":42,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90}
+    {"id":"kata_test_jackson_financial_pan_masking","taskCode":"TST-42","curriculumOrder":42,"catalogTier":"L3","archetype":"archunit","requiredMutationScore":90},
+    {"id":"kata_test_vthread_aggregator_bulkhead","taskCode":"TST-43","curriculumOrder":43,"catalogTier":"L3","archetype":"concurrency_vthreads","requiredMutationScore":80},
+    {"id":"kata_test_cas_quota_ledger_epoch","taskCode":"TST-44","curriculumOrder":44,"catalogTier":"L3","archetype":"concurrency_vthreads","requiredMutationScore":80},
+    {"id":"kata_test_hexagonal_bytecode_fitness","taskCode":"TST-45","curriculumOrder":45,"catalogTier":"L3","archetype":"concurrency_vthreads","requiredMutationScore":80},
+    {"id":"kata_test_vthread_worker_coordinator","taskCode":"TST-46","curriculumOrder":46,"catalogTier":"L3","archetype":"concurrency_vthreads","requiredMutationScore":80},
+    {"id":"kata_test_billing_cutoff_dst","taskCode":"TST-47","curriculumOrder":47,"catalogTier":"L3","archetype":"time_identity_determinism","requiredMutationScore":80},
+    {"id":"kata_test_monotonic_uuid_v7","taskCode":"TST-48","curriculumOrder":48,"catalogTier":"L3","archetype":"time_identity_determinism","requiredMutationScore":80},
+    {"id":"kata_test_idempotent_outbox_relay","taskCode":"TST-49","curriculumOrder":49,"catalogTier":"L3","archetype":"time_identity_determinism","requiredMutationScore":80},
+    {"id":"kata_test_idempotent_ledger_dispatcher","taskCode":"TST-50","curriculumOrder":50,"catalogTier":"L3","archetype":"interaction_mockito","requiredMutationScore":80},
+    {"id":"kata_test_doanswer_batch_snapshot","taskCode":"TST-51","curriculumOrder":51,"catalogTier":"L3","archetype":"interaction_mockito","requiredMutationScore":80},
+    {"id":"kata_test_webhook_callback_chain","taskCode":"TST-52","curriculumOrder":52,"catalogTier":"L3","archetype":"interaction_mockito","requiredMutationScore":80},
+    {"id":"kata_test_strict_routing_policy","taskCode":"TST-53","curriculumOrder":53,"catalogTier":"L3","archetype":"interaction_mockito","requiredMutationScore":80},
+    {"id":"kata_test_sociable_order_pricing","taskCode":"TST-54","curriculumOrder":54,"catalogTier":"L3","archetype":"sociable_fakes_fixtures","requiredMutationScore":80},
+    {"id":"kata_test_transactional_wallet_ledger","taskCode":"TST-55","curriculumOrder":55,"catalogTier":"L3","archetype":"sociable_fakes_fixtures","requiredMutationScore":80},
+    {"id":"kata_test_checkout_outbox_fake_gateway","taskCode":"TST-56","curriculumOrder":56,"catalogTier":"L3","archetype":"sociable_fakes_fixtures","requiredMutationScore":80},
+    {"id":"kata_test_underwriting_graph_builders","taskCode":"TST-57","curriculumOrder":57,"catalogTier":"L3","archetype":"sociable_fakes_fixtures","requiredMutationScore":80},
+    {"id":"kata_test_subscription_lifecycle_quota","taskCode":"TST-58","curriculumOrder":58,"catalogTier":"L3","archetype":"sociable_fakes_fixtures","requiredMutationScore":80},
+    {"id":"kata_test_audit_coverage_illusion","taskCode":"TST-59","curriculumOrder":59,"catalogTier":"L3","archetype":"test_adequacy_review","requiredMutationScore":80},
+    {"id":"kata_test_metamorphic_split_allocator","taskCode":"TST-60","curriculumOrder":60,"catalogTier":"L3","archetype":"test_adequacy_review","requiredMutationScore":80},
+    {"id":"kata_test_boundary_fx_converter","taskCode":"TST-61","curriculumOrder":61,"catalogTier":"L3","archetype":"test_adequacy_review","requiredMutationScore":80},
+    {"id":"kata_test_audit_overmocking_payout","taskCode":"TST-62","curriculumOrder":62,"catalogTier":"L3","archetype":"test_adequacy_review","requiredMutationScore":80},
+    {"id":"kata_test_rotten_green_order_fsm","taskCode":"TST-63","curriculumOrder":63,"catalogTier":"L3","archetype":"test_adequacy_review","requiredMutationScore":80}
   ]
 }

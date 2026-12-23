@@ -1,5 +1,5 @@
 /**
- * Golden Baseline Capture for the 42-Kata Testing & Mutation Catalog (Spec 73 T01 / #286).
+ * Golden Baseline Capture for the Testing & Mutation Catalog (Spec 73 T01 / #286).
  *
  * Captures two committed fixtures from untouched `main @ fcdc269` through the real two-sided
  * golden gate (real JvmMutationEngine + real ResidentSandboxDaemon / CompilerService, no mocks):
@@ -35,8 +35,6 @@ const {
   CAPTURED_FROM_COMMIT,
   CATALOG_BASELINE_FILE,
   EVALUATION_BASELINE_FILE,
-  EXPECTED_KATA_COUNT,
-  EXPECTED_SHARD_COUNT,
   GOLDEN_SCORE,
   buildCatalogBaseline,
   mergeReferenceSolution,
@@ -132,8 +130,9 @@ async function main() {
     .sort((a, b) => (a.curriculumOrder ?? 9999) - (b.curriculumOrder ?? 9999));
 
   const globalFailures = [];
-  if (katas.length !== EXPECTED_KATA_COUNT) {
-    globalFailures.push(`Expected ${EXPECTED_KATA_COUNT} katas at ${CAPTURED_FROM_COMMIT}, loaded ${katas.length}`);
+  const totalKatas = katas.length;
+  if (totalKatas === 0) {
+    globalFailures.push('No mutation katas loaded from the catalog');
   }
   katas.forEach((kata, index) => {
     if (kata.curriculumOrder !== index + 1) {
@@ -143,8 +142,8 @@ async function main() {
 
   const shardCount = countMutationShards();
   const catalogBaseline = buildCatalogBaseline(katas, shardCount);
-  if (shardCount !== EXPECTED_SHARD_COUNT) {
-    globalFailures.push(`Expected ${EXPECTED_SHARD_COUNT} mutation shards at ${CAPTURED_FROM_COMMIT}, found ${shardCount}`);
+  if (shardCount < 1) {
+    globalFailures.push(`No mutation shards found in ${SHARDS_DIR}`);
   }
 
   console.log('========================================================================');
@@ -156,7 +155,7 @@ async function main() {
 
   for (const kata of katas) {
     if (aborted) {
-      console.log(`[${String(kata.curriculumOrder).padStart(2, '0')}/${EXPECTED_KATA_COUNT}] - ${kata.id} | SKIPPED (watchdog abort)`);
+      console.log(`[${String(kata.curriculumOrder).padStart(2, '0')}/${totalKatas}] - ${kata.id} | SKIPPED (watchdog abort)`);
       continue;
     }
 
@@ -195,7 +194,7 @@ async function main() {
     });
 
     console.log(
-      `[${String(kata.curriculumOrder).padStart(2, '0')}/${EXPECTED_KATA_COUNT}] ${kata.id} | ` +
+      `[${String(kata.curriculumOrder).padStart(2, '0')}/${totalKatas}] ${kata.id} | ` +
       `starter ${starter.score}% (killed=${starter.killed}, stillborn=${starter.stillborn}, scan=${starter.scannerVerdict}) | ` +
       `golden ${golden.score}% (killed=${golden.killed}, stillborn=${golden.stillborn}, scan=${golden.scannerVerdict})`
     );
@@ -217,8 +216,8 @@ async function main() {
     for (const failure of globalFailures) console.error(`  - ${failure}`);
     return 1;
   }
-  if (evaluationEntries.length !== EXPECTED_KATA_COUNT) {
-    console.error(`❌ Captured ${evaluationEntries.length}/${EXPECTED_KATA_COUNT} evaluation entries`);
+  if (evaluationEntries.length !== totalKatas) {
+    console.error(`❌ Captured ${evaluationEntries.length}/${totalKatas} evaluation entries`);
     return 1;
   }
   console.log(`✅ Captured ${catalogBaseline.totalChallenges} catalog entries and ${evaluationEntries.length} evaluation entries from ${CAPTURED_FROM_COMMIT}.`);

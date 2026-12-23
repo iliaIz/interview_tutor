@@ -89,7 +89,7 @@ function runTests() {
   assert.strictEqual(lldNumbers[92], 93, 'Contiguous LLD codes end at LLD-93 with zero gaps');
 
   memDb.close();
-  console.log('  ✅ Disjoint TST-01..42, DP-01..07, LLD-01..93 verified across repeated seeding boots!');
+  console.log(`  ✅ Disjoint TST-01..TST-${String(expectedTstCount).padStart(2, '0')}, DP-01..07, LLD-01..93 verified across repeated seeding boots!`);
 
   // 4. Spec 66 T2: CatalogSeeder.assignDisjointTaskCodes orders testing_mutation by manifest curriculumOrder
   const orderDb = DatabaseBootstrap.createDatabase(':memory:');
