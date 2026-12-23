@@ -68,11 +68,16 @@ public final class SpikeDriver {
     }
 
     private void progress(String phase, String detail) {
-        progressPhase = phase;
-        lastProgressNanos = System.nanoTime();
+        touch(phase);
         long elapsedMs = (lastProgressNanos - runStartNanos) / 1_000_000L;
         System.out.println("SPIKE_PROGRESS phase=" + phase + " elapsedMs=" + elapsedMs
             + (detail == null || detail.isEmpty() ? "" : " " + detail));
+    }
+
+    /** Resets the stall watchdog without printing a progress line (per-variant heartbeat). */
+    void touch(String phase) {
+        progressPhase = phase;
+        lastProgressNanos = System.nanoTime();
     }
 
     /**
@@ -113,8 +118,11 @@ public final class SpikeDriver {
         m.bundle = bundle.id;
         m.envelope = SpikeEnvelope.verify(diagnostic);
         mockito = SpikeMockitoSupport.initialize(bundle);
+        if (bundle.isS2b()) {
+            metrics.setLoadedClassCounter(mockito::liveLoadedClassCount);
+        }
         s3 = SpikeS3Support.initialize(bundle);
-        m.soakIterations = soak;
+        m.plannedSoakIterations = soak;
         m.watchdogTimeoutMs = timeoutMs;
         m.demonstratedCapability = bundle.capability;
         startWatchdog(180_000L);
@@ -161,9 +169,9 @@ public final class SpikeDriver {
         traceBuffers(m, "after-warmup");
         progress("soak-start", "classloaders=" + support.classloadersCreated());
 
-        for (int i = 1; i <= soak; i++) {
-            runSoakIteration(m, i, fixtures, classpath);
-        }
+        SpikeSoakRunner soakRunner = new SpikeSoakRunner(work, soak, bundle, metrics, support, mockito, s3,
+            fixtures, classpath, m, this::progress, this::touch);
+        m.soakIterations = soakRunner.run();
 
         traceBuffers(m, "after-soak");
         progress("semantic", "killed=" + m.killedMutantRuns + " survived=" + m.survivedMutants);
@@ -218,7 +226,7 @@ public final class SpikeDriver {
         return SpikeReport.build(m);
     }
 
-    private static void traceBuffers(SpikeReport.Measurement m, String label) {
+    static void traceBuffers(SpikeReport.Measurement m, String label) {
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("label", label);
         entry.put("pools", SpikeMetrics.bufferPools());
@@ -262,83 +270,6 @@ public final class SpikeDriver {
             cp.append(File.pathSeparator);
         }
         cp.append(entry);
-    }
-
-    private void runSoakIteration(SpikeReport.Measurement m, int i,
-                                  SpikeDriverSupport.FixtureSources fixtures, String classpath) throws Exception {
-        long submissionStart = System.nanoTime();
-        Path iterDir = work.resolve("iter").resolve(String.format("%03d", i));
-        mockito.beginSubmission();
-        Path baselineClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("baseline"),
-            fixtures.model, fixtures.sut, fixtures.test, classpath);
-        SpikeDriverSupport.ExecResult baseline = support.executeInChild(baselineClasses, "spike.SpikeFixtureTest",
-            null, bundle, mockito, "variant");
-        lastProgressNanos = System.nanoTime();
-        s3.recordSoakCounters(baseline.s3Counters);
-        if (!baseline.junit.passed) m.baselineFailures++;
-        if (baseline.junit.timedOut) m.timeoutFailures++;
-        m.testDurationsMs.addAll(baseline.junit.testDurationsMs);
-
-        int killedThisIteration = 0;
-        for (int k = 0; k < SpikeDriverSupport.MUTANTS.length; k++) {
-            String mutated = SpikeDriverSupport.applyMutation(fixtures.sut, SpikeDriverSupport.MUTANTS[k]);
-            Path mutantClasses = SpikeDriverSupport.compileFixture(iterDir.resolve("m" + (k + 1)),
-                fixtures.model, mutated, fixtures.test, classpath);
-            SpikeDriverSupport.ExecResult mutant = support.executeInChild(mutantClasses, "spike.SpikeFixtureTest",
-                null, bundle, mockito, "variant");
-            lastProgressNanos = System.nanoTime();
-            s3.recordSoakCounters(mutant.s3Counters);
-            m.totalMutantRuns++;
-            if (mutant.junit.timedOut) m.timeoutFailures++;
-            m.testDurationsMs.addAll(mutant.junit.testDurationsMs);
-            if (mutant.junit.passed) {
-                m.survivedMutants++;
-            } else {
-                m.killedMutantRuns++;
-                killedThisIteration++;
-            }
-        }
-        mockito.endSubmission();
-        double submissionMs = (System.nanoTime() - submissionStart) / 1_000_000.0;
-        m.submissionDurationsMs.add(submissionMs);
-
-        SpikeMetrics.Sample sample = metrics.sampleAfterGc();
-        if (i == 1) traceBuffers(m, "after-iteration-1");
-        if (i == 20) {
-            m.iteration20 = sample;
-            m.buffersIteration20 = SpikeMetrics.bufferPools();
-            traceBuffers(m, "after-iteration-20");
-        }
-        if (i == soak) traceBuffers(m, "after-iteration-" + soak);
-        m.peakHeapMb = Math.max(m.peakHeapMb, sample.heapUsedMb);
-        m.peakMetaspaceUsedMb = Math.max(m.peakMetaspaceUsedMb, sample.metaspaceUsedMb);
-        m.peakMetaspaceCommittedMb = Math.max(m.peakMetaspaceCommittedMb, sample.metaspaceCommittedMb);
-        m.peakThreads = Math.max(m.peakThreads, sample.liveThreads);
-        m.peakRssMb = Math.max(m.peakRssMb, sample.cgroupPeakMb);
-        m.peakChildPids = Math.max(m.peakChildPids, sample.cgroupPidsCurrent);
-
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("iteration", i);
-        row.put("submissionMs", submissionMs);
-        row.put("baselinePassed", baseline.junit.passed);
-        row.put("mutantsKilled", killedThisIteration);
-        row.put("heapUsedMb", sample.heapUsedMb);
-        row.put("heapCommittedMb", sample.heapCommittedMb);
-        row.put("metaspaceUsedMb", sample.metaspaceUsedMb);
-        row.put("metaspaceCommittedMb", sample.metaspaceCommittedMb);
-        row.put("loadedClasses", sample.loadedClasses);
-        row.put("liveThreads", sample.liveThreads);
-        row.put("cgroupCurrentMb", sample.cgroupCurrentMb);
-        row.put("cgroupPeakMb", sample.cgroupPeakMb);
-        row.put("cgroupPidsCurrent", sample.cgroupPidsCurrent);
-        m.iterations.add(row);
-        int step = Math.max(1, soak / 20);
-        if (i == 1 || i == soak || i % step == 0) {
-            progress("soak", "iteration=" + i + "/" + soak + " submissionMs=" + Math.round(submissionMs)
-                + " heapUsedMb=" + sample.heapUsedMb + " loadedClasses=" + sample.loadedClasses
-                + " classloaders=" + support.classloadersCreated());
-        }
-        SpikeDriverSupport.deleteRecursively(iterDir);
     }
 
     private void runSemanticGate(SpikeReport.Measurement m, Path semanticClasses) throws Exception {

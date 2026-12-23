@@ -169,6 +169,9 @@ function buildReport(args, raw, primaryEval, diagnostic, stubControl, bundle) {
       jvmFlags: '-Xms16m -Xmx128m -XX:+UseSerialGC'
     },
     soakIterations: raw.soakIterations,
+    plannedSoakIterations: raw.plannedSoakIterations,
+    aborted: raw.aborted,
+    abortReason: raw.abortReason,
     metrics: {
       peakRssMb: raw.metrics.peakRssMb,
       heapAfterGcMaxMb: raw.metrics.heapAfterGcMaxMb,

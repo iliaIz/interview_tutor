@@ -241,6 +241,19 @@ final class SpikeMockitoSupport {
         s2bFinalValidated = true;
     }
 
+    /**
+     * Redefinition-safe live loaded-class count for S2b. ClassLoadingMXBean counts each
+     * retransformClasses() class as a new load, so it drifts linearly with Mockito inline
+     * redefine/restore cycles even when no class is retained; the Instrumentation array is
+     * the actual live class set.
+     */
+    int liveLoadedClassCount() {
+        if (!(realInstrumentation instanceof Instrumentation instrumentation)) {
+            throw new IllegalStateException("S2b Instrumentation unavailable for live loaded-class count");
+        }
+        return instrumentation.getAllLoadedClasses().length;
+    }
+
     void beginSubmission() {
         if (bundle.isS1() || bundle.isS3()) { return; }
         submissionActive = true;

@@ -15,6 +15,9 @@ final class SpikeReport {
         String bundle = "S1";
         Map<String, Object> envelope;
         int soakIterations;
+        int plannedSoakIterations;
+        boolean aborted;
+        String abortReason;
         long coldStartMs;
         long watchdogTimeoutMs;
 
@@ -85,6 +88,9 @@ final class SpikeReport {
         result.put("javaVersion", System.getProperty("java.version"));
         result.put("envelope", m.envelope);
         result.put("soakIterations", m.soakIterations);
+        result.put("plannedSoakIterations", m.plannedSoakIterations);
+        result.put("aborted", m.aborted);
+        result.put("abortReason", m.abortReason);
         result.put("coldStartMs", m.coldStartMs);
 
         Map<String, Object> metrics = new LinkedHashMap<>();

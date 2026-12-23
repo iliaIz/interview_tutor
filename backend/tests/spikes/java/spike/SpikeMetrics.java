@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntSupplier;
 import javax.management.NotificationEmitter;
 
 /**
@@ -26,6 +27,16 @@ final class SpikeMetrics {
 
     private final AtomicLong gcPauseMsNanos = new AtomicLong();
     private final AtomicLong gcPauseCount = new AtomicLong();
+    private IntSupplier loadedClassCounter;
+
+    /**
+     * Optional redefinition-safe live class counter. HotSpot's ClassLoadingMXBean inflates
+     * getLoadedClassCount() on every retransformClasses() entry (S2b Mockito inline mocks),
+     * so S2b uses Instrumentation.getAllLoadedClasses().length instead.
+     */
+    void setLoadedClassCounter(IntSupplier counter) {
+        this.loadedClassCounter = counter;
+    }
 
     SpikeMetrics() {
         Object memoryBean = ManagementFactory.getMemoryMXBean();
@@ -117,7 +128,9 @@ final class SpikeMetrics {
         MemoryUsage ms = metaspace.getUsage();
         s.metaspaceUsedMb = mb(ms.getUsed());
         s.metaspaceCommittedMb = mb(ms.getCommitted());
-        s.loadedClasses = ManagementFactory.getClassLoadingMXBean().getLoadedClassCount();
+        s.loadedClasses = loadedClassCounter != null
+            ? loadedClassCounter.getAsInt()
+            : ManagementFactory.getClassLoadingMXBean().getLoadedClassCount();
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         s.liveThreads = threads.getThreadCount();
         s.peakThreads = threads.getPeakThreadCount();

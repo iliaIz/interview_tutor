@@ -254,11 +254,22 @@ function renderMarkdown(report) {
     `- **Commit:** \`${report.commit}\``,
     `- **GitHub Actions run ID:** \`${report.runId}\``,
     `- **Verdict:** **${report.verdict}**`,
-    `- **Soak iterations:** ${report.soakIterations}`,
+    `- **Soak iterations:** ${report.soakIterations}`
+      + (report.aborted ? ` of ${report.plannedSoakIterations} (aborted early on measured gate breach)` : ''),
+    `- **Early abort:** ${report.aborted ? report.abortReason : 'none'}`,
     '',
     '## Canonical Envelope',
     '',
     renderEnvelope(report),
+    ...(report.aborted
+      ? [
+          '',
+          '> **Early-abort rationale:** after the iteration-20 warm-up baseline, a monotonic Spec 76 '
+            + '4.3 PASS gate was irreversibly violated. Per Spec 76 6.4 the harness aborted the '
+            + 'remaining soak instead of risking a job timeout with no persisted evidence; the '
+            + 'measured prefix and FAIL verdict are preserved without any threshold change.',
+        ]
+      : []),
     '',
     '## Metrics',
     '',

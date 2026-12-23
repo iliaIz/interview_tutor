@@ -84,6 +84,34 @@ function validateRawReport(raw, bundleArg) {
   }
   if (!raw.metrics || typeof raw.metrics !== 'object') throw new Error('Raw report missing metrics');
   if (!raw.details || !Array.isArray(raw.details.iterations)) throw new Error('Raw report missing iteration details');
+  if (!Number.isInteger(raw.plannedSoakIterations) || raw.plannedSoakIterations !== bundle.soak) {
+    throw new Error(`Raw report plannedSoakIterations mismatch: ${JSON.stringify(raw.plannedSoakIterations)} `
+      + `vs bundle soak ${bundle.soak}`);
+  }
+  if (typeof raw.aborted !== 'boolean') {
+    throw new Error(`Metric sampling/report failure: aborted is not boolean (got ${JSON.stringify(raw.aborted)})`);
+  }
+  if (!Number.isInteger(raw.soakIterations) || raw.soakIterations < 1) {
+    throw new Error(`Metric sampling/report failure: soakIterations is not a positive integer `
+      + `(got ${JSON.stringify(raw.soakIterations)})`);
+  }
+  if (raw.aborted) {
+    if (raw.soakIterations >= raw.plannedSoakIterations || raw.details.iterations.length < 20) {
+      throw new Error(`Aborted report must record a partial post-warmup soak: completed=${raw.soakIterations} `
+        + `planned=${raw.plannedSoakIterations}`);
+    }
+    if (typeof raw.abortReason !== 'string' || raw.abortReason.trim() === '') {
+      throw new Error('Aborted report must carry a non-empty abortReason');
+    }
+  } else {
+    if (raw.soakIterations !== raw.plannedSoakIterations) {
+      throw new Error(`Non-aborted report soak mismatch: ${raw.soakIterations} vs planned `
+        + `${raw.plannedSoakIterations}`);
+    }
+    if (raw.abortReason !== null && raw.abortReason !== undefined) {
+      throw new Error('Non-aborted report must not carry an abortReason');
+    }
+  }
   if (raw.details.iterations.length !== raw.soakIterations) {
     throw new Error(`Iteration count mismatch: ${raw.details.iterations.length} vs soakIterations ${raw.soakIterations}`);
   }
@@ -175,7 +203,7 @@ function envelopeIdentityOk(raw, env, expectedEnv, bundle) {
     && env.network === expectedEnv.network
     && env.jvmFlags === expectedEnv.jvmFlags
     && env.selfCheckPassed === true
-    && raw.soakIterations === bundle.soak;
+    && raw.plannedSoakIterations === bundle.soak;
   const agents = env.jvmInputArguments.filter(a => a.startsWith('-javaagent:'));
   if (bundle.id === 'S2b') {
     return baseOk && agents.length === 1 && agents[0] === `-javaagent:/spike/.libs/${bundle.staticAgentJar}`;
@@ -198,7 +226,13 @@ function evaluateRaw(raw, options) {
 
   check(conditions, 'envelope.identity', 'envelope', envelopeIdentityOk(raw, env, expectedEnv, bundle),
     `memory=${env.memoryMb}m pids=${env.pidsLimit} tmpfs=${env.tmpFsMb}m net=${env.network} `
-    + `jvm=${env.jvmFlags} soak=${raw.soakIterations} agents=${JSON.stringify(env.jvmInputArguments.filter(a => a.startsWith('-javaagent:')))}`);
+    + `jvm=${env.jvmFlags} plannedSoak=${raw.plannedSoakIterations} `
+    + `agents=${JSON.stringify(env.jvmInputArguments.filter(a => a.startsWith('-javaagent:')))}`);
+  check(conditions, 'soak.completed', 'soak',
+    raw.aborted === false && raw.soakIterations === raw.plannedSoakIterations
+      && raw.soakIterations === bundle.soak,
+    `aborted=${raw.aborted} completed=${raw.soakIterations}/${raw.plannedSoakIterations}`
+      + (raw.aborted ? ` reason=${raw.abortReason}` : ''));
 
   check(conditions, 'memory.peakRssMb', 'memory', m.peakRssMb <= THRESHOLDS.peakRssMb,
     `peakRssMb=${m.peakRssMb} <= ${THRESHOLDS.peakRssMb}`);
@@ -285,7 +319,7 @@ function evaluateRaw(raw, options) {
     check(conditions, 'retransform.budget', 'retransform',
       rb.applicable === true
         && rb.limit === THRESHOLDS.retransformBudget
-        && rb.submissionsMeasured === bundle.soak
+        && rb.submissionsMeasured === raw.soakIterations
         && rb.maxTotalRetransformsPerSubmission >= 0
         && rb.maxTotalRetransformsPerSubmission <= THRESHOLDS.retransformBudget
         && rb.withinBudget === true,
