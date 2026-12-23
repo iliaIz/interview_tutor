@@ -1,0 +1,341 @@
+[
+  {
+    "id": "kata_test_idempotent_ledger_dispatcher",
+    "slug": "kata-test-idempotent-ledger-dispatcher",
+    "title": "KATA-TEST-50: Idempotent Ledger Dispatcher Boundary Contracts",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-50",
+    "curriculumOrder": 50,
+    "badge": "💳 Ledger Dispatch",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Mockito stubs, JUnit 5, AssertJ, idempotent command boundary",
+    "timeLimitMinutes": 50,
+    "shortDescription": "Тестирование командного boundary выплат через Mockito: короткое замыкание duplicate с verifyNoInteractions, аудит и markFailed при блокировке комплаенса, компенсация при GatewayException, ровно один перевод с точными аргументами и реальные records.",
+    "instructionsMarkdown": "### Что нужно сделать\n\nВ пакете `com.enterprise.ledger.dispatch` реализовать **IdempotentLedgerDispatcher** - командный boundary для идемпотентного запуска выплат через четыре порта: `IdempotencyStore` (`boolean claim(String)`, `void markFailed(String)`), `ComplianceGate` (`ComplianceDecision evaluate(PayoutRequest)`), `PaymentGateway` (`String executeTransfer(String accountId, long amountCents, String idempotencyKey)`) и `AuditSink` (`void recordEvent(String type, String key, String reason)`). `IdempotencyClaimBoundary` - тонкая обёртка над `IdempotencyStore`, которая делегирует `claim` и `markFailed`.\n\n**Поведенческий контракт:**\n- `PayoutRequest` - это `record` с компонентами `accountId`, `amountCents`, `idempotencyKey`; оба строковых компонента не могут быть `null`, а `amountCents <= 0` должно приводить к `IllegalArgumentException`.\n- `ComplianceDecision` - `record(boolean allowed, String reason)` с фабриками `allow()` (разрешение с причиной `ALLOWED`) и `block(reason)` (блокировка с точной причиной). `DispatchStatus` содержит `DISPATCHED`, `COMPLIANCE_BLOCKED`, `DUPLICATE`; `GatewayException` - `RuntimeException`.\n- `dispatch(request)` сначала вызывает `claim(idempotencyKey)`. Если ключ уже занят (`false`), немедленно вернуть `DUPLICATE`: `ComplianceGate`, `PaymentGateway` и `AuditSink` не должны получать никаких вызовов.\n- Если `ComplianceGate.evaluate(request)` вернул решение с `allowed == false`: вызвать `markFailed(key)`, записать в аудит событие `COMPLIANCE_BLOCKED` с ключом и **точным** `decision.reason()`, затем вернуть `COMPLIANCE_BLOCKED` без вызова платёжного шлюза.\n- Если разрешено: выполнить ровно один вызов `executeTransfer(accountId, amountCents, key)` с точными аргументами запроса, записать событие `DISPATCHED` с полученным идентификатором перевода и вернуть `DISPATCHED`.\n- Если `PaymentGateway.executeTransfer` бросает `GatewayException`: вызвать компенсирующий `markFailed(key)`, записать событие `GATEWAY_ERROR` с сообщением исключения и пробросить **исходный** экземпляр исключения дальше.\n\n### Как тестировать\n\nВ `IdempotentLedgerDispatcherTest.java` (JUnit 5 + AssertJ + Mockito-совместимые стабы из инструментария, без `Thread.sleep` и без фоновых потоков) нужны тесты, покрывающие контракт и инварианты отсутствия вызовов. Целевой порог мутационной оценки - не ниже 80.\n\n**Рекомендации по стратегии (RIPR / semantic_v2):**\n- `PayoutRequest` и `ComplianceDecision` - реальные значения; мокайте только интерфейсные порты `IdempotencyStore`, `ComplianceGate`, `PaymentGateway`, `AuditSink`, а `IdempotencyClaimBoundary` создавайте реальным.\n- Проверяйте команды и отсутствие побочных эффектов: `verifyNoInteractions` для compliance/gateway/audit на duplicate-ветке, `never()` для `markFailed` на успехе, `times(1)` с точными аргументами для `executeTransfer`.\n- Не проверяйте read-only/внутренние вызовы портов и не используйте тотальный `verifyNoMoreInteractions` на store: семантически эквивалентный рефакторинг может добавить внутренний read-only запрос, который не должен ломать корректный тест.\n- Для негативного сценария используйте `assertThrows(GatewayException.class, ...)` с сообщением и проверяйте, что проброшен тот же экземпляр исключения.\n- Для разнообразия оракулов сочетайте проверки состояния/значений, типизированного исключения, граничных аргументов и выборочного взаимодействия; каждое утверждение снабжайте `.as(...)` или сообщением.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и Mockito-стабы из песочницы.\n- Публичный API классов и интерфейсов должен сохраняться; новые JAR или зависимости подключать нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/PayoutRequest.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport java.util.Objects;\n\npublic record PayoutRequest(String accountId, long amountCents, String idempotencyKey) {\n    public PayoutRequest {\n        Objects.requireNonNull(accountId, \"accountId\");\n        Objects.requireNonNull(idempotencyKey, \"idempotencyKey\");\n        if (amountCents <= 0) {\n            throw new IllegalArgumentException(\"amountCents must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/ComplianceDecision.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport java.util.Objects;\n\npublic record ComplianceDecision(boolean allowed, String reason) {\n    public static ComplianceDecision allow() {\n        return new ComplianceDecision(true, \"ALLOWED\");\n    }\n\n    public static ComplianceDecision block(String reason) {\n        return new ComplianceDecision(false, Objects.requireNonNull(reason, \"reason\"));\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/DispatchStatus.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic enum DispatchStatus {\n    DISPATCHED,\n    COMPLIANCE_BLOCKED,\n    DUPLICATE\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/GatewayException.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic class GatewayException extends RuntimeException {\n    public GatewayException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/ComplianceGate.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic interface ComplianceGate {\n    ComplianceDecision evaluate(PayoutRequest request);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/IdempotencyStore.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic interface IdempotencyStore {\n    boolean claim(String idempotencyKey);\n\n    void markFailed(String idempotencyKey);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/IdempotencyClaimBoundary.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport java.util.Objects;\n\npublic final class IdempotencyClaimBoundary {\n    private final IdempotencyStore store;\n\n    public IdempotencyClaimBoundary(IdempotencyStore store) {\n        this.store = Objects.requireNonNull(store, \"store\");\n    }\n\n    public boolean claim(String idempotencyKey) {\n        return store.claim(idempotencyKey);\n    }\n\n    public void markFailed(String idempotencyKey) {\n        store.markFailed(idempotencyKey);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/PaymentGateway.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic interface PaymentGateway {\n    String executeTransfer(String accountId, long amountCents, String idempotencyKey);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/AuditSink.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\npublic interface AuditSink {\n    void recordEvent(String type, String key, String reason);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport java.util.Objects;\n\npublic final class IdempotentLedgerDispatcher {\n    private final IdempotencyClaimBoundary claims;\n    private final ComplianceGate complianceGate;\n    private final PaymentGateway paymentGateway;\n    private final AuditSink auditSink;\n\n    public IdempotentLedgerDispatcher(\n        IdempotencyClaimBoundary claims,\n        ComplianceGate complianceGate,\n        PaymentGateway paymentGateway,\n        AuditSink auditSink\n    ) {\n        this.claims = Objects.requireNonNull(claims, \"claims\");\n        this.complianceGate = Objects.requireNonNull(complianceGate, \"complianceGate\");\n        this.paymentGateway = Objects.requireNonNull(paymentGateway, \"paymentGateway\");\n        this.auditSink = Objects.requireNonNull(auditSink, \"auditSink\");\n    }\n\n    public DispatchStatus dispatch(PayoutRequest request) {\n        Objects.requireNonNull(request, \"request\");\n        String key = request.idempotencyKey();\n        if (!claims.claim(key)) {\n            return DispatchStatus.DUPLICATE;\n        }\n        ComplianceDecision decision = complianceGate.evaluate(request);\n        if (!decision.allowed()) {\n            claims.markFailed(key);\n            auditSink.recordEvent(\"COMPLIANCE_BLOCKED\", key, decision.reason());\n            return DispatchStatus.COMPLIANCE_BLOCKED;\n        }\n        try {\n            String transferId = paymentGateway.executeTransfer(\n                request.accountId(), request.amountCents(), key);\n            auditSink.recordEvent(\"DISPATCHED\", key, transferId);\n            return DispatchStatus.DISPATCHED;\n        } catch (GatewayException failure) {\n            claims.markFailed(key);\n            auditSink.recordEvent(\"GATEWAY_ERROR\", key, failure.getMessage());\n            throw failure;\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcherTest.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.anyLong;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.when;\n\nclass IdempotentLedgerDispatcherTest {\n\n    @Test\n    void dispatchesAllowedPayout() {\n        IdempotencyStore store = mock(IdempotencyStore.class);\n        ComplianceGate complianceGate = mock(ComplianceGate.class);\n        PaymentGateway paymentGateway = mock(PaymentGateway.class);\n        AuditSink auditSink = mock(AuditSink.class);\n        IdempotentLedgerDispatcher dispatcher = new IdempotentLedgerDispatcher(\n            new IdempotencyClaimBoundary(store), complianceGate, paymentGateway, auditSink);\n        PayoutRequest request = new PayoutRequest(\"acct-starter\", 9_900L, \"key-starter\");\n        when(store.claim(\"key-starter\")).thenReturn(true);\n        when(complianceGate.evaluate(request)).thenReturn(ComplianceDecision.allow());\n        when(paymentGateway.executeTransfer(anyString(), anyLong(), anyString()))\n            .thenReturn(\"tx-starter\");\n        DispatchStatus status = dispatcher.dispatch(request);\n        assertThat(status)\n            .as(\"allowed payout is reported as dispatched\")\n            .isEqualTo(DispatchStatus.DISPATCHED);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_ild_01_double_charge_duplicate",
+        "name": "DoubleChargeDuplicateMutator",
+        "description": "Removes the DUPLICATE early return after a false claim so duplicate requests continue through compliance, gateway and audit.",
+        "mutatorType": "DoubleChargeDuplicateMutator",
+        "file": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_SHORT_CIRCUIT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 26,
+          "removed": [
+            "            return DispatchStatus.DUPLICATE;"
+          ],
+          "added": [],
+          "baseSha": "9d206270f1fb627c"
+        }
+      },
+      {
+        "id": "mutant_ild_02_missing_block_audit",
+        "name": "MissingBlockAuditMutator",
+        "description": "Omits the COMPLIANCE_BLOCKED audit event while still marking the key failed and returning COMPLIANCE_BLOCKED.",
+        "mutatorType": "MissingBlockAuditMutator",
+        "file": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "line": 32,
+        "riprStage": "RIPR_2",
+        "faultClass": "COMPLIANCE_AUDIT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 31,
+          "removed": [
+            "            auditSink.recordEvent(\"COMPLIANCE_BLOCKED\", key, decision.reason());"
+          ],
+          "added": [],
+          "baseSha": "9d206270f1fb627c"
+        }
+      },
+      {
+        "id": "mutant_ild_03_stuck_key_on_gateway_error",
+        "name": "StuckKeyOnGatewayErrorMutator",
+        "description": "Removes the compensating markFailed call from the gateway exception path, leaving the idempotency key stuck after a transient transfer failure.",
+        "mutatorType": "StuckKeyOnGatewayErrorMutator",
+        "file": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "line": 41,
+        "riprStage": "RIPR_2",
+        "faultClass": "COMPENSATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 40,
+          "removed": [
+            "            claims.markFailed(key);"
+          ],
+          "added": [],
+          "baseSha": "9d206270f1fb627c"
+        }
+      },
+      {
+        "id": "mutant_ild_04_amount_corruption",
+        "name": "AmountCorruptionMutator",
+        "description": "Subtracts one cent from the transfer amount when calling the payment gateway.",
+        "mutatorType": "AmountCorruptionMutator",
+        "file": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "line": 37,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARGUMENT_CORRUPTION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 36,
+          "removed": [
+            "                request.accountId(), request.amountCents(), key);"
+          ],
+          "added": [
+            "                request.accountId(), request.amountCents() - 1, key);"
+          ],
+          "baseSha": "9d206270f1fb627c"
+        }
+      },
+      {
+        "id": "mutant_ild_05_missing_block_reason",
+        "name": "MissingBlockReasonMutator",
+        "description": "Replaces the compliance decision reason in the COMPLIANCE_BLOCKED audit event with a generic BLOCKED token.",
+        "mutatorType": "MissingBlockReasonMutator",
+        "file": "src/main/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcher.java",
+        "line": 32,
+        "riprStage": "RIPR_2",
+        "faultClass": "COMPLIANCE_REASON_LOSS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 31,
+          "removed": [
+            "            auditSink.recordEvent(\"COMPLIANCE_BLOCKED\", key, decision.reason());"
+          ],
+          "added": [
+            "            auditSink.recordEvent(\"COMPLIANCE_BLOCKED\", key, \"BLOCKED\");"
+          ],
+          "baseSha": "9d206270f1fb627c"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/ledger/dispatch/IdempotentLedgerDispatcherTest.java",
+        "content": "package com.enterprise.ledger.dispatch;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.anyLong;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass IdempotentLedgerDispatcherTest {\n\n\n    private static final class Ports {\n        final IdempotencyStore store = mock(IdempotencyStore.class);\n        final ComplianceGate complianceGate = mock(ComplianceGate.class);\n        final PaymentGateway paymentGateway = mock(PaymentGateway.class);\n        final AuditSink auditSink = mock(AuditSink.class);\n        final IdempotentLedgerDispatcher dispatcher = new IdempotentLedgerDispatcher(\n            new IdempotencyClaimBoundary(store), complianceGate, paymentGateway, auditSink);\n    }\n\n    @Test\n    void duplicateClaimShortCircuitsWithoutDownstreamInteractions() {\n        Ports ports = new Ports();\n        PayoutRequest request = new PayoutRequest(\"acct-dup\", 9_900L, \"key-dup\");\n        when(ports.store.claim(\"key-dup\")).thenReturn(false);\n        when(ports.complianceGate.evaluate(request)).thenReturn(ComplianceDecision.allow());\n        DispatchStatus status = ports.dispatcher.dispatch(request);\n        assertThat(status)\n            .as(\"duplicate claim short-circuits with DUPLICATE\")\n            .isEqualTo(DispatchStatus.DUPLICATE);\n        verify(ports.store).claim(\"key-dup\");\n        verify(ports.store, never()).markFailed(anyString());\n        verifyNoInteractions(ports.complianceGate, ports.paymentGateway, ports.auditSink);\n    }\n\n    @Test\n    void blockedComplianceMarksKeyFailedAuditsReasonAndSkipsGateway() {\n        Ports ports = new Ports();\n        PayoutRequest request = new PayoutRequest(\"acct-block\", 9_900L, \"key-block\");\n        when(ports.store.claim(\"key-block\")).thenReturn(true);\n        when(ports.complianceGate.evaluate(request))\n            .thenReturn(ComplianceDecision.block(\"SANCTIONS_LIST\"));\n        DispatchStatus status = ports.dispatcher.dispatch(request);\n        assertThat(status)\n            .as(\"blocked compliance returns COMPLIANCE_BLOCKED\")\n            .isEqualTo(DispatchStatus.COMPLIANCE_BLOCKED);\n        verify(ports.store).claim(\"key-block\");\n        verify(ports.store).markFailed(\"key-block\");\n        verify(ports.auditSink)\n            .recordEvent(\"COMPLIANCE_BLOCKED\", \"key-block\", \"SANCTIONS_LIST\");\n        verifyNoInteractions(ports.paymentGateway);\n    }\n\n    @Test\n    void gatewayFailureRethrowsAfterCompensationAndErrorAudit() {\n        Ports ports = new Ports();\n        PayoutRequest request = new PayoutRequest(\"acct-gw\", 9_900L, \"key-gw\");\n        GatewayException failure = new GatewayException(\"gateway timeout\");\n        when(ports.store.claim(\"key-gw\")).thenReturn(true);\n        when(ports.complianceGate.evaluate(request)).thenReturn(ComplianceDecision.allow());\n        doThrow(failure)\n            .when(ports.paymentGateway)\n            .executeTransfer(\"acct-gw\", 9_900L, \"key-gw\");\n        GatewayException thrown = assertThrows(\n            GatewayException.class,\n            () -> ports.dispatcher.dispatch(request),\n            \"gateway failure propagates to the caller\");\n        assertThat(thrown)\n            .as(\"the original gateway exception instance is rethrown unchanged\")\n            .isSameAs(failure);\n        verify(ports.paymentGateway, times(1))\n            .executeTransfer(\"acct-gw\", 9_900L, \"key-gw\");\n        verify(ports.store).markFailed(\"key-gw\");\n        verify(ports.auditSink).recordEvent(\"GATEWAY_ERROR\", \"key-gw\", \"gateway timeout\");\n    }\n\n    @Test\n    void allowedRequestExecutesSingleExactTransferAndAuditsReceipt() {\n        Ports ports = new Ports();\n        PayoutRequest request = new PayoutRequest(\"acct-ok\", 9_900L, \"key-ok\");\n        when(ports.store.claim(\"key-ok\")).thenReturn(true);\n        when(ports.complianceGate.evaluate(request)).thenReturn(ComplianceDecision.allow());\n        when(ports.paymentGateway.executeTransfer(\"acct-ok\", 9_900L, \"key-ok\"))\n            .thenReturn(\"tx-100\");\n        DispatchStatus status = ports.dispatcher.dispatch(request);\n        assertThat(status)\n            .as(\"allowed request returns DISPATCHED\")\n            .isEqualTo(DispatchStatus.DISPATCHED);\n        verify(ports.paymentGateway, times(1))\n            .executeTransfer(\"acct-ok\", 9_900L, \"key-ok\");\n        verify(ports.store, never()).markFailed(anyString());\n        verify(ports.auditSink).recordEvent(\"DISPATCHED\", \"key-ok\", \"tx-100\");\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "interaction_mockito",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "refactorResilienceProbe": true
+  },
+  {
+    "id": "kata_test_doanswer_batch_snapshot",
+    "slug": "kata-test-doanswer-batch-snapshot",
+    "title": "KATA-TEST-51: Mutable Batch Exporter Snapshot with Mockito doAnswer",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-51",
+    "curriculumOrder": 51,
+    "badge": "📦 Batch Snapshot",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Mockito doAnswer, JUnit 5, AssertJ, mutable batch buffer invariants",
+    "timeLimitMinutes": 45,
+    "shortDescription": "Тестирование буферизованного экспортёра метрик через Mockito doAnswer: снимки чанков, хвостовой неполный батч, отсутствие пустого лишнего flush, сохранение порядка без дублей и отказ конструктора на неположительном batchSize.",
+    "instructionsMarkdown": "### Что нужно сделать\n\nВ пакете `com.enterprise.export.batch` реализовать **MutableBatchExporter** - buffered-экспортёр метрик, который накапливает записи и отправляет их через порт `BatchTransport` (`void send(List<MetricEntry> batch)`). `MetricEntry` - неизменяемый `record` с компонентами `metricName`, `timestampMillis`, `value`.\n\n**Поведенческий контракт:**\n- Конструктор `MutableBatchExporter(BatchTransport transport, int batchSize)` проверяет `transport` на `null` и отклоняет `batchSize <= 0` через `IllegalArgumentException` с сообщением `batchSize must be positive`.\n- `export(List<MetricEntry> entries)` проходит по записям по порядку, добавляет каждую в буфер и при достижении размера ровно `batchSize` немедленно отправляет накопленный батч через `transport.send(buffer)`, после чего очищает буфер.\n- После цикла, если в буфере остались записи, необходимо отправить финальный неполный батч. Если входные данные делятся на `batchSize` нацело, лишний пустой батч отправляться не должен.\n- Каждая запись должна быть доставлена ровно один раз и только в одном батче; нельзя отправлять один и тот же мутируемый список несколько раз без копирования/очистки, а также очищать буфер до вызова `transport.send`.\n- При корректной реализации `flushBuffer` вызывает `transport.send(buffer)`, затем `buffer.clear()`.\n\n### Как тестировать\n\nВ `MutableBatchExporterTest.java` (JUnit 5 + AssertJ + Mockito-совместимые стабы из инструментария, без `Thread.sleep` и фоновых потоков) нужны тесты, покрывающие граничные размеры батчей, порядок и содержимое чанков, а также негативную валидацию конструктора. Целевой порог мутационной оценки - не ниже 80.\n\n**Рекомендации по стратегии (RIPR / semantic_v2):**\n- Для перехвата содержимого батчей используйте `doAnswer` на `transport.send(any())` и сохраняйте иммутабельный снимок `List.copyOf(sent)` на момент каждого вызова - это фиксирует фактическое состояние буфера прямо во время вызова, а не после экспорта.\n- Проверяйте и чётный, и нечётный размер входа: для нечётного (например, 5 записей при `batchSize = 2`) ожидайте батчи `[0,1]`, `[2,3]`, `[4]` и ровно 3 вызова `send`; для чётного (4 записи при `batchSize = 2`) - ровно два полных батча и 2 вызова без пустого третьего.\n- Проверяйте отсутствие дублирования записей между батчами и доставку хвостовой записи, а также точное число вызовов `times(...)`.\n- Для разнообразия оракулов добавьте тест с `assertThrows(IllegalArgumentException.class, ...)` и сообщением для `batchSize = 0`, проверку текста сообщения через AssertJ и `verifyNoInteractions(transport)`.\n- Не используйте `verifyNoMoreInteractions` тотально и не проверяйте внутренние/read-only детали; каждое утверждение снабжайте `.as(...)` или сообщением, избегайте `try/catch` и циклов внутри тестовых методов.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и Mockito-стабы из песочницы.\n- Публичный API классов и интерфейсов должен сохраняться; новые JAR или зависимости подключать нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/export/batch/MetricEntry.java",
+        "content": "package com.enterprise.export.batch;\n\npublic record MetricEntry(String metricName, long timestampMillis, int value) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/export/batch/BatchTransport.java",
+        "content": "package com.enterprise.export.batch;\n\nimport java.util.List;\n\npublic interface BatchTransport {\n    void send(List<MetricEntry> batch);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "content": "package com.enterprise.export.batch;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Objects;\n\npublic final class MutableBatchExporter {\n    private final BatchTransport transport;\n    private final int batchSize;\n    private final List<MetricEntry> buffer = new ArrayList<>();\n\n    public MutableBatchExporter(BatchTransport transport, int batchSize) {\n        this.transport = Objects.requireNonNull(transport, \"transport\");\n        if (batchSize <= 0) {\n            throw new IllegalArgumentException(\"batchSize must be positive\");\n        }\n        this.batchSize = batchSize;\n    }\n\n    public void export(List<MetricEntry> entries) {\n        for (MetricEntry entry : entries) {\n            buffer.add(entry);\n            if (buffer.size() == batchSize) {\n                flushBuffer();\n            }\n        }\n        if (!buffer.isEmpty()) {\n            flushBuffer();\n        }\n    }\n\n    private void flushBuffer() {\n        transport.send(buffer);\n        buffer.clear();\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/export/batch/MutableBatchExporterTest.java",
+        "content": "package com.enterprise.export.batch;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.invocation.InvocationOnMock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.doAnswer;\nimport static org.mockito.Mockito.mock;\n\nclass MutableBatchExporterTest {\n\n    @Test\n    void exporterCapturesDeliveredBatches() {\n        BatchTransport transport = mock(BatchTransport.class);\n        List<List<MetricEntry>> chunks = new ArrayList<>();\n        doAnswer((InvocationOnMock invocation) -> {\n            List<MetricEntry> sent = invocation.getArgument(0);\n            chunks.add(List.copyOf(sent));\n            return null;\n        }).when(transport).send(any());\n        MutableBatchExporter exporter = new MutableBatchExporter(transport, 2);\n        MetricEntry first = new MetricEntry(\"cpu\", 1_000L, 10);\n        MetricEntry second = new MetricEntry(\"cpu\", 2_000L, 20);\n        MetricEntry third = new MetricEntry(\"cpu\", 3_000L, 30);\n        exporter.export(List.of(first, second, third));\n        assertThat(chunks)\n            .as(\"the transport receives at least one captured batch callback\")\n            .isNotEmpty();\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_mbe_01_clear_before_send",
+        "name": "ClearBeforeSendMutator",
+        "description": "Clears the buffer before handing it to the transport so every batch is sent empty.",
+        "mutatorType": "ClearBeforeSendMutator",
+        "file": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "line": 33,
+        "riprStage": "RIPR_2",
+        "faultClass": "BUFFER_LIFECYCLE_ORDER",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 32,
+          "removed": [
+            "        transport.send(buffer);",
+            "        buffer.clear();"
+          ],
+          "added": [
+            "        buffer.clear();",
+            "        transport.send(buffer);"
+          ],
+          "baseSha": "0d107737d481218a"
+        }
+      },
+      {
+        "id": "mutant_mbe_02_missing_clear",
+        "name": "MissingClearMutator",
+        "description": "Omits buffer.clear() after transport.send so later batches repeat earlier entries.",
+        "mutatorType": "MissingClearMutator",
+        "file": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "line": 34,
+        "riprStage": "RIPR_2",
+        "faultClass": "BUFFER_RETENTION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 33,
+          "removed": [
+            "        buffer.clear();"
+          ],
+          "added": [],
+          "baseSha": "0d107737d481218a"
+        }
+      },
+      {
+        "id": "mutant_mbe_03_dropped_tail_flush",
+        "name": "DroppedTailFlushMutator",
+        "description": "Removes the final partial-batch flush after the export loop so tail entries are lost.",
+        "mutatorType": "DroppedTailFlushMutator",
+        "file": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "PARTIAL_BATCH_LOSS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 26,
+          "removed": [
+            "        if (!buffer.isEmpty()) {",
+            "            flushBuffer();",
+            "        }"
+          ],
+          "added": [
+            ""
+          ],
+          "baseSha": "0d107737d481218a"
+        }
+      },
+      {
+        "id": "mutant_mbe_04_spurious_empty_flush",
+        "name": "SpuriousEmptyFlushMutator",
+        "description": "Flushes unconditionally after the loop, sending a spurious empty batch when the input divides evenly.",
+        "mutatorType": "SpuriousEmptyFlushMutator",
+        "file": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "EMPTY_BATCH_TRANSPORT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 26,
+          "removed": [
+            "        if (!buffer.isEmpty()) {",
+            "            flushBuffer();",
+            "        }"
+          ],
+          "added": [
+            "        flushBuffer();"
+          ],
+          "baseSha": "0d107737d481218a"
+        }
+      },
+      {
+        "id": "mutant_mbe_05_off_by_one_threshold",
+        "name": "OffByOneThresholdMutator",
+        "description": "Flushes only when the buffer exceeds batchSize instead of matching it, oversizing batches by one entry.",
+        "mutatorType": "OffByOneThresholdMutator",
+        "file": "src/main/java/com/enterprise/export/batch/MutableBatchExporter.java",
+        "line": 23,
+        "riprStage": "RIPR_2",
+        "faultClass": "BATCH_SIZE_BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 22,
+          "removed": [
+            "            if (buffer.size() == batchSize) {"
+          ],
+          "added": [
+            "            if (buffer.size() > batchSize) {"
+          ],
+          "baseSha": "0d107737d481218a"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/export/batch/MutableBatchExporterTest.java",
+        "content": "package com.enterprise.export.batch;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.invocation.InvocationOnMock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.doAnswer;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass MutableBatchExporterTest {\n\n\n    private static List<List<MetricEntry>> captureBatches(BatchTransport transport) {\n        List<List<MetricEntry>> chunks = new ArrayList<>();\n        doAnswer((InvocationOnMock invocation) -> {\n            List<MetricEntry> sent = invocation.getArgument(0);\n            chunks.add(List.copyOf(sent));\n            return null;\n        }).when(transport).send(any());\n        return chunks;\n    }\n\n    @Test\n    void unevenInputFlushesExactChunksAndDeliversTail() {\n        BatchTransport transport = mock(BatchTransport.class);\n        List<List<MetricEntry>> chunks = captureBatches(transport);\n        MutableBatchExporter exporter = new MutableBatchExporter(transport, 2);\n        MetricEntry e0 = new MetricEntry(\"cpu\", 1_000L, 10);\n        MetricEntry e1 = new MetricEntry(\"cpu\", 2_000L, 20);\n        MetricEntry e2 = new MetricEntry(\"cpu\", 3_000L, 30);\n        MetricEntry e3 = new MetricEntry(\"cpu\", 4_000L, 40);\n        MetricEntry e4 = new MetricEntry(\"cpu\", 5_000L, 50);\n        exporter.export(List.of(e0, e1, e2, e3, e4));\n        assertThat(chunks)\n            .as(\"five entries with batchSize 2 produce exact chunks and a tail batch\")\n            .containsExactly(List.of(e0, e1), List.of(e2, e3), List.of(e4));\n        verify(transport, times(3)).send(any());\n    }\n\n    @Test\n    void evenlyDivisibleInputSendsNoSpuriousEmptyBatch() {\n        BatchTransport transport = mock(BatchTransport.class);\n        List<List<MetricEntry>> chunks = captureBatches(transport);\n        MutableBatchExporter exporter = new MutableBatchExporter(transport, 2);\n        MetricEntry e0 = new MetricEntry(\"mem\", 1_000L, 64);\n        MetricEntry e1 = new MetricEntry(\"mem\", 2_000L, 65);\n        MetricEntry e2 = new MetricEntry(\"mem\", 3_000L, 66);\n        MetricEntry e3 = new MetricEntry(\"mem\", 4_000L, 67);\n        exporter.export(List.of(e0, e1, e2, e3));\n        assertThat(chunks)\n            .as(\"four entries with batchSize 2 send exactly two full chunks\")\n            .containsExactly(List.of(e0, e1), List.of(e2, e3));\n        verify(transport, times(2)).send(any());\n    }\n\n    @Test\n    void rejectsNonPositiveBatchSizeWithoutTouchingTransport() {\n        BatchTransport transport = mock(BatchTransport.class);\n        IllegalArgumentException thrown = assertThrows(\n            IllegalArgumentException.class,\n            () -> new MutableBatchExporter(transport, 0),\n            \"non-positive batchSize must be rejected\");\n        assertThat(thrown.getMessage())\n            .as(\"rejection explains the positive batchSize invariant\")\n            .isEqualTo(\"batchSize must be positive\");\n        verifyNoInteractions(transport);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "interaction_mockito",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2"
+  }
+]
