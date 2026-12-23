@@ -1,0 +1,391 @@
+[
+  {
+    "id": "kata_test_sociable_order_pricing",
+    "slug": "kata-test-sociable-order-pricing",
+    "title": "KATA-TEST-54: Sociable Order Pricing and InMemory Coupon Fake",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-54",
+    "curriculumOrder": 54,
+    "badge": "💶 Sociable Pricing",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 5, AssertJ, Test Data Builder, sociable pricing cluster, in-memory coupon fake",
+    "timeLimitMinutes": 55,
+    "shortDescription": "Социальное тестирование OrderPricingEngine с реальным кластером и InMemoryCouponRepository: НДС на базу после скидки, порог купона после tier-скидки, лимит 30%, исключённая категория GIFT_CARD и банковское округление HALF_EVEN.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.pricing.order` реализован **OrderPricingEngine** - sociable-кластер расчёта цены заказа, который работает с реальными value-объектами и единственным fake-репозиторием купонов `CouponRepository` (`Optional<Coupon> findByCode(String code)`).\n\nКонтракт типов:\n- `CustomerTier`: `STANDARD(0)`, `GOLD(5)`, `PLATINUM(10)` - процент скидки уровня клиента.\n- `Category`: `STANDARD`, `GIFT_CARD` - подарочные карты исключены из базы скидок и купонов.\n- `OrderLine`: `record(Category category, long unitPriceCents, int quantity)`.\n- `Coupon`: `record(String code, long minimumOrderCents, int discountPercent)`.\n- `PricingRequest`: `record(CustomerTier tier, List<OrderLine> lines, String couponCode)`.\n- `PricingBreakdown`: `record(long grossSubtotalCents, long tierDiscountCents, long couponDiscountCents, long totalDiscountCents, long discountedSubtotalCents, long vatCents, long totalPayableCents, boolean couponApplied)`.\n- `CouponRepository`: `Optional<Coupon> findByCode(String code)`.\n\nНаблюдаемый контракт `price(request)`:\n1. `grossSubtotal` - сумма `unitPriceCents * quantity` по всем строкам; `eligibleBase = grossSubtotal - сумма GIFT_CARD строк`.\n2. Скидка уровня клиента считается от `eligibleBase` с банковским округлением `HALF_EVEN` до целых центов: `tierDiscount = roundHalfEven(eligibleBase * tier.discountPercent(), 100)`.\n3. Код купона нормализуется `trim().toUpperCase(Locale.ROOT)`; скидка купона применяется только если `eligibleBase - tierDiscount >= coupon.minimumOrderCents` (порог проверяется по сумме ПОСЛЕ скидки уровня) и считается от `eligibleBase - tierDiscount` с `HALF_EVEN`.\n4. Суммарная скидка `tierDiscount + couponDiscount` ограничена 30% от `eligibleBase` (`roundHalfEven(eligibleBase * 30, 100)`); при срабатывании лимита сначала защищается скидка уровня, купон уменьшается до остатка. `couponApplied` остаётся `true`, если купон прошёл порог.\n5. `discountedSubtotal = grossSubtotal - totalDiscount`.\n6. НДС 18% начисляется на `eligibleBase - totalDiscount` (льготная база после скидки, НЕ на `grossSubtotal`), округление `HALF_EVEN`: `vat = roundHalfEven((eligibleBase - totalDiscount) * 18, 100)`.\n7. `totalPayable = discountedSubtotal + vat`.\n\n### Ваша цель\n\nВ `OrderPricingEngineTest.java` напишите JUnit 5 + AssertJ тесты, которые используют реальный `OrderPricingEngine` и только `InMemoryCouponRepository` fake (без Mockito для внутренних политик). Покройте:\n- НДС на базу после скидки, а не на gross;\n- проверку порога купона по сумме после tier-скидки;\n- ограничение суммарной скидки 30%;\n- исключение категории `GIFT_CARD` из базы купонов;\n- банковское округление `HALF_EVEN` на точной половине цента (например, 18% от 1025 = 184.5 -> 184).\n\n**Требования к качеству (semantic_v2):**\n- Все утверждения AssertJ должны иметь описательный `.as(...)`; избегайте нескольких независимых неподписанных assert в одном тесте.\n- Не используйте `Thread.sleep`, `try/catch` внутри `@Test`, циклы/ветвления вокруг assert, широкие `RuntimeException`/`Exception` в `assertThrows`.\n- Golden должен убивать все 5 мутантов явно (score 100, 0 warnings, 0 scanner ERROR); starter проходит baseline, но набирает < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; только JDK 21 + JUnit 5 + AssertJ из classpath.\n- Не меняйте production-файлы; не добавляйте новых зависимостей.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/CustomerTier.java",
+        "content": "package com.enterprise.pricing.order;\n\npublic enum CustomerTier {\n    STANDARD(0),\n    GOLD(5),\n    PLATINUM(10);\n\n    private final int discountPercent;\n\n    CustomerTier(int discountPercent) {\n        this.discountPercent = discountPercent;\n    }\n\n    public int discountPercent() {\n        return discountPercent;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/Category.java",
+        "content": "package com.enterprise.pricing.order;\n\npublic enum Category {\n    STANDARD,\n    GIFT_CARD\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/OrderLine.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.util.Objects;\n\npublic record OrderLine(Category category, long unitPriceCents, int quantity) {\n    public OrderLine {\n        Objects.requireNonNull(category, \"category\");\n        if (unitPriceCents <= 0) {\n            throw new IllegalArgumentException(\"unitPriceCents must be positive\");\n        }\n        if (quantity <= 0) {\n            throw new IllegalArgumentException(\"quantity must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/Coupon.java",
+        "content": "package com.enterprise.pricing.order;\n\npublic record Coupon(String code, long minimumOrderCents, int discountPercent) {\n    public Coupon {\n        if (code == null || code.isBlank()) {\n            throw new IllegalArgumentException(\"coupon code is required\");\n        }\n        if (minimumOrderCents < 0) {\n            throw new IllegalArgumentException(\"minimumOrderCents must be non-negative\");\n        }\n        if (discountPercent <= 0 || discountPercent > 100) {\n            throw new IllegalArgumentException(\"discountPercent must be between 1 and 100\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/PricingRequest.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.util.List;\nimport java.util.Objects;\n\npublic record PricingRequest(CustomerTier tier, List<OrderLine> lines, String couponCode) {\n    public PricingRequest {\n        Objects.requireNonNull(tier, \"tier\");\n        Objects.requireNonNull(lines, \"lines\");\n        if (lines.isEmpty()) {\n            throw new IllegalArgumentException(\"lines must not be empty\");\n        }\n        lines = List.copyOf(lines);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/PricingBreakdown.java",
+        "content": "package com.enterprise.pricing.order;\n\npublic record PricingBreakdown(\n    long grossSubtotalCents,\n    long tierDiscountCents,\n    long couponDiscountCents,\n    long totalDiscountCents,\n    long discountedSubtotalCents,\n    long vatCents,\n    long totalPayableCents,\n    boolean couponApplied\n) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/CouponRepository.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.util.Optional;\n\npublic interface CouponRepository {\n    Optional<Coupon> findByCode(String code);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Locale;\nimport java.util.Objects;\nimport java.util.Optional;\n\npublic final class OrderPricingEngine {\n    private static final long VAT_PERCENT = 18L;\n    private static final long MAX_DISCOUNT_PERCENT = 30L;\n\n    private final CouponRepository couponRepository;\n\n    public OrderPricingEngine(CouponRepository couponRepository) {\n        this.couponRepository = Objects.requireNonNull(couponRepository, \"couponRepository\");\n    }\n\n    public PricingBreakdown price(PricingRequest request) {\n        Objects.requireNonNull(request, \"request\");\n        long grossSubtotal = 0L;\n        long excludedBase = 0L;\n        for (OrderLine line : request.lines()) {\n            long lineTotal = Math.multiplyExact(line.unitPriceCents(), line.quantity());\n            grossSubtotal = Math.addExact(grossSubtotal, lineTotal);\n            if (line.category() == Category.GIFT_CARD) {\n                excludedBase = Math.addExact(excludedBase, lineTotal);\n            }\n        }\n        long eligibleBase = grossSubtotal - excludedBase;\n        long tierDiscount = roundHalfEven(eligibleBase * request.tier().discountPercent(), 100L);\n        long postTierEligible = eligibleBase - tierDiscount;\n        long rawCouponDiscount = 0L;\n        boolean couponApplied = false;\n        if (request.couponCode() != null && !request.couponCode().isBlank()) {\n            Optional<Coupon> coupon = couponRepository.findByCode(\n                request.couponCode().trim().toUpperCase(Locale.ROOT));\n            if (coupon.isPresent() && postTierEligible >= coupon.get().minimumOrderCents()) {\n                rawCouponDiscount = roundHalfEven(\n                    postTierEligible * coupon.get().discountPercent(), 100L);\n                couponApplied = true;\n            }\n        }\n        long uncappedDiscount = tierDiscount + rawCouponDiscount;\n        long discountCap = roundHalfEven(eligibleBase * MAX_DISCOUNT_PERCENT, 100L);\n        long totalDiscount = Math.min(uncappedDiscount, discountCap);\n        long effectiveTierDiscount = Math.min(tierDiscount, totalDiscount);\n        long effectiveCouponDiscount = totalDiscount - effectiveTierDiscount;\n        long discountedSubtotal = grossSubtotal - totalDiscount;\n        long taxableBase = eligibleBase - totalDiscount;\n        long vat = roundHalfEven(taxableBase * VAT_PERCENT, 100L);\n        long totalPayable = discountedSubtotal + vat;\n        return new PricingBreakdown(\n            grossSubtotal,\n            effectiveTierDiscount,\n            effectiveCouponDiscount,\n            totalDiscount,\n            discountedSubtotal,\n            vat,\n            totalPayable,\n            couponApplied);\n    }\n\n    private static long roundHalfEven(long numerator, long denominator) {\n        return BigDecimal.valueOf(numerator)\n            .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.HALF_EVEN)\n            .longValueExact();\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/pricing/order/OrderPricingEngineTest.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass OrderPricingEngineTest {\n\n    @Test\n    void calculatesGrossSubtotalForSimpleOrder() {\n        OrderPricingEngine engine = new OrderPricingEngine(code -> java.util.Optional.empty());\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.STANDARD,\n            List.of(new OrderLine(Category.STANDARD, 2_000L, 1)),\n            null));\n        assertThat(result.grossSubtotalCents())\n            .as(\"gross subtotal is computed from all lines\")\n            .isEqualTo(2_000L);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_ope_01_vat_on_gross_base",
+        "name": "VAT computed before discount",
+        "description": "Computes VAT on the pre-discount eligible base instead of the discounted taxable subtotal.",
+        "mutatorType": "ARITHMETIC_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "line": 50,
+        "riprStage": "RIPR_2",
+        "faultClass": "TAX_BASE_GROSS_NOT_DISCOUNTED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 49,
+          "removed": [
+            "        long taxableBase = eligibleBase - totalDiscount;"
+          ],
+          "added": [
+            "        long taxableBase = eligibleBase;"
+          ],
+          "baseSha": "f67fec21910c1bd6"
+        }
+      },
+      {
+        "id": "mutant_ope_02_coupon_threshold_pre_tier",
+        "name": "Coupon threshold checked before tier discount",
+        "description": "Compares the coupon minimum against the pre-tier eligible base instead of the post-tier amount.",
+        "mutatorType": "CONDITION_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "line": 38,
+        "riprStage": "RIPR_2",
+        "faultClass": "COUPON_THRESHOLD_PRE_TIER",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 37,
+          "removed": [
+            "            if (coupon.isPresent() && postTierEligible >= coupon.get().minimumOrderCents()) {"
+          ],
+          "added": [
+            "            if (coupon.isPresent() && eligibleBase >= coupon.get().minimumOrderCents()) {"
+          ],
+          "baseSha": "f67fec21910c1bd6"
+        }
+      },
+      {
+        "id": "mutant_ope_03_missing_discount_cap",
+        "name": "Combined discount cap removed",
+        "description": "Removes the thirty percent combined discount cap so tier and coupon discounts add without limit.",
+        "mutatorType": "OMISSION",
+        "file": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "line": 46,
+        "riprStage": "RIPR_2",
+        "faultClass": "DISCOUNT_CAP_OMITTED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 45,
+          "removed": [
+            "        long totalDiscount = Math.min(uncappedDiscount, discountCap);"
+          ],
+          "added": [
+            "        long totalDiscount = uncappedDiscount;"
+          ],
+          "baseSha": "f67fec21910c1bd6"
+        }
+      },
+      {
+        "id": "mutant_ope_04_excluded_category_included",
+        "name": "Gift card category included in discount base",
+        "description": "Uses gross subtotal as eligible base, so excluded gift card category value participates in coupon threshold and discounts.",
+        "mutatorType": "CONDITION_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "EXCLUDED_CATEGORY_BASE_MIXED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        long eligibleBase = grossSubtotal - excludedBase;"
+          ],
+          "added": [
+            "        long eligibleBase = grossSubtotal;"
+          ],
+          "baseSha": "f67fec21910c1bd6"
+        }
+      },
+      {
+        "id": "mutant_ope_05_rounding_half_up",
+        "name": "Banker rounding replaced by HALF_UP",
+        "description": "Switches monetary rounding from HALF_EVEN to HALF_UP, changing exact half-cent tie results.",
+        "mutatorType": "ENUM_CONSTANT_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/pricing/order/OrderPricingEngine.java",
+        "line": 66,
+        "riprStage": "RIPR_2",
+        "faultClass": "ROUNDING_MODE_HALF_UP",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 65,
+          "removed": [
+            "            .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.HALF_EVEN)"
+          ],
+          "added": [
+            "            .divide(BigDecimal.valueOf(denominator), 0, RoundingMode.HALF_UP)"
+          ],
+          "baseSha": "f67fec21910c1bd6"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/pricing/order/OrderPricingEngineTest.java",
+        "content": "package com.enterprise.pricing.order;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass OrderPricingEngineTest {\n\n    @Test\n    void computesVatOnDiscountedSubtotalNotGrossSubtotal() {\n        OrderPricingEngine engine = new OrderPricingEngine(new InMemoryCouponRepository());\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.GOLD,\n            List.of(new OrderLine(Category.STANDARD, 10_000L, 1)),\n            null));\n        assertThat(result.tierDiscountCents())\n            .as(\"tier discount is five percent of eligible base\")\n            .isEqualTo(500L);\n        assertThat(result.discountedSubtotalCents())\n            .as(\"discounted subtotal subtracts tier discount\")\n            .isEqualTo(9_500L);\n        assertThat(result.vatCents())\n            .as(\"VAT uses discounted subtotal instead of gross\")\n            .isEqualTo(1_710L);\n        assertThat(result.totalPayableCents())\n            .as(\"payable adds discounted VAT to discounted subtotal\")\n            .isEqualTo(11_210L);\n    }\n\n    @Test\n    void checksCouponThresholdAgainstPostTierAmount() {\n        OrderPricingEngine engine = new OrderPricingEngine(\n            new InMemoryCouponRepository(new Coupon(\"SAVE10\", 10_000L, 10)));\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.GOLD,\n            List.of(new OrderLine(Category.STANDARD, 10_500L, 1)),\n            \"save10\"));\n        assertThat(result.tierDiscountCents())\n            .as(\"tier discount is applied before threshold evaluation\")\n            .isEqualTo(525L);\n        assertThat(result.couponApplied())\n            .as(\"coupon threshold is checked on post-tier amount\")\n            .isFalse();\n        assertThat(result.couponDiscountCents())\n            .as(\"unqualified coupon contributes no discount\")\n            .isZero();\n        assertThat(result.totalDiscountCents())\n            .as(\"only tier discount remains when coupon fails threshold\")\n            .isEqualTo(525L);\n    }\n\n    @Test\n    void capsCombinedDiscountAtThirtyPercentOfEligibleBase() {\n        OrderPricingEngine engine = new OrderPricingEngine(\n            new InMemoryCouponRepository(new Coupon(\"VIP25\", 1_000L, 25)));\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.PLATINUM,\n            List.of(new OrderLine(Category.STANDARD, 10_000L, 1)),\n            \"VIP25\"));\n        assertThat(result.couponApplied())\n            .as(\"coupon qualifies above its minimum\")\n            .isTrue();\n        assertThat(result.tierDiscountCents())\n            .as(\"tier discount stays protected inside cap\")\n            .isEqualTo(1_000L);\n        assertThat(result.couponDiscountCents())\n            .as(\"coupon discount is reduced to respect combined cap\")\n            .isEqualTo(2_000L);\n        assertThat(result.totalDiscountCents())\n            .as(\"combined discount is capped at thirty percent\")\n            .isEqualTo(3_000L);\n        assertThat(result.discountedSubtotalCents())\n            .as(\"discounted subtotal reflects capped discount\")\n            .isEqualTo(7_000L);\n    }\n\n    @Test\n    void splitsExcludedGiftCardCategoryFromCouponBase() {\n        OrderPricingEngine engine = new OrderPricingEngine(\n            new InMemoryCouponRepository(new Coupon(\"BULK10\", 10_000L, 10)));\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.STANDARD,\n            List.of(\n                new OrderLine(Category.STANDARD, 6_000L, 1),\n                new OrderLine(Category.GIFT_CARD, 5_000L, 1)),\n            \"bulk10\"));\n        assertThat(result.grossSubtotalCents())\n            .as(\"gross subtotal includes gift card\")\n            .isEqualTo(11_000L);\n        assertThat(result.couponApplied())\n            .as(\"coupon threshold ignores excluded gift card base\")\n            .isFalse();\n        assertThat(result.totalDiscountCents())\n            .as(\"excluded gift card base produces no coupon discount\")\n            .isZero();\n        assertThat(result.discountedSubtotalCents())\n            .as(\"discounted subtotal equals gross when no discount applies\")\n            .isEqualTo(11_000L);\n    }\n\n    @Test\n    void usesBankersRoundingHalfEvenAtExactHalfCent() {\n        OrderPricingEngine engine = new OrderPricingEngine(new InMemoryCouponRepository());\n        PricingBreakdown result = engine.price(new PricingRequest(\n            CustomerTier.STANDARD,\n            List.of(new OrderLine(Category.STANDARD, 1_025L, 1)),\n            null));\n        assertThat(result.vatCents())\n            .as(\"184.5 cents rounds to even 184 under HALF_EVEN\")\n            .isEqualTo(184L);\n        assertThat(result.totalPayableCents())\n            .as(\"payable uses banker's rounded VAT\")\n            .isEqualTo(1_209L);\n    }\n\n    @Test\n    void rejectsOrderLineWithNonPositiveQuantity() {\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> new OrderLine(Category.STANDARD, 0L, 1),\n            \"order line quantity must be positive\");\n    }\n}\n\nfinal class InMemoryCouponRepository implements CouponRepository {\n    private final Map<String, Coupon> coupons = new HashMap<>();\n\n    InMemoryCouponRepository(Coupon... seed) {\n        for (Coupon coupon : seed) {\n            coupons.put(coupon.code(), coupon);\n        }\n    }\n\n    @Override\n    public Optional<Coupon> findByCode(String code) {\n        return Optional.ofNullable(coupons.get(code));\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "sociable_fakes_fixtures",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  },
+  {
+    "id": "kata_test_transactional_wallet_ledger",
+    "slug": "kata-test-transactional-wallet-ledger",
+    "title": "KATA-TEST-55: Transactional Wallet Ledger and Fidelity Fake Contract",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-55",
+    "curriculumOrder": 55,
+    "badge": "🔐 Wallet Ledger",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 5 @Nested, AssertJ, transactional in-memory fake with snapshots and optimistic locking",
+    "timeLimitMinutes": 60,
+    "shortDescription": "Тестирование транзакционного перевода кошельков с высокоточным fake-хранилищем: откат debit при сбое credit, непроглатывание optimistic version conflict, zero-sum двойная запись, отклонение self-transfer и @Nested self-contract fake через Wallet.reconstitute.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.wallet.ledger` реализован **WalletTransferService** - сервис переводов между кошельками через явные абстракции `WalletRepository`, `LedgerRepository` и `TransactionRunner`.\n\nКонтракт production-кода:\n- `Wallet` - неизменяемая сущность с `id`, `balanceCents`, `version()`; фабрики `Wallet.open(id, openingBalanceCents)` (version 0) и авторский seam `Wallet.reconstitute(id, balanceCents, version)`, который обязан сохранять переданные balance и version. `debit(amountCents)` / `credit(amountCents)` возвращают новый `Wallet` с `version + 1`; при недостатке средств `debit` бросает `InsufficientFundsException`.\n- `LedgerEntry` - `record(String transferId, String walletId, long amountCents)`; для двойной записи debit-строка отрицательная, credit-строка положительная, сумма по transferId равна нулю.\n- `WalletRepository`: `Optional<Wallet> findById(String walletId)`, `void save(Wallet wallet, long expectedVersion)`. При несовпадении `expectedVersion` с сохранённой версией fake/репозиторий бросает `OptimisticLockException`.\n- `LedgerRepository`: `void append(LedgerEntry entry)`, `List<LedgerEntry> entriesFor(String transferId)`.\n- `TransactionRunner`: `<T> T inTransaction(Supplier<T> work)` - при любом `RuntimeException` откатывает состояние к снимку до начала транзакции и пробрасывает исключение.\n- `WalletTransferService.transfer(transferId, fromWalletId, toWalletId, amountCents)`:\n  1. Валидирует непустые идентификаторы и `amountCents > 0` (`InvalidTransferAmountException`).\n  2. При `fromWalletId.equals(toWalletId)` бросает `SelfTransferException` до любых изменений.\n  3. Всё чтение/запись/ledger выполняет внутри `transactionRunner.inTransaction(...)`.\n  4. Загружает оба кошелька (`WalletNotFoundException`), сохраняет debit исходного кошелька с его версией, затем credit целевого; если сохранение credit падает (например, `WalletRepositoryFailureException` или `OptimisticLockException`), исключение НЕ проглатывается, а откат восстанавливает исходный баланс и версии.\n  5. Пишет две записи ledger: `-amountCents` для from и `+amountCents` для to.\n\n### Ваша цель\n\nВ `WalletTransferServiceTest.java` напишите JUnit 5 + AssertJ тесты с высокоточным in-memory fake `InMemoryTransactionalStore implements WalletRepository, LedgerRepository, TransactionRunner` (snapshots, optimistic version, rollback). Fake должен:\n- хранить кошельки и ledger-записи, поддерживать snapshots и откатывать оба хранилища при `RuntimeException` в `inTransaction`;\n- при восстановлении снимка использовать `Wallet.reconstitute(...)`, сохраняя balance и version;\n- позволять программировать сбой сохранения (repository failure и optimistic conflict).\n\nПокройте поведения сервиса:\n- откат debit при сбое сохранения credit;\n- непроглатывание `OptimisticLockException` (проверка типа/сообщения);\n- двойная запись ledger с нулевой суммой;\n- отклонение self-transfer без изменения баланса и ledger.\n\nТакже добавьте **self-contract фиктивного хранилища в `@Nested`-блоке**: проверку `Wallet.reconstitute` (сохранение balance и version), отклонение устаревшей `expectedVersion` и откат snapshot по balance/version/ledger.\n\n**Требования к качеству (semantic_v2):**\n- Каждое утверждение AssertJ маркируйте описательным `.as(...)`.\n- `assertThrows` используйте с конкретным типом исключения, сообщением и односоставным lambda; не используйте широкие `RuntimeException`/`Exception`/`Throwable`.\n- Не используйте `Thread.sleep`, `try/catch` внутри `@Test`, циклы/ветвления вокруг assert.\n- Golden убивает все 5 мутантов явно (score 100, 0 warnings, 0 scanner ERROR); starter проходит baseline, но < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Production-файлы не изменяйте.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/Wallet.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic final class Wallet {\n    private final String id;\n    private final long balanceCents;\n    private final long version;\n\n    private Wallet(String id, long balanceCents, long version) {\n        if (id == null || id.isBlank()) {\n            throw new IllegalArgumentException(\"wallet id is required\");\n        }\n        if (balanceCents < 0) {\n            throw new IllegalArgumentException(\"balance must be non-negative\");\n        }\n        if (version < 0) {\n            throw new IllegalArgumentException(\"version must be non-negative\");\n        }\n        this.id = id;\n        this.balanceCents = balanceCents;\n        this.version = version;\n    }\n\n    public static Wallet open(String id, long openingBalanceCents) {\n        return new Wallet(id, openingBalanceCents, 0L);\n    }\n\n    public static Wallet reconstitute(String id, long balanceCents, long version) {\n        return new Wallet(id, balanceCents, version);\n    }\n\n    public String id() {\n        return id;\n    }\n\n    public long balanceCents() {\n        return balanceCents;\n    }\n\n    public long version() {\n        return version;\n    }\n\n    public Wallet debit(long amountCents) {\n        if (amountCents <= 0) {\n            throw new InvalidTransferAmountException(\"amount must be positive\");\n        }\n        if (balanceCents < amountCents) {\n            throw new InsufficientFundsException(\"insufficient funds in wallet \" + id);\n        }\n        return new Wallet(id, balanceCents - amountCents, version + 1L);\n    }\n\n    public Wallet credit(long amountCents) {\n        if (amountCents <= 0) {\n            throw new InvalidTransferAmountException(\"amount must be positive\");\n        }\n        return new Wallet(id, Math.addExact(balanceCents, amountCents), version + 1L);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/LedgerEntry.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic record LedgerEntry(String transferId, String walletId, long amountCents) {\n    public LedgerEntry {\n        if (transferId == null || transferId.isBlank()) {\n            throw new IllegalArgumentException(\"transferId is required\");\n        }\n        if (walletId == null || walletId.isBlank()) {\n            throw new IllegalArgumentException(\"walletId is required\");\n        }\n        if (amountCents == 0L) {\n            throw new IllegalArgumentException(\"ledger amount must be non-zero\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/TransactionRunner.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport java.util.function.Supplier;\n\npublic interface TransactionRunner {\n    <T> T inTransaction(Supplier<T> work);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/WalletRepository.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport java.util.Optional;\n\npublic interface WalletRepository {\n    Optional<Wallet> findById(String walletId);\n\n    void save(Wallet wallet, long expectedVersion);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/LedgerRepository.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport java.util.List;\n\npublic interface LedgerRepository {\n    void append(LedgerEntry entry);\n\n    List<LedgerEntry> entriesFor(String transferId);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/TransferReceipt.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic record TransferReceipt(\n    String transferId,\n    String fromWalletId,\n    String toWalletId,\n    long amountCents,\n    long fromBalanceCents,\n    long toBalanceCents\n) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/SelfTransferException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class SelfTransferException extends RuntimeException {\n    public SelfTransferException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/OptimisticLockException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class OptimisticLockException extends RuntimeException {\n    public OptimisticLockException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/WalletRepositoryFailureException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class WalletRepositoryFailureException extends RuntimeException {\n    public WalletRepositoryFailureException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/WalletNotFoundException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class WalletNotFoundException extends RuntimeException {\n    public WalletNotFoundException(String walletId) {\n        super(\"wallet not found: \" + walletId);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/InvalidTransferAmountException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class InvalidTransferAmountException extends RuntimeException {\n    public InvalidTransferAmountException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/InsufficientFundsException.java",
+        "content": "package com.enterprise.wallet.ledger;\n\npublic class InsufficientFundsException extends RuntimeException {\n    public InsufficientFundsException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/wallet/ledger/WalletTransferService.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport java.util.Objects;\n\npublic final class WalletTransferService {\n    private final WalletRepository walletRepository;\n    private final LedgerRepository ledgerRepository;\n    private final TransactionRunner transactionRunner;\n\n    public WalletTransferService(\n        WalletRepository walletRepository,\n        LedgerRepository ledgerRepository,\n        TransactionRunner transactionRunner\n    ) {\n        this.walletRepository = Objects.requireNonNull(walletRepository, \"walletRepository\");\n        this.ledgerRepository = Objects.requireNonNull(ledgerRepository, \"ledgerRepository\");\n        this.transactionRunner = Objects.requireNonNull(transactionRunner, \"transactionRunner\");\n    }\n\n    public TransferReceipt transfer(\n        String transferId,\n        String fromWalletId,\n        String toWalletId,\n        long amountCents\n    ) {\n        requireText(transferId, \"transferId\");\n        requireText(fromWalletId, \"fromWalletId\");\n        requireText(toWalletId, \"toWalletId\");\n        if (fromWalletId.equals(toWalletId)) {\n            throw new SelfTransferException(\"self transfer is not allowed: \" + fromWalletId);\n        }\n        if (amountCents <= 0) {\n            throw new InvalidTransferAmountException(\"amount must be positive\");\n        }\n        return transactionRunner.inTransaction(\n            () -> executeTransfer(transferId, fromWalletId, toWalletId, amountCents));\n    }\n\n    private TransferReceipt executeTransfer(\n        String transferId,\n        String fromWalletId,\n        String toWalletId,\n        long amountCents\n    ) {\n        Wallet source = walletRepository.findById(fromWalletId)\n            .orElseThrow(() -> new WalletNotFoundException(fromWalletId));\n        Wallet target = walletRepository.findById(toWalletId)\n            .orElseThrow(() -> new WalletNotFoundException(toWalletId));\n        Wallet debited = source.debit(amountCents);\n        walletRepository.save(debited, source.version());\n        Wallet credited = target.credit(amountCents);\n        walletRepository.save(credited, target.version());\n        ledgerRepository.append(new LedgerEntry(transferId, fromWalletId, -amountCents));\n        ledgerRepository.append(new LedgerEntry(transferId, toWalletId, amountCents));\n        return new TransferReceipt(\n            transferId,\n            fromWalletId,\n            toWalletId,\n            amountCents,\n            debited.balanceCents(),\n            credited.balanceCents());\n    }\n\n    private static void requireText(String value, String field) {\n        if (value == null || value.isBlank()) {\n            throw new IllegalArgumentException(field + \" is required\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/wallet/ledger/WalletTransferServiceTest.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass WalletTransferServiceTest {\n\n    @Test\n    void opensWalletWithInitialBalanceAndZeroVersion() {\n        Wallet wallet = Wallet.open(\"w-starter\", 1_000L);\n        assertThat(wallet.balanceCents())\n            .as(\"opening wallet keeps initial balance\")\n            .isEqualTo(1_000L);\n        assertThat(wallet.version())\n            .as(\"opening wallet starts at version zero\")\n            .isZero();\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_wts_01_transaction_bypass_rollback_leak",
+        "name": "Transfer bypasses transaction runner",
+        "description": "Executes transfer work directly without TransactionRunner so a debit save is not rolled back when credit persistence fails.",
+        "mutatorType": "OMISSION",
+        "file": "src/main/java/com/enterprise/wallet/ledger/WalletTransferService.java",
+        "line": 35,
+        "riprStage": "RIPR_2",
+        "faultClass": "TRANSACTION_BYPASS_ROLLBACK_LEAK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 34,
+          "removed": [
+            "        return transactionRunner.inTransaction(",
+            "            () -> executeTransfer(transferId, fromWalletId, toWalletId, amountCents));"
+          ],
+          "added": [
+            "        return executeTransfer(transferId, fromWalletId, toWalletId, amountCents);"
+          ],
+          "baseSha": "89685b10ce9cd8b9"
+        }
+      },
+      {
+        "id": "mutant_wts_02_optimistic_conflict_swallowed",
+        "name": "Optimistic conflict swallowed on credit save",
+        "description": "Catches and ignores OptimisticLockException while saving the credited wallet, allowing a conflicted transfer to proceed.",
+        "mutatorType": "EXCEPTION_HANDLING",
+        "file": "src/main/java/com/enterprise/wallet/ledger/WalletTransferService.java",
+        "line": 52,
+        "riprStage": "RIPR_2",
+        "faultClass": "OPTIMISTIC_CONFLICT_SWALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 51,
+          "removed": [
+            "        walletRepository.save(credited, target.version());"
+          ],
+          "added": [
+            "        try {",
+            "            walletRepository.save(credited, target.version());",
+            "        } catch (OptimisticLockException ignored) {",
+            "            // intentionally swallowed conflict",
+            "        }"
+          ],
+          "baseSha": "89685b10ce9cd8b9"
+        }
+      },
+      {
+        "id": "mutant_wts_03_debit_entry_positive",
+        "name": "Debit ledger entry written as positive amount",
+        "description": "Writes the source wallet ledger entry with a positive amount, so double-entry entries no longer sum to zero.",
+        "mutatorType": "UNARY_OPERATOR_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/wallet/ledger/WalletTransferService.java",
+        "line": 53,
+        "riprStage": "RIPR_2",
+        "faultClass": "DOUBLE_ENTRY_ZERO_SUM_BROKEN",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 52,
+          "removed": [
+            "        ledgerRepository.append(new LedgerEntry(transferId, fromWalletId, -amountCents));"
+          ],
+          "added": [
+            "        ledgerRepository.append(new LedgerEntry(transferId, fromWalletId, amountCents));"
+          ],
+          "baseSha": "89685b10ce9cd8b9"
+        }
+      },
+      {
+        "id": "mutant_wts_04_self_transfer_allowed",
+        "name": "Self-transfer guard removed",
+        "description": "Removes the same-wallet guard so self-transfer reaches persistence instead of failing with SelfTransferException.",
+        "mutatorType": "OMISSION",
+        "file": "src/main/java/com/enterprise/wallet/ledger/WalletTransferService.java",
+        "line": 29,
+        "riprStage": "RIPR_2",
+        "faultClass": "SELF_TRANSFER_GUARD_OMITTED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 28,
+          "removed": [
+            "        if (fromWalletId.equals(toWalletId)) {",
+            "            throw new SelfTransferException(\"self transfer is not allowed: \" + fromWalletId);",
+            "        }"
+          ],
+          "added": [
+            "        // self-transfer guard intentionally removed"
+          ],
+          "baseSha": "89685b10ce9cd8b9"
+        }
+      },
+      {
+        "id": "mutant_wts_05_reconstitute_resets_version",
+        "name": "Reconstitute seam loses persisted version",
+        "description": "Wallet.reconstitute resets version to zero instead of restoring the persisted version used by transactional snapshots.",
+        "mutatorType": "CONSTANT_REPLACEMENT",
+        "file": "src/main/java/com/enterprise/wallet/ledger/Wallet.java",
+        "line": 28,
+        "riprStage": "RIPR_2",
+        "faultClass": "RECONSTITUTE_VERSION_LOSS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        return new Wallet(id, balanceCents, version);"
+          ],
+          "added": [
+            "        return new Wallet(id, balanceCents, 0L);"
+          ],
+          "baseSha": "b089681efb6b7f9b"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/wallet/ledger/WalletTransferServiceTest.java",
+        "content": "package com.enterprise.wallet.ledger;\n\nimport java.util.ArrayDeque;\nimport java.util.ArrayList;\nimport java.util.Deque;\nimport java.util.HashSet;\nimport java.util.LinkedHashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Optional;\nimport java.util.Set;\nimport java.util.function.Supplier;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass WalletTransferServiceTest {\n\n    private static InMemoryTransactionalStore seededStore() {\n        InMemoryTransactionalStore store = new InMemoryTransactionalStore();\n        store.seed(Wallet.open(\"w-from\", 10_000L));\n        store.seed(Wallet.open(\"w-to\", 3_000L));\n        return store;\n    }\n\n    private static WalletTransferService serviceWith(InMemoryTransactionalStore store) {\n        return new WalletTransferService(store, store, store);\n    }\n\n    @Test\n    void rollsBackDebitWhenCreditSaveFails() {\n        InMemoryTransactionalStore store = seededStore();\n        store.failNextSaveWithRepositoryFailure(\"w-to\");\n        WalletTransferService service = serviceWith(store);\n        assertThrows(\n            WalletRepositoryFailureException.class,\n            () -> service.transfer(\"t-rollback\", \"w-from\", \"w-to\", 4_000L),\n            \"credit repository failure must propagate\");\n        assertThat(store.balanceOf(\"w-from\"))\n            .as(\"source debit is rolled back after credit failure\")\n            .isEqualTo(10_000L);\n        assertThat(store.balanceOf(\"w-to\"))\n            .as(\"target balance is untouched after credit failure\")\n            .isEqualTo(3_000L);\n        assertThat(store.entriesFor(\"t-rollback\"))\n            .as(\"failed transfer writes no ledger entries\")\n            .isEmpty();\n    }\n\n    @Test\n    void propagatesOptimisticVersionConflictInsteadOfSwallowingIt() {\n        InMemoryTransactionalStore store = seededStore();\n        store.failNextSaveWithOptimisticConflict(\"w-to\");\n        WalletTransferService service = serviceWith(store);\n        OptimisticLockException failure = assertThrows(\n            OptimisticLockException.class,\n            () -> service.transfer(\"t-conflict\", \"w-from\", \"w-to\", 4_000L),\n            \"version conflict must not be swallowed\");\n        assertThat(failure.getMessage())\n            .as(\"conflict message identifies target wallet\")\n            .contains(\"w-to\");\n        assertThat(store.balanceOf(\"w-from\"))\n            .as(\"source debit is rolled back on version conflict\")\n            .isEqualTo(10_000L);\n        assertThat(store.entriesFor(\"t-conflict\"))\n            .as(\"conflicted transfer writes no ledger entries\")\n            .isEmpty();\n    }\n\n    @Test\n    void writesZeroSumDoubleEntryLedger() {\n        InMemoryTransactionalStore store = seededStore();\n        WalletTransferService service = serviceWith(store);\n        service.transfer(\"t-double\", \"w-from\", \"w-to\", 2_500L);\n        List<LedgerEntry> entries = store.entriesFor(\"t-double\");\n        assertThat(entries)\n            .as(\"transfer writes debit and credit entries in order\")\n            .containsExactly(\n                new LedgerEntry(\"t-double\", \"w-from\", -2_500L),\n                new LedgerEntry(\"t-double\", \"w-to\", 2_500L));\n        assertThat(entries.stream().mapToLong(LedgerEntry::amountCents).sum())\n            .as(\"double-entry ledger sums to zero\")\n            .isZero();\n        assertThat(store.balanceOf(\"w-from\"))\n            .as(\"source is debited by transfer amount\")\n            .isEqualTo(7_500L);\n        assertThat(store.balanceOf(\"w-to\"))\n            .as(\"target is credited by transfer amount\")\n            .isEqualTo(5_500L);\n    }\n\n    @Test\n    void rejectsSelfTransferWithoutTouchingBalancesOrLedger() {\n        InMemoryTransactionalStore store = seededStore();\n        WalletTransferService service = serviceWith(store);\n        assertThrows(\n            SelfTransferException.class,\n            () -> service.transfer(\"t-self\", \"w-from\", \"w-from\", 1_000L),\n            \"self transfer must be rejected\");\n        assertThat(store.balanceOf(\"w-from\"))\n            .as(\"self transfer leaves source balance unchanged\")\n            .isEqualTo(10_000L);\n        assertThat(store.entriesFor(\"t-self\"))\n            .as(\"self transfer writes no ledger entries\")\n            .isEmpty();\n    }\n\n    @Nested\n    class FakeStoreSelfContract {\n\n        @Test\n        void reconstitutePreservesPersistedBalanceAndVersion() {\n            Wallet restored = Wallet.reconstitute(\"w-snapshot\", 7_500L, 4L);\n            assertThat(restored.id())\n                .as(\"reconstitute keeps wallet id\")\n                .isEqualTo(\"w-snapshot\");\n            assertThat(restored.balanceCents())\n                .as(\"reconstitute keeps persisted balance\")\n                .isEqualTo(7_500L);\n            assertThat(restored.version())\n                .as(\"reconstitute preserves persisted version\")\n                .isEqualTo(4L);\n        }\n\n        @Test\n        void optimisticSaveRejectsStaleExpectedVersion() {\n            InMemoryTransactionalStore store = seededStore();\n            Wallet candidate = Wallet.reconstitute(\"w-from\", 9_000L, 1L);\n            assertThrows(\n                OptimisticLockException.class,\n                () -> store.save(candidate, 1L),\n                \"stale expected version must be rejected\");\n            assertThat(store.balanceOf(\"w-from\"))\n                .as(\"rejected save leaves stored balance intact\")\n                .isEqualTo(10_000L);\n        }\n\n        @Test\n        void transactionSnapshotRestoresWalletVersionAndLedgerEntries() {\n            InMemoryTransactionalStore store = new InMemoryTransactionalStore();\n            store.seed(Wallet.reconstitute(\"w-snap\", 6_000L, 3L));\n            assertThrows(\n                WalletRepositoryFailureException.class,\n                () -> store.inTransaction(() -> {\n                    Wallet current = store.findById(\"w-snap\").orElseThrow();\n                    Wallet updated = current.debit(1_000L);\n                    store.save(updated, current.version());\n                    store.append(new LedgerEntry(\"t-snap\", \"w-snap\", -1_000L));\n                    throw new WalletRepositoryFailureException(\"rollback probe\");\n                }),\n                \"transaction failure must propagate\");\n            assertThat(store.balanceOf(\"w-snap\"))\n                .as(\"snapshot restores wallet balance\")\n                .isEqualTo(6_000L);\n            assertThat(store.findById(\"w-snap\").orElseThrow().version())\n                .as(\"snapshot restores wallet version through reconstitute seam\")\n                .isEqualTo(3L);\n            assertThat(store.entriesFor(\"t-snap\"))\n                .as(\"snapshot discards appended ledger entries\")\n                .isEmpty();\n        }\n    }\n}\n\nfinal class InMemoryTransactionalStore\n    implements WalletRepository, LedgerRepository, TransactionRunner {\n\n    private final Map<String, Wallet> wallets = new LinkedHashMap<>();\n    private final List<LedgerEntry> entries = new ArrayList<>();\n    private final Deque<Snapshot> snapshots = new ArrayDeque<>();\n    private final Set<String> repositoryFailures = new HashSet<>();\n    private final Set<String> optimisticConflicts = new HashSet<>();\n\n    void seed(Wallet wallet) {\n        wallets.put(wallet.id(), wallet);\n    }\n\n    void failNextSaveWithRepositoryFailure(String walletId) {\n        repositoryFailures.add(walletId);\n    }\n\n    void failNextSaveWithOptimisticConflict(String walletId) {\n        optimisticConflicts.add(walletId);\n    }\n\n    long balanceOf(String walletId) {\n        Wallet wallet = wallets.get(walletId);\n        if (wallet == null) {\n            throw new WalletNotFoundException(walletId);\n        }\n        return wallet.balanceCents();\n    }\n\n    @Override\n    public Optional<Wallet> findById(String walletId) {\n        return Optional.ofNullable(wallets.get(walletId));\n    }\n\n    @Override\n    public void save(Wallet wallet, long expectedVersion) {\n        if (repositoryFailures.remove(wallet.id())) {\n            throw new WalletRepositoryFailureException(\n                \"simulated repository failure for \" + wallet.id());\n        }\n        if (optimisticConflicts.remove(wallet.id())) {\n            throw new OptimisticLockException(\n                \"simulated optimistic conflict for \" + wallet.id());\n        }\n        Wallet stored = wallets.get(wallet.id());\n        if (stored == null) {\n            throw new WalletNotFoundException(wallet.id());\n        }\n        if (stored.version() != expectedVersion) {\n            throw new OptimisticLockException(\n                \"version mismatch for \" + wallet.id() + \": expected \" + expectedVersion);\n        }\n        wallets.put(wallet.id(), wallet);\n    }\n\n    @Override\n    public void append(LedgerEntry entry) {\n        entries.add(entry);\n    }\n\n    @Override\n    public List<LedgerEntry> entriesFor(String transferId) {\n        return entries.stream()\n            .filter(entry -> entry.transferId().equals(transferId))\n            .toList();\n    }\n\n    @Override\n    public <T> T inTransaction(Supplier<T> work) {\n        snapshots.push(capture());\n        try {\n            T result = work.get();\n            snapshots.pop();\n            return result;\n        } catch (RuntimeException failure) {\n            restore(snapshots.pop());\n            throw failure;\n        }\n    }\n\n    private Snapshot capture() {\n        return new Snapshot(new LinkedHashMap<>(wallets), new ArrayList<>(entries));\n    }\n\n    private void restore(Snapshot snapshot) {\n        wallets.clear();\n        for (Wallet wallet : snapshot.wallets().values()) {\n            wallets.put(\n                wallet.id(),\n                Wallet.reconstitute(wallet.id(), wallet.balanceCents(), wallet.version()));\n        }\n        entries.clear();\n        entries.addAll(snapshot.entries());\n    }\n\n    private record Snapshot(Map<String, Wallet> wallets, List<LedgerEntry> entries) {\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "sociable_fakes_fixtures",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  }
+]

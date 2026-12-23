@@ -86,7 +86,8 @@ async function runPass(kata, pass, files) {
       files,
       mutants: kata.mutants,
       requiredScore: required,
-      ...(kata.gradingContract ? { gradingContract: kata.gradingContract } : {})
+      ...(kata.gradingContract ? { gradingContract: kata.gradingContract } : {}),
+      ...(kata.oracleDimensions ? { oracleDimensions: kata.oracleDimensions } : {})
     })
   );
   const latencyMs = Date.now() - startedAt;
