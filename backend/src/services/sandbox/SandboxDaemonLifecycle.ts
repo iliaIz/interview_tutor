@@ -62,12 +62,26 @@ export function readDaemonPidFile(port: number): DaemonPidFileData | null {
   }
 }
 
+function isZombieOnLinux(pid: number): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = stat.lastIndexOf(')');
+    if (closeParen < 0) return false;
+    const state = stat.slice(closeParen + 1).trim().split(/\s+/)[0];
+    return state === 'Z' || state === 'X';
+  } catch {
+    return false;
+  }
+}
+
 export function isProcessAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
+    return !isZombieOnLinux(pid);
   } catch (err: any) {
-    return err?.code === 'EPERM';
+    if (err?.code === 'EPERM') return !isZombieOnLinux(pid);
+    return false;
   }
 }
 
