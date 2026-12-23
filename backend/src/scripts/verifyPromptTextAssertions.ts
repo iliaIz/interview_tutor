@@ -8,7 +8,7 @@ import { PromptRegistry } from '../prompts';
 import { buildSystemDesignProbePrompt } from '../prompts/systemDesign/systemDesignPrompts';
 import { buildTriageProbePrompt } from '../prompts/triage/triagePrompts';
 import { buildEvaluateAnswerSystemPrompt } from '../services/geminiText';
-import { buildCodeEvaluatorSystemInstruction } from '../services/codeEvaluator';
+import { buildCodeEvaluatorSystemInstruction, TESTING_COMPASS_RUBRIC } from '../services/codeEvaluator';
 import { buildBugChallengeSystemPrompt } from '../services/tutorService';
 
 export type PromptAssertFn = (condition: boolean, msg: string) => void;
@@ -171,6 +171,68 @@ export function runPromptTextAssertions(assert: PromptAssertFn): void {
   assert(testingTrackInstruction.includes('EPISTEMIC BENEVOLENCE AXIOM'), 'TESTING_COMPASS_RUBRIC retains EPISTEMIC BENEVOLENCE AXIOM');
   assert(testingTrackInstruction.includes('НЕ снижай баллы за отсутствие Sealed Interfaces'), 'TESTING_COMPASS_RUBRIC disables Sealed Interfaces penalty for unit test katas');
   assert(testingTrackInstruction === writeTestsModeInstruction, 'challengeMode=write_the_tests uses identical TESTING_COMPASS_RUBRIC');
+
+  // Spec 78 T26: semantic_v2 testing rubric variant + legacy byte compatibility + zero prompt leakage
+  const legacyContractInstruction = buildCodeEvaluatorSystemInstruction(undefined, {
+    track: 'testing_mutation',
+    gradingContract: 'legacy_percentage',
+    requiredMutationScore: 85,
+    oracleDimensions: ['VALUE_STATE_EQUALITY']
+  });
+  assert(legacyContractInstruction === TESTING_COMPASS_RUBRIC, 'legacy_percentage testing rubric stays byte-identical to TESTING_COMPASS_RUBRIC');
+  assert(!legacyContractInstruction.includes('semantic_v2'), 'legacy_percentage testing rubric carries no semantic_v2 section');
+
+  const semanticV2Context = {
+    track: 'testing_mutation',
+    gradingContract: 'semantic_v2' as const,
+    starterTestMode: 'review_repair' as const,
+    requiredMutationScore: 85,
+    oracleDimensions: ['VALUE_STATE_EQUALITY', 'TYPED_NEGATIVE_EXCEPTION'] as const,
+    mutants: [{ id: 'm1', mutatedContent: 'MUTANT_DIFF_LEAK_SENTINEL' }],
+    referenceSolutionFiles: [{ path: 'RefTest.java', content: 'REFERENCE_TEST_LEAK_SENTINEL' }]
+  };
+  const semanticV2Instruction = buildCodeEvaluatorSystemInstruction(undefined, semanticV2Context as any);
+  assert(semanticV2Instruction.includes('TESTING_COMPASS_RUBRIC'), 'semantic_v2 testing rubric retains TESTING_COMPASS_RUBRIC identity');
+  assert(semanticV2Instruction.startsWith(TESTING_COMPASS_RUBRIC), 'semantic_v2 testing rubric extends the legacy rubric');
+  assert(semanticV2Instruction.includes('gradingContract: semantic_v2'), 'semantic_v2 rubric names the resolved gradingContract');
+  assert(semanticV2Instruction.includes('requiredMutationScore: 85'), 'semantic_v2 rubric resolves requiredMutationScore from manifest metadata');
+  assert(semanticV2Instruction.includes('VALUE_STATE_EQUALITY') && semanticV2Instruction.includes('TYPED_NEGATIVE_EXCEPTION'), 'semantic_v2 rubric resolves oracleDimensions from manifest metadata');
+  assert(semanticV2Instruction.includes('70') && semanticV2Instruction.includes('Oracle Diversity') && semanticV2Instruction.includes('15'), 'semantic_v2 rubric states 70/15/15 Gate 3 score meaning');
+  assert(semanticV2Instruction.includes('1.0 за explicit assertion kill'), 'semantic_v2 rubric assigns 1.0 to explicit assertion kills');
+  assert(semanticV2Instruction.includes('0.5 за crash-only kill'), 'semantic_v2 rubric assigns 0.5 to crash-only kills');
+  assert(semanticV2Instruction.includes('0.0 за survive / timeout / abort'), 'semantic_v2 rubric assigns 0.0 to survive/timeout/abort');
+  assert(semanticV2Instruction.includes('0.20 за каждое scoring warning') && semanticV2Instruction.includes('max(0, 1 - 0.20 * W_warning)'), 'semantic_v2 rubric states Warning penalty 15 with 0.20 per warning and max(0, ...)');
+  assert(semanticV2Instruction.includes('baseline MUST compile and pass deterministically'), 'semantic_v2 rubric enforces deterministic baseline hard gate');
+  assert(semanticV2Instruction.includes('executedTestCount > 0'), 'semantic_v2 rubric enforces executedTestCount > 0');
+  assert(semanticV2Instruction.includes('skippedCount === 0'), 'semantic_v2 rubric enforces skippedCount === 0');
+  assert(semanticV2Instruction.includes('abortedCount === 0'), 'semantic_v2 rubric enforces abortedCount === 0');
+  assert(semanticV2Instruction.includes('stillbornCount === 0'), 'semantic_v2 rubric enforces stillbornCount === 0');
+  assert(semanticV2Instruction.includes('zero ERROR TestQualityFinding'), 'semantic_v2 rubric enforces zero ERROR TestQualityFindings');
+  assert(semanticV2Instruction.includes('ANALYSIS_UNAVAILABLE'), 'semantic_v2 rubric includes ANALYSIS_UNAVAILABLE hard-gate failure');
+  assert(semanticV2Instruction.includes('STILLBORN_MUTANTS_PRESENT'), 'semantic_v2 rubric includes STILLBORN_MUTANTS_PRESENT hard-gate failure');
+  assert(semanticV2Instruction.includes('SEMANTIC_HARD_GATE_FAILED'), 'semantic_v2 rubric includes SEMANTIC_HARD_GATE_FAILED hard-gate failure');
+  assert(semanticV2Instruction.includes('mutationScore >= requiredMutationScore'), 'semantic_v2 rubric requires server mutationScore >= requiredMutationScore');
+  assert(semanticV2Instruction.includes('НЕ ДОЛЖЕН пересчитывать, оспаривать или переопределять mutationScore Gate 3, requiredMutationScore/threshold или kill attribution'), 'semantic_v2 rubric forbids judge recomputing/overriding Gate 3 score, threshold, or kill attribution');
+  assert(semanticV2Instruction.includes('explicit assertion kills предпочтительнее crash-only kills'), 'semantic_v2 rubric prefers explicit kills over crash-only kills');
+  assert(semanticV2Instruction.includes('oracle diversity across boundary/value/typed-negative/selective-interaction dimensions'), 'semantic_v2 rubric rewards oracle diversity across required dimensions');
+  assert(
+    ['OVERBROAD_EXCEPTION_ORACLE', 'ASSERT_THROWS_MULTIPLE_STATEMENTS', 'CONDITIONAL_OR_LOOP_GATED_ASSERTION', 'SENSITIVE_EQUALITY']
+      .every((rule) => semanticV2Instruction.includes(rule)),
+    'semantic_v2 rubric flags all four scoring warning categories'
+  );
+  assert(semanticV2Instruction.includes('starterTestMode: review_repair (активен)'), 'semantic_v2 rubric resolves review_repair mode');
+  assert(semanticV2Instruction.includes('Стартовые дефекты намеренно присутствуют в starter workspace, но НИКОГДА не приемлемы в финальном ответе'), 'review_repair rubric distinguishes intentional starter defects from the final answer');
+  assert(
+    semanticV2Instruction.includes('устранить все ERROR findings') &&
+    semanticV2Instruction.includes('rotten-green') &&
+    semanticV2Instruction.includes('tautological') &&
+    semanticV2Instruction.includes('values/records/collections') &&
+    semanticV2Instruction.includes('determinism'),
+    'review_repair rubric requires removing ERROR findings, replacing rotten-green/tautological assertions, avoiding value mocks, and preserving determinism'
+  );
+  assert(semanticV2Instruction.includes('semantic_v2 не вводит штрафы за отсутствие Sealed Interfaces или Project Loom'), 'semantic_v2 rubric retains absence of Sealed Interfaces/Project Loom penalties');
+  assert(!semanticV2Instruction.includes('MUTANT_DIFF_LEAK_SENTINEL'), 'semantic_v2 prompt never leaks mutant diffs');
+  assert(!semanticV2Instruction.includes('REFERENCE_TEST_LEAK_SENTINEL'), 'semantic_v2 prompt never leaks reference tests');
 
   const bugChallengePrompt = buildBugChallengeSystemPrompt({
     targetTechStackPrompt: 'Java 21 LTS, Spring Boot 3.4.x',

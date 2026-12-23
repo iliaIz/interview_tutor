@@ -7,6 +7,7 @@
  */
 
 import { preProcessWorkspaceFiles } from './astAnalyzer';
+import { DEFAULT_REQUIRED_MUTATION_SCORE } from '@interview-prep/shared';
 import type { CodingChallenge } from '@interview-prep/shared';
 import { recordNewErrorGap } from './vectorMemoryService';
 import { SandboxExecutionResponse } from './sandbox/JvmExecutionService';
@@ -16,21 +17,37 @@ import { EvaluationRequest, TestCaseResult, EvaluationResult } from './codeEvalu
 import { wrapUntrustedContext, PROMPT_INJECTION_DEFENSE_DIRECTIVE } from '../prompts/core/sandboxDirectives';
 import { ANTI_SYCOPHANCY_DIRECTIVES, EPISTEMIC_BENEVOLENCE_AXIOM } from '../prompts/core/antiSycophancy';
 import { LANGUAGE_LOCK_INVARIANT } from '../prompts/core/languageDirectives';
-import { TESTING_COMPASS_RUBRIC } from '../prompts/core/testingEvaluatorRubric';
+import { TESTING_COMPASS_RUBRIC, buildSemanticV2TestingRubric } from '../prompts/core/testingEvaluatorRubric';
 
 export { EVALUATION_JSON_SCHEMA, ConcurrencyFinding, EvaluationRequest, TestCaseResult, EvaluationResult, TESTING_COMPASS_RUBRIC };
 
+export type CodeEvaluatorChallengeContext = Pick<
+  CodingChallenge,
+  'track' | 'challengeMode' | 'gradingContract' | 'starterTestMode' | 'requiredMutationScore' | 'oracleDimensions'
+>;
+
+const CHALLENGE_CONTEXT_KEYS = [
+  'track', 'challengeMode', 'gradingContract', 'starterTestMode', 'requiredMutationScore', 'oracleDimensions'
+] as const;
+
+function isChallengeContext(value: any): value is CodeEvaluatorChallengeContext {
+  return Boolean(value) && typeof value === 'object' && CHALLENGE_CONTEXT_KEYS.some((key) => key in value);
+}
+
 export function buildCodeEvaluatorSystemInstruction(
   dpContext?: any,
-  challenge?: Pick<CodingChallenge, 'track' | 'challengeMode'>
+  challenge?: CodeEvaluatorChallengeContext
 ): string {
-  const resolvedChallenge =
-    challenge ??
-    (dpContext && typeof dpContext === 'object' && ('track' in dpContext || 'challengeMode' in dpContext)
-      ? (dpContext as Pick<CodingChallenge, 'track' | 'challengeMode'>)
-      : undefined);
+  const resolvedChallenge = challenge ?? (isChallengeContext(dpContext) ? dpContext : undefined);
 
   if (resolvedChallenge?.track === 'testing_mutation' || resolvedChallenge?.challengeMode === 'write_the_tests') {
+    if (resolvedChallenge.gradingContract === 'semantic_v2') {
+      return buildSemanticV2TestingRubric({
+        requiredMutationScore: resolvedChallenge.requiredMutationScore ?? DEFAULT_REQUIRED_MUTATION_SCORE,
+        oracleDimensions: resolvedChallenge.oracleDimensions,
+        starterTestMode: resolvedChallenge.starterTestMode
+      });
+    }
     return TESTING_COMPASS_RUBRIC;
   }
 
