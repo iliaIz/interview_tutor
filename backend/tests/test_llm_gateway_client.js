@@ -4,6 +4,12 @@
  */
 
 const assert = require('assert');
+
+// Hermetic unit suite: pin the gateway URL before env.ts loads so a developer
+// backend/.env (dotenv) cannot change the default asserted by Test 2.
+process.env.LITELLM_BASE_URL = 'http://host.docker.internal:4000/v1';
+delete process.env.LITELLM_PROXY_URL;
+
 const { LlmGatewayClient, LlmGatewayUnavailableError } = require('../dist/services/LlmGatewayClient');
 
 function createJsonResponse(status, bodyObj) {

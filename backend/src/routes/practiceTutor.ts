@@ -15,6 +15,7 @@ import {
 } from '../prompts/practiceTutorPrompts';
 import { buildPolymorphicTutorSystemPrompt } from '../prompts/tutor/polymorphicPromptBuilder';
 import { streamTutorSse } from './practiceTutorStreaming';
+import { createCloseAbortController } from './clientAbort';
 import { llmGateway, LlmGatewayUnavailableError } from '../services/LlmGatewayClient';
 import { db } from '../services/db';
 import {
@@ -36,12 +37,6 @@ interface PracticeGroundTruthMeta {
   enableGroundTruthTool: boolean;
   targetSolutions: string[];
   starterSources: string[];
-}
-
-function createCloseAbortController(res: Response): AbortController {
-  const abortController = new AbortController();
-  res.on('close', () => { if (!res.writableEnded) abortController.abort(); });
-  return abortController;
 }
 
 function resolvePracticeGroundTruthMeta(resolved: ResolvedTutorRouteContext, userId: string): PracticeGroundTruthMeta {

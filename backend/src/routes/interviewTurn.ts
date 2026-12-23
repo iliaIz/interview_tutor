@@ -7,6 +7,7 @@
 
 import { Router, Request, Response } from 'express';
 import { getAuthUserId } from '../middleware/auth';
+import { createCloseAbortController, isClientAbort } from './clientAbort';
 import {
   GreetingSynthesisService,
   sanitizeVoice
@@ -24,6 +25,7 @@ const router = Router();
 
 // POST /api/interview/greeting - Synthesizes initial greeting and reads question
 router.post('/greeting', async (req: Request, res: Response) => {
+  const abortController = createCloseAbortController(res);
   try {
     if (!req.body.questionText) {
       return res.status(400).json({ error: 'questionText is required' });
@@ -31,12 +33,12 @@ router.post('/greeting', async (req: Request, res: Response) => {
 
     const result = await GreetingSynthesisService.synthesizeGreeting({
       ...req.body,
-      abortSignal: (req as any).signal
+      abortSignal: abortController.signal
     });
 
     return res.json(result);
   } catch (err: any) {
-    if ((req as any).signal?.aborted || err?.message === 'Request aborted by client') {
+    if (isClientAbort(abortController, err)) {
       return res.status(499).end();
     }
     console.error('Error in /api/interview/greeting:', err);
@@ -48,6 +50,7 @@ router.post('/greeting', async (req: Request, res: Response) => {
 
 // POST /api/interview/turn - Cascaded Turn Engine (STT -> Gemini Fast Reasoning -> TTS v3)
 router.post('/turn', async (req: Request, res: Response) => {
+  const abortController = createCloseAbortController(res);
   try {
     if (!req.body.questionText) {
       return res.status(400).json({ error: 'questionText is required' });
@@ -57,12 +60,12 @@ router.post('/turn', async (req: Request, res: Response) => {
     const result = await CascadedTurnEngine.executeTurn({
       ...req.body,
       userId,
-      abortSignal: (req as any).signal
+      abortSignal: abortController.signal
     });
 
     return res.json(result);
   } catch (err: any) {
-    if ((req as any).signal?.aborted || err?.message === 'Request aborted by client') {
+    if (isClientAbort(abortController, err)) {
       return res.status(499).end();
     }
     console.error('Error in /api/interview/turn:', err);

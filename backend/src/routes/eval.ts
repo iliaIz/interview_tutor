@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getAuthUserId } from '../middleware/auth';
 import { LlmGatewayUnavailableError } from '../services/LlmGatewayClient';
 import { questionEvaluationService } from '../services/evaluation/QuestionEvaluationService';
+import { createCloseAbortController, isClientAbort } from './clientAbort';
 
 const router = Router();
 
@@ -22,10 +23,7 @@ export interface SaveEvaluationPayload {
 
 // POST /api/eval - Evaluate user text answer using Gemini and persist to SQLite
 router.post('/', async (req, res) => {
-  const abortController = new AbortController();
-  res.on('close', () => {
-    if (!res.writableEnded) abortController.abort();
-  });
+  const abortController = createCloseAbortController(res);
 
   try {
     const userId = getAuthUserId(req);
@@ -68,7 +66,7 @@ router.post('/', async (req, res) => {
       progress: progressSummary
     });
   } catch (error: any) {
-    if ((req as any).signal?.aborted || error?.name === 'AbortError') {
+    if (isClientAbort(abortController, error)) {
       return res.status(499).end();
     }
     if (error instanceof LlmGatewayUnavailableError) {
