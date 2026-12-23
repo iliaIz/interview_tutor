@@ -9,6 +9,8 @@ Research-only intake for expanding the Testing & Mutation Arena with ~30 Senior 
 3. **[`03_runtime_fidelity_adr.md`](03_runtime_fidelity_adr.md)** — Proposed runtime ADR: hybrid two-tier strategy (pure JDK + generic stub enhancements now; real-classpath JAR bundles only after measured remote-CI spikes). Includes capability decision matrix, spike plan S1–S4, acceptance thresholds, and migration rules.
 4. **[`04_portfolio_map_30_katas.md`](04_portfolio_map_30_katas.md)** — Proposed 30-kata portfolio across 7 capability planes (21 Wave A + 9 conditional Wave B), dedup disposition against existing 42 katas, platform enablers P1–P8, and staged delivery gates.
 5. **[`05_research_to_delivery_pipeline.md`](05_research_to_delivery_pipeline.md)** — Why the naive "meta-prompt → N prompts → tasks" chain fails, evidence-gated Gate A–E pipeline, corrected fallback meta-prompt, anti-debt guardrails.
+6. **[`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.md)** - Owner-approved operational plan and working rules for delivering the remaining Wave A katas (`TST-44..TST-63`, T29–T39): streams, ownership, ports, risk-first spikes, verification tiers, CI batching, DoD, context protocol, metrics. Process SSOT; the contract stays in Spec 78 and the GitHub issues.
+7. **[`delivery_log.md`](delivery_log.md)** - Append-only delivery history with commit SHAs, remote CI run IDs, closed issues and deviations. Current mutable state remains GitHub issues + Actions.
 
 ## Research Digests (`digests/`)
 

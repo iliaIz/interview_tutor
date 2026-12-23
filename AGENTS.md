@@ -143,6 +143,7 @@
 - **Unconstrained Inquiry (Zero Anchoring):** Never restrict Deep Research prompts to pre-selected arbitrary choices (e.g., "Option A vs Option B"). Always mandate the discovery of emergent SOTA paradigms as of late 2026. Prompts must strictly adhere to the [deep-research-prompt-crafting](.agents/skills/deep-research-prompt-crafting/SKILL.md) skill, avoiding obsolete version anchoring and specifying capabilities via first-principles constraints.
 - **Empirical Codebase Verification First:** Before proposing any architectural refactoring, verify the As-Is state directly in the code (DB schemas, routing, types, scripts) to prevent hallucinated assumptions.
 - **Living Documentation & SSOT:** All high-level plans, verified defects, research prompts, and decisions MUST be persistently maintained in `docs/roadmap/wave_05_system_and_ai_evolution/`.
+- **Wave A Execution Context (T29–T39):** Before starting or resuming any Wave A kata/ticket, read `docs/roadmap/wave_20_testing_arena_research_intake/06_wave_a_execution_playbook.md` (process SSOT: streams, ownership, ports, spikes, verification tiers, CI batching, DoD) and `delivery_log.md` (append-only state history). Contract SSOT remains Spec 78 and GitHub issues #321–#331; keep only pointers here, never copy the playbook into issues or this file.
 
 ---
 
