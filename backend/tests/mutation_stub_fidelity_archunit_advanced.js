@@ -29,25 +29,14 @@ public class AdvancedBytecodeEvidenceTest {
             return expected.getMessage();
         }
     }
-    private String diagnostics(JavaClasses classes) {
-        StringBuilder sb = new StringBuilder();
-        for (JavaClass c : classes) {
-            sb.append(c.getName()).append("{");
-            for (JavaMethodCall call : c.getMethodCallsFromSelf()) {
-                sb.append(call.describe()).append(";");
-            }
-            sb.append("} ");
-        }
-        return sb.toString();
-    }
     private String clockViolation(JavaClasses classes) {
         ArchCondition<JavaClass> noInstantNow = new ArchCondition<JavaClass>("not call Instant.now()") {
             @Override
             public void check(JavaClass item, ConditionEvents events) {
                 for (JavaMethodCall call : item.getMethodCallsFromSelf()) {
-                    if ("java.time.Instant".equals(call.getTargetOwnerName())
+                    if ("java.time.LocalDate".equals(call.getTargetOwnerName())
                         && "now".equals(call.getName())
-                        && "()Ljava/time/Instant;".equals(call.getDescriptor())) {
+                        && "()Ljava/time/LocalDate;".equals(call.getDescriptor())) {
                         events.add(SimpleConditionEvent.violated(item, call.describe()));
                     }
                 }
@@ -65,18 +54,12 @@ public class AdvancedBytecodeEvidenceTest {
     public void lambdaOnlyCallAndZeroArgClockCallCarryMethodAndLineEvidence() {
         JavaClasses classes = new ClassFileImporter().importPackages("com.stubs.adv.behavior");
         String lambdaMessage = lambdaViolation(classes);
-        if (!lambdaMessage.contains("OrderRepository.save()V")) {
-            throw new AssertionError("LAMBDA_DIAG msg=[" + lambdaMessage + "] all=" + diagnostics(classes));
-        }
-        if (!lambdaMessage.contains("(line ") || lambdaMessage.contains("(line 0)")) {
-            throw new AssertionError("LAMBDA_LINE_DIAG msg=[" + lambdaMessage + "]");
-        }
+        assertTrue(lambdaMessage.contains("OrderRepository.save()V"), lambdaMessage);
+        assertTrue(lambdaMessage.contains("(line ") && !lambdaMessage.contains("(line 0)"), lambdaMessage);
         assertEquals(lambdaMessage, lambdaViolation(classes), "lambda evidence must be deterministic");
         String clockMessage = clockViolation(classes);
-        if (!clockMessage.contains("OrderPolicy.stamp -> java.time.Instant.now()Ljava/time/Instant;")) {
-            throw new AssertionError("CLOCK_DIAG msg=[" + clockMessage + "] all=" + diagnostics(classes));
-        }
-        assertTrue(clockMessage.contains("(line 11)"), "CLOCK_LINE_DIAG msg=[" + clockMessage + "]");
+        assertTrue(clockMessage.contains("OrderPolicy.stamp -> java.time.LocalDate.now()Ljava/time/LocalDate;"), clockMessage);
+        assertTrue(clockMessage.contains("(line 11)"), clockMessage);
     }
     @Test
     public void syntheticBridgeAndAccessorMembersAreFilteredFromMethods() {
@@ -96,7 +79,7 @@ public interface OrderRepository { void save(); }`
   {
     path: 'src/main/java/com/stubs/adv/behavior/OrderPolicy.java',
     content: `package com.stubs.adv.behavior;
-import java.time.Instant;
+import java.time.LocalDate;
 public class OrderPolicy {
     private final OrderRepository repository;
     public OrderPolicy(OrderRepository repository) { this.repository = repository; }
@@ -104,8 +87,8 @@ public class OrderPolicy {
         Runnable task = () -> repository.save();
         task.run();
     }
-    public Instant stamp() {
-        return Instant.now();
+    public LocalDate stamp() {
+        return LocalDate.now();
     }
 }`
   },
