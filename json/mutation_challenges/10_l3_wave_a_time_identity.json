@@ -1,0 +1,154 @@
+[
+  {
+    "id": "kata_test_billing_cutoff_dst",
+    "slug": "kata-test-billing-cutoff-dst",
+    "title": "KATA-TEST-47: IANA DST Billing Cutoff Scheduler",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-47",
+    "curriculumOrder": 47,
+    "badge": "🗓️ DST Billing",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, java.time, Clock, ZoneRules",
+    "timeLimitMinutes": 50,
+    "shortDescription": "Тестирование DST-осведомлённого билингового планировщика: якорные месяцы, весенний gap и Lord Howe, осенний overlap с поздним offset, строгий grace boundary, Period vs Duration renewal и дата в зоне инжектированного clock.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nВ пакете `com.enterprise.billing.cutoff` реализован **BillingCutoffScheduler** — планировщик биллинговых дат, границ льготного периода и ежедневного продления с учётом IANA DST.\n\n**Наблюдаемый контракт:**\n- Конструктор `BillingCutoffScheduler(Clock)` сохраняет clock и использует его зону как билинговую.\n- `billingDateForCycle(anchorDate, cycleIndex)` вычисляет дату цикла как `anchorDate.plusMonths(cycleIndex)` (якорь дня 31 зажимается к концу короткого месяца и затем возвращается к 31-му числу, а не дрейфует по последовательным `plusMonths(1)`); отрицательный индекс бросает `IllegalArgumentException`.\n- `resolveCutoff(billingDate, localCutoffTime)` разрешает локальное время в зоне clock: весенний gap сдвигается вперёд (включая 30-минутный gap Australia/Lord_Howe), а осенний overlap выбирает **поздний** offset через `withLaterOffsetAtOverlap()`.\n- `isPastGraceDeadline(billingDate, localCutoffTime, grace)` возвращает `false` в точный момент deadline и `true` строго после него (даже на +1 нс).\n- `nextDailyRenewal(previousRenewal)` прибавляет календарный день (`Period.ofDays(1)`), сохраняя локальное время настенного времени при переходе DST (25-часовые сутки).\n- `todayInBillingZone()` возвращает `LocalDate.now(clock)`, то есть дату в зоне инжектированного clock, а не системную дату хоста.\n\n### 🧪 Ваша цель\n\nВ `BillingCutoffSchedulerTest.java` (JUnit 5 + AssertJ, без `Thread.sleep`) напишите тесты, покрывающие контракт и обнаруживающие его нарушения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Используйте `MutableClock` из `com.assessment.testing` с далёким от текущей эпохи якорем (например, `2020-02-29T01:30:00Z`) и парой противоположных зон `America/New_York` / `Pacific/Auckland`.\n- Проверяйте и `ZoneOffset`, и `Instant` для DST-переходов; для Грэйс-периода двигайте `MutableClock.advance(Duration.ofNanos(1))` и проверяйте строгую границу.\n- Проверяйте восстановление дня 31 на цикле 2 (`2026-03-31`) и високосный февраль `2028-02-29`.\n- Для отрицательного `cycleIndex` используйте типизированный `assertThrows(IllegalArgumentException.class, ...)`.\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и `MutableClock` песочницы.\n- Публичный API `BillingCutoffScheduler` менять нельзя; новые JAR/зависимости не добавляются.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "content": "package com.enterprise.billing.cutoff;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.LocalDate;\nimport java.time.LocalTime;\nimport java.time.Period;\nimport java.time.ZoneId;\nimport java.time.ZonedDateTime;\nimport java.util.Objects;\n\n/**\n * DST-aware billing calendar that resolves cutoffs, grace deadlines and daily renewals\n * using an injected clock zone and explicit overlap policy.\n */\npublic final class BillingCutoffScheduler {\n\n    private final Clock clock;\n\n    public BillingCutoffScheduler(Clock clock) {\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n    }\n\n    public LocalDate billingDateForCycle(LocalDate anchorDate, int cycleIndex) {\n        Objects.requireNonNull(anchorDate, \"anchorDate\");\n        if (cycleIndex < 0) {\n            throw new IllegalArgumentException(\"cycleIndex must be non-negative\");\n        }\n        return anchorDate.plusMonths(cycleIndex);\n    }\n\n    public ZonedDateTime resolveCutoff(LocalDate billingDate, LocalTime localCutoffTime) {\n        Objects.requireNonNull(billingDate, \"billingDate\");\n        Objects.requireNonNull(localCutoffTime, \"localCutoffTime\");\n        ZoneId zone = clock.getZone();\n        return ZonedDateTime.of(billingDate, localCutoffTime, zone).withLaterOffsetAtOverlap();\n    }\n\n    public boolean isPastGraceDeadline(LocalDate billingDate, LocalTime localCutoffTime, Duration grace) {\n        Objects.requireNonNull(billingDate, \"billingDate\");\n        Objects.requireNonNull(localCutoffTime, \"localCutoffTime\");\n        Objects.requireNonNull(grace, \"grace\");\n        Instant deadline = resolveCutoff(billingDate, localCutoffTime).toInstant().plus(grace);\n        return clock.instant().isAfter(deadline);\n    }\n\n    public ZonedDateTime nextDailyRenewal(ZonedDateTime previousRenewal) {\n        Objects.requireNonNull(previousRenewal, \"previousRenewal\");\n        return previousRenewal.plus(Period.ofDays(1));\n    }\n\n    public LocalDate todayInBillingZone() {\n        return LocalDate.now(clock);\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/billing/cutoff/BillingCutoffSchedulerTest.java",
+        "content": "package com.enterprise.billing.cutoff;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Instant;\nimport java.time.LocalDate;\nimport java.time.LocalTime;\nimport java.time.ZoneId;\nimport java.time.ZonedDateTime;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass BillingCutoffSchedulerTest {\n\n    @Test\n    void computesBasicCutoffRenewalAndMonthCycle() {\n        BillingCutoffScheduler scheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), ZoneId.of(\"UTC\")));\n        assertThat(scheduler.billingDateForCycle(LocalDate.of(2026, 1, 31), 1))\n            .as(\"one month after January 31 is February 28\")\n            .isEqualTo(LocalDate.of(2026, 2, 28));\n        assertThat(scheduler.resolveCutoff(LocalDate.of(2026, 1, 10), LocalTime.of(9, 0)).getHour())\n            .as(\"cutoff keeps its requested hour\")\n            .isEqualTo(9);\n        assertThat(scheduler.nextDailyRenewal(ZonedDateTime.parse(\"2026-01-10T09:00:00Z\")).toLocalTime())\n            .as(\"daily renewal keeps local time in UTC\")\n            .isEqualTo(LocalTime.of(9, 0));\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_billing_01_ambient_date_now",
+        "name": "AmbientSystemClockDateMutator",
+        "description": "Calls LocalDate.now() without the injected clock, leaking host system date and host default zone.",
+        "mutatorType": "AmbientSystemClockDateMutator",
+        "file": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "line": 54,
+        "riprStage": "RIPR_2",
+        "faultClass": "TIME_SOURCE_LEAK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 53,
+          "removed": [
+            "        return LocalDate.now(clock);"
+          ],
+          "added": [
+            "        return LocalDate.now();"
+          ],
+          "baseSha": "4385d9bf17ee11d7"
+        }
+      },
+      {
+        "id": "mutant_billing_02_earlier_overlap_offset",
+        "name": "EarlierOverlapOffsetMutator",
+        "description": "Omits withLaterOffsetAtOverlap() so fall-back overlaps resolve to the earlier summer offset instead of the later standard offset.",
+        "mutatorType": "EarlierOverlapOffsetMutator",
+        "file": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "line": 37,
+        "riprStage": "RIPR_2",
+        "faultClass": "DST_OVERLAP_POLICY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 36,
+          "removed": [
+            "        return ZonedDateTime.of(billingDate, localCutoffTime, zone).withLaterOffsetAtOverlap();"
+          ],
+          "added": [
+            "        return ZonedDateTime.of(billingDate, localCutoffTime, zone);"
+          ],
+          "baseSha": "4385d9bf17ee11d7"
+        }
+      },
+      {
+        "id": "mutant_billing_03_duration_day_renewal",
+        "name": "FixedDurationDayRenewalMutator",
+        "description": "Uses plus(Duration.ofDays(1)) instead of plus(Period.ofDays(1)), shifting wall-clock renewal time across DST transitions.",
+        "mutatorType": "FixedDurationDayRenewalMutator",
+        "file": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "line": 50,
+        "riprStage": "RIPR_2",
+        "faultClass": "DURATION_VS_PERIOD",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 49,
+          "removed": [
+            "        return previousRenewal.plus(Period.ofDays(1));"
+          ],
+          "added": [
+            "        return previousRenewal.plus(Duration.ofDays(1));"
+          ],
+          "baseSha": "4385d9bf17ee11d7"
+        }
+      },
+      {
+        "id": "mutant_billing_04_inclusive_grace_boundary",
+        "name": "InclusiveGraceBoundaryMutator",
+        "description": "Uses !isBefore(deadline) so the exact grace deadline is already treated as expired instead of strictly after.",
+        "mutatorType": "InclusiveGraceBoundaryMutator",
+        "file": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "line": 45,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY_INCLUSIVE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 44,
+          "removed": [
+            "        return clock.instant().isAfter(deadline);"
+          ],
+          "added": [
+            "        return !clock.instant().isBefore(deadline);"
+          ],
+          "baseSha": "4385d9bf17ee11d7"
+        }
+      },
+      {
+        "id": "mutant_billing_05_sequential_anchor_drift",
+        "name": "SequentialAnchorMonthDriftMutator",
+        "description": "Accumulates plusMonths(1) repeatedly from the clamped previous month instead of anchoring each cycle on anchorDate, drifting day 31 billing dates.",
+        "mutatorType": "SequentialAnchorMonthDriftMutator",
+        "file": "src/main/java/com/enterprise/billing/cutoff/BillingCutoffScheduler.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "CALENDAR_ANCHOR_DRIFT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        return anchorDate.plusMonths(cycleIndex);"
+          ],
+          "added": [
+            "        LocalDate date = anchorDate;",
+            "        for (int i = 0; i < cycleIndex; i++) {",
+            "            date = date.plusMonths(1);",
+            "        }",
+            "        return date;"
+          ],
+          "baseSha": "4385d9bf17ee11d7"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/billing/cutoff/BillingCutoffSchedulerTest.java",
+        "content": "package com.enterprise.billing.cutoff;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.LocalDate;\nimport java.time.LocalTime;\nimport java.time.ZoneId;\nimport java.time.ZoneOffset;\nimport java.time.ZonedDateTime;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass BillingCutoffSchedulerTest {\n\n    @Test\n    void billingDateForCycleClampsAndReboundsFromAnchorDate() {\n        BillingCutoffScheduler scheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), ZoneId.of(\"UTC\")));\n        LocalDate anchor = LocalDate.of(2026, 1, 31);\n        assertThat(scheduler.billingDateForCycle(anchor, 0))\n            .as(\"cycle 0 stays on the anchor date\")\n            .isEqualTo(LocalDate.of(2026, 1, 31));\n        assertThat(scheduler.billingDateForCycle(anchor, 1))\n            .as(\"non-leap February clamps to day 28\")\n            .isEqualTo(LocalDate.of(2026, 2, 28));\n        assertThat(scheduler.billingDateForCycle(anchor, 2))\n            .as(\"March rebounds to day 31 from the original anchor\")\n            .isEqualTo(LocalDate.of(2026, 3, 31));\n        LocalDate leapAnchor = LocalDate.of(2028, 1, 31);\n        assertThat(scheduler.billingDateForCycle(leapAnchor, 1))\n            .as(\"leap February clamps to day 29\")\n            .isEqualTo(LocalDate.of(2028, 2, 29));\n        assertThat(scheduler.billingDateForCycle(leapAnchor, 2))\n            .as(\"leap March rebounds to day 31\")\n            .isEqualTo(LocalDate.of(2028, 3, 31));\n    }\n\n    @Test\n    void resolvesSpringGapLordHoweGapAndFallBackOverlapExplicitly() {\n        ZoneId nyZone = ZoneId.of(\"America/New_York\");\n        BillingCutoffScheduler nyScheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), nyZone));\n        ZonedDateTime nyGap = nyScheduler.resolveCutoff(LocalDate.of(2026, 3, 8), LocalTime.of(2, 30));\n        assertThat(nyGap)\n            .as(\"NY spring gap shifts 02:30 to 03:30 EDT\")\n            .isEqualTo(ZonedDateTime.parse(\"2026-03-08T03:30:00-04:00[America/New_York]\"));\n        assertThat(nyGap.getOffset())\n            .as(\"NY spring gap uses -04:00 offset\")\n            .isEqualTo(ZoneOffset.ofHours(-4));\n        assertThat(nyGap.toInstant())\n            .as(\"NY spring gap instant is 07:30Z\")\n            .isEqualTo(Instant.parse(\"2026-03-08T07:30:00Z\"));\n        ZoneId lordHoweZone = ZoneId.of(\"Australia/Lord_Howe\");\n        BillingCutoffScheduler lordHoweScheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), lordHoweZone));\n        ZonedDateTime lordHoweGap = lordHoweScheduler.resolveCutoff(LocalDate.of(2026, 10, 4), LocalTime.of(2, 15));\n        assertThat(lordHoweGap)\n            .as(\"Lord Howe 30-minute gap shifts 02:15 to 02:45 +11:00\")\n            .isEqualTo(ZonedDateTime.parse(\"2026-10-04T02:45:00+11:00[Australia/Lord_Howe]\"));\n        assertThat(lordHoweGap.getOffset())\n            .as(\"Lord Howe spring offset is +11:00\")\n            .isEqualTo(ZoneOffset.ofHours(11));\n        ZonedDateTime overlap = nyScheduler.resolveCutoff(LocalDate.of(2026, 11, 1), LocalTime.of(1, 30));\n        assertThat(overlap.getOffset())\n            .as(\"fall-back overlap selects later -05:00 offset\")\n            .isEqualTo(ZoneOffset.ofHours(-5));\n        assertThat(overlap.toInstant())\n            .as(\"fall-back overlap instant is 06:30Z\")\n            .isEqualTo(Instant.parse(\"2026-11-01T06:30:00Z\"));\n    }\n\n    @Test\n    void nextDailyRenewalKeepsWallClockAcrossFallBack() {\n        ZoneId nyZone = ZoneId.of(\"America/New_York\");\n        BillingCutoffScheduler scheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), nyZone));\n        ZonedDateTime previous = ZonedDateTime.parse(\"2026-10-31T09:00:00-04:00[America/New_York]\");\n        ZonedDateTime next = scheduler.nextDailyRenewal(previous);\n        assertThat(next.toLocalTime())\n            .as(\"wall-clock renewal time stays 09:00\")\n            .isEqualTo(LocalTime.of(9, 0));\n        assertThat(next.getOffset())\n            .as(\"next day uses standard -05:00 offset\")\n            .isEqualTo(ZoneOffset.ofHours(-5));\n        assertThat(Duration.between(previous.toInstant(), next.toInstant()))\n            .as(\"fall-back calendar day lasts 25 hours\")\n            .isEqualTo(Duration.ofHours(25));\n    }\n\n    @Test\n    void graceDeadlineIsStrictlyAfterCutoffPlusGrace() {\n        ZoneId nyZone = ZoneId.of(\"America/New_York\");\n        LocalDate billingDate = LocalDate.of(2026, 6, 15);\n        LocalTime cutoffTime = LocalTime.of(10, 0);\n        Duration grace = Duration.ofMinutes(15);\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-06-15T14:15:00Z\"), nyZone);\n        BillingCutoffScheduler scheduler = new BillingCutoffScheduler(clock);\n        assertThat(scheduler.isPastGraceDeadline(billingDate, cutoffTime, grace))\n            .as(\"exact deadline is not past\")\n            .isFalse();\n        clock.advance(Duration.ofNanos(1));\n        assertThat(scheduler.isPastGraceDeadline(billingDate, cutoffTime, grace))\n            .as(\"one nanosecond past deadline is past\")\n            .isTrue();\n    }\n\n    @Test\n    void todayInBillingZoneUsesInjectedClockAndZone() {\n        Instant anchor = Instant.parse(\"2020-02-29T01:30:00Z\");\n        BillingCutoffScheduler nyScheduler = new BillingCutoffScheduler(\n            MutableClock.of(anchor, ZoneId.of(\"America/New_York\")));\n        BillingCutoffScheduler aucklandScheduler = new BillingCutoffScheduler(\n            MutableClock.of(anchor, ZoneId.of(\"Pacific/Auckland\")));\n        assertThat(nyScheduler.todayInBillingZone())\n            .as(\"NY local date is still February 28\")\n            .isEqualTo(LocalDate.of(2020, 2, 28));\n        assertThat(aucklandScheduler.todayInBillingZone())\n            .as(\"Auckland local date is already February 29\")\n            .isEqualTo(LocalDate.of(2020, 2, 29));\n    }\n\n    @Test\n    void rejectsNegativeCycleIndexWithTypedException() {\n        BillingCutoffScheduler scheduler = new BillingCutoffScheduler(\n            MutableClock.of(Instant.parse(\"2026-01-01T00:00:00Z\"), ZoneId.of(\"UTC\")));\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> scheduler.billingDateForCycle(LocalDate.of(2026, 1, 31), -1),\n            \"negative cycle index is rejected\");\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "time_identity_determinism",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2"
+  }
+]
