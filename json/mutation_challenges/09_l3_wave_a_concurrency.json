@@ -161,5 +161,352 @@
     "archetype": "concurrency_vthreads",
     "capabilityTier": "in_sandbox_now",
     "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_cas_quota_ledger_epoch",
+    "slug": "kata-test-cas-quota-ledger-epoch",
+    "title": "KATA-TEST-44: Lock-Free CAS Quota Ledger Epoch",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-44",
+    "curriculumOrder": 44,
+    "badge": "⚛️ CAS Ledger",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, AtomicReference, CAS, CyclicBarrier",
+    "timeLimitMinutes": 45,
+    "shortDescription": "Тестирование lock-free CAS-регистра квоты: точные итоги под конкуренцией, отсутствие torn snapshot, ABA-защита epoch и валидация границ.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nВ пакете `com.enterprise.concurrency.quota` реализован **LockFreeQuotaLedger** — lock-free реестр квоты, который публикует неизменяемые снимки `Snapshot(available, reserved, epoch)` через `AtomicReference.compareAndSet`.\n\n**Наблюдаемый контракт:**\n- Конструктор `LockFreeQuotaLedger(long capacity)` отклоняет `capacity < 1` исключением `IllegalArgumentException`, а `capacity()` возвращает настроенную ёмкость.\n- `reserve(long amount)` при `amount <= 0` бросает `IllegalArgumentException`. При достатке квоты он атомарно уменьшает `available`, увеличивает `reserved` и `epoch` на 1; при нехватке возвращает `false` без изменения состояния. Под конкуренцией успешные резервы не теряются.\n- `release(long amount)` при `amount <= 0` бросает `IllegalArgumentException`, при `reserved < amount` — `IllegalStateException`; успешное освобождение увеличивает `available`, уменьшает `reserved` и строго увеличивает `epoch`.\n- `commitIfEpochMatches(long expectedEpoch, long amount)` при `amount <= 0` бросает `IllegalArgumentException`; коммит проходит только если текущий `epoch` равен ожидаемому и зарезервировано не меньше `amount`, иначе возвращает `false`. Успешный коммит уменьшает `reserved` и увеличивает `epoch`.\n- Любой снимок `snapshot()` согласован: `available >= 0`, `reserved >= 0`, и для операций reserve/release выполняется `available + reserved == capacity`. `epoch` защищает от ABA: устаревший epoch не должен принимать коммит после цикла reserve → release → reserve.\n\n### 🧪 Ваша цель\n\nВ `LockFreeQuotaLedgerTest.java` (JUnit 5 + AssertJ, без `Thread.sleep`) напишите тесты, покрывающие контракт и обнаруживающие его нарушения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Используйте `.as(...)`-описания и точные проверки значений: число успешных резервов, `available`, `reserved` и `epoch`.\n- Проверяйте валидацию через `assertThrows` с конкретными типами исключений и граничными входами `0` и `1`.\n- Для конкуренции применяйте `CyclicBarrier`/`CountDownLatch` с ограниченными таймаутами, а пул потоков обязательно завершайте в `finally` через `shutdownNow()` и `awaitTermination`.\n- Волна резервов должна проверять точные итоги при конкуренции, а не только отсутствие исключений. Наблюдатель должен проверять инвариант снимка на каждом сэмпле и завершаться по `AtomicBoolean`-флагу.\n- Для ABA-сценария выполните детерминированную последовательность reserve → release → reserve, сохраните старый epoch и убедитесь, что `commitIfEpochMatches` его отклоняет.\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5 и AssertJ-стабы песочницы.\n- Публичный API `LockFreeQuotaLedger` и запись `Snapshot` менять нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "content": "package com.enterprise.concurrency.quota;\n\nimport java.util.concurrent.atomic.AtomicReference;\n\n/**\n * Lock-free quota ledger publishing immutable snapshots through compare-and-set.\n * Every successful reserve, release, or commit advances the epoch monotonically.\n */\npublic final class LockFreeQuotaLedger {\n\n    public record Snapshot(long available, long reserved, long epoch) {}\n\n    private final long capacity;\n    private final AtomicReference<Snapshot> state;\n\n    public LockFreeQuotaLedger(long capacity) {\n        if (capacity < 1) {\n            throw new IllegalArgumentException(\"capacity must be at least 1\");\n        }\n        this.capacity = capacity;\n        this.state = new AtomicReference<>(new Snapshot(capacity, 0L, 0L));\n    }\n\n    public long capacity() {\n        return capacity;\n    }\n\n    public Snapshot snapshot() {\n        return state.get();\n    }\n\n    public long epoch() {\n        return state.get().epoch();\n    }\n\n    public boolean reserve(long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        while (true) {\n            Snapshot current = state.get();\n            if (current.available() < amount) {\n                return false;\n            }\n            Snapshot next = new Snapshot(\n                current.available() - amount,\n                current.reserved() + amount,\n                current.epoch() + 1\n            );\n            if (state.compareAndSet(current, next)) {\n                return true;\n            }\n        }\n    }\n\n    public void release(long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        while (true) {\n            Snapshot current = state.get();\n            if (current.reserved() < amount) {\n                throw new IllegalStateException(\"cannot release more than reserved\");\n            }\n            Snapshot next = new Snapshot(\n                current.available() + amount,\n                current.reserved() - amount,\n                current.epoch() + 1\n            );\n            if (state.compareAndSet(current, next)) {\n                return;\n            }\n        }\n    }\n\n    public boolean commitIfEpochMatches(long expectedEpoch, long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        while (true) {\n            Snapshot current = state.get();\n            if (current.epoch() != expectedEpoch || current.reserved() < amount) {\n                return false;\n            }\n            Snapshot next = new Snapshot(\n                current.available(),\n                current.reserved() - amount,\n                current.epoch() + 1\n            );\n            if (state.compareAndSet(current, next)) {\n                return true;\n            }\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/concurrency/quota/LockFreeQuotaLedgerTest.java",
+        "content": "package com.enterprise.concurrency.quota;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LockFreeQuotaLedgerTest {\n\n    @Test\n    void reservesAndReleasesSingleThreaded() {\n        LockFreeQuotaLedger ledger = new LockFreeQuotaLedger(10L);\n        assertThat(ledger.reserve(4L)).as(\"reserve within capacity succeeds\").isTrue();\n        assertThat(ledger.snapshot().available()).as(\"available drops after reserve\").isEqualTo(6L);\n        ledger.release(4L);\n        assertThat(ledger.snapshot().available()).as(\"available restores after release\").isEqualTo(10L);\n        assertThat(ledger.snapshot().reserved()).as(\"reserved returns to zero\").isZero();\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_qle_01_single_shot_cas",
+        "name": "SingleShotCompareAndSetMutator",
+        "description": "Drops the CAS retry loop in reserve(), so a contested attempt returns false while quota is still available.",
+        "mutatorType": "SingleShotCompareAndSetMutator",
+        "file": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "line": 40,
+        "riprStage": "RIPR_2",
+        "faultClass": "ATOMICITY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "        while (true) {",
+            "            Snapshot current = state.get();",
+            "            if (current.available() < amount) {",
+            "                return false;",
+            "            }",
+            "            Snapshot next = new Snapshot(",
+            "                current.available() - amount,",
+            "                current.reserved() + amount,",
+            "                current.epoch() + 1",
+            "            );",
+            "            if (state.compareAndSet(current, next)) {",
+            "                return true;",
+            "            }",
+            "        }"
+          ],
+          "added": [
+            "        Snapshot current = state.get();",
+            "        if (current.available() < amount) {",
+            "            return false;",
+            "        }",
+            "        Snapshot next = new Snapshot(",
+            "            current.available() - amount,",
+            "            current.reserved() + amount,",
+            "            current.epoch() + 1",
+            "        );",
+            "        return state.compareAndSet(current, next);"
+          ],
+          "baseSha": "c325f1b50e9b0b2e"
+        }
+      },
+      {
+        "id": "mutant_qle_02_non_atomic_set",
+        "name": "NonAtomicSetMutator",
+        "description": "Replaces compare-and-set with a plain state.set, losing concurrent reservations and epoch increments.",
+        "mutatorType": "NonAtomicSetMutator",
+        "file": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "line": 50,
+        "riprStage": "RIPR_2",
+        "faultClass": "ATOMICITY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 49,
+          "removed": [
+            "            if (state.compareAndSet(current, next)) {",
+            "                return true;",
+            "            }"
+          ],
+          "added": [
+            "            state.set(next);",
+            "            return true;"
+          ],
+          "baseSha": "c325f1b50e9b0b2e"
+        }
+      },
+      {
+        "id": "mutant_qle_03_check_then_act",
+        "name": "CheckThenActOversubscriptionMutator",
+        "description": "Checks availability once before the CAS retry loop and can oversubscribe past capacity.",
+        "mutatorType": "CheckThenActOversubscriptionMutator",
+        "file": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "line": 40,
+        "riprStage": "RIPR_3",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "        while (true) {",
+            "            Snapshot current = state.get();",
+            "            if (current.available() < amount) {",
+            "                return false;",
+            "            }"
+          ],
+          "added": [
+            "        if (state.get().available() < amount) {",
+            "            return false;",
+            "        }",
+            "        while (true) {",
+            "            Snapshot current = state.get();"
+          ],
+          "baseSha": "c325f1b50e9b0b2e"
+        }
+      },
+      {
+        "id": "mutant_qle_04_torn_snapshot",
+        "name": "TornSnapshotMutator",
+        "description": "Splits the immutable snapshot into separate atomic counters so observers can see torn available/reserved pairs.",
+        "mutatorType": "TornSnapshotMutator",
+        "file": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "line": 1,
+        "riprStage": "RIPR_4",
+        "faultClass": "VISIBILITY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 1,
+        "mutatedContent": "package com.enterprise.concurrency.quota;\n\nimport java.util.concurrent.atomic.AtomicLong;\n\n/**\n * Mutant: splits the immutable snapshot into independent atomic counters so\n * snapshot() can observe torn combinations of available and reserved.\n */\npublic final class LockFreeQuotaLedger {\n\n    public record Snapshot(long available, long reserved, long epoch) {}\n\n    private final long capacity;\n    private final AtomicLong available;\n    private final AtomicLong reserved;\n    private final AtomicLong epoch;\n\n    public LockFreeQuotaLedger(long capacity) {\n        if (capacity < 1) {\n            throw new IllegalArgumentException(\"capacity must be at least 1\");\n        }\n        this.capacity = capacity;\n        this.available = new AtomicLong(capacity);\n        this.reserved = new AtomicLong(0L);\n        this.epoch = new AtomicLong(0L);\n    }\n\n    public long capacity() {\n        return capacity;\n    }\n\n    public Snapshot snapshot() {\n        return new Snapshot(available.get(), reserved.get(), epoch.get());\n    }\n\n    public long epoch() {\n        return epoch.get();\n    }\n\n    public synchronized boolean reserve(long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        if (available.get() < amount) {\n            return false;\n        }\n        available.addAndGet(-amount);\n        reserved.addAndGet(amount);\n        epoch.incrementAndGet();\n        return true;\n    }\n\n    public synchronized void release(long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        if (reserved.get() < amount) {\n            throw new IllegalStateException(\"cannot release more than reserved\");\n        }\n        available.addAndGet(amount);\n        reserved.addAndGet(-amount);\n        epoch.incrementAndGet();\n    }\n\n    public synchronized boolean commitIfEpochMatches(long expectedEpoch, long amount) {\n        if (amount <= 0) {\n            throw new IllegalArgumentException(\"amount must be positive\");\n        }\n        if (epoch.get() != expectedEpoch || reserved.get() < amount) {\n            return false;\n        }\n        reserved.addAndGet(-amount);\n        epoch.incrementAndGet();\n        return true;\n    }\n}\n"
+      },
+      {
+        "id": "mutant_qle_05_aba_epoch_regression",
+        "name": "AbaEpochRegressionMutator",
+        "description": "Decrements the epoch on release, letting an ABA cycle return to a stale epoch and accept an old commit.",
+        "mutatorType": "AbaEpochRegressionMutator",
+        "file": "src/main/java/com/enterprise/concurrency/quota/LockFreeQuotaLedger.java",
+        "line": 68,
+        "riprStage": "RIPR_3",
+        "faultClass": "STALE_STATE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 67,
+          "removed": [
+            "                current.epoch() + 1"
+          ],
+          "added": [
+            "                current.epoch() - 1"
+          ],
+          "baseSha": "c325f1b50e9b0b2e"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/quota/LockFreeQuotaLedgerTest.java",
+        "content": "package com.enterprise.concurrency.quota;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.Arrays;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.CyclicBarrier;\nimport java.util.concurrent.ExecutionException;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport java.util.concurrent.atomic.AtomicReference;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass LockFreeQuotaLedgerTest {\n\n    @Test\n    void keepsExactCountsUnderContendedReserveWave() {\n        LockFreeQuotaLedger ledger = new LockFreeQuotaLedger(1000L);\n        CyclicBarrier start = new CyclicBarrier(8);\n        AtomicInteger successes = new AtomicInteger();\n        AtomicInteger failures = new AtomicInteger();\n        ExecutorService pool = Executors.newFixedThreadPool(8);\n        try {\n            Future<?>[] futures = new Future<?>[8];\n            for (int i = 0; i < futures.length; i++) {\n                futures[i] = pool.submit(() -> {\n                    await(start);\n                    for (int j = 0; j < 200; j++) {\n                        if (ledger.reserve(1L)) {\n                            successes.incrementAndGet();\n                        } else {\n                            failures.incrementAndGet();\n                        }\n                    }\n                    return null;\n                });\n            }\n            joinAll(futures);\n            LockFreeQuotaLedger.Snapshot snapshot = ledger.snapshot();\n            assertThat(successes.get()).as(\"exactly capacity single-unit reservations succeed\").isEqualTo(1000);\n            assertThat(failures.get()).as(\"remaining attempts fail once capacity is exhausted\").isEqualTo(600);\n            assertThat(snapshot.available()).as(\"all quota is reserved\").isZero();\n            assertThat(snapshot.reserved()).as(\"reserved amount equals capacity\").isEqualTo(1000L);\n            assertThat(snapshot.epoch()).as(\"each successful CAS advances epoch once\").isEqualTo(1000L);\n        } finally {\n            shutdown(pool);\n        }\n    }\n\n    @Test\n    void keepsSnapshotInvariantDuringConcurrentObserverPolling() {\n        long capacity = 1_000_000L;\n        LockFreeQuotaLedger ledger = new LockFreeQuotaLedger(capacity);\n        CyclicBarrier start = new CyclicBarrier(9);\n        CountDownLatch observerReady = new CountDownLatch(1);\n        AtomicBoolean writersDone = new AtomicBoolean(false);\n        AtomicReference<String> violation = new AtomicReference<>();\n        ExecutorService pool = Executors.newFixedThreadPool(9);\n        try {\n            Future<?> observer = pool.submit(() -> {\n                await(start);\n                observerReady.countDown();\n                while (!writersDone.get()) {\n                    LockFreeQuotaLedger.Snapshot snapshot = ledger.snapshot();\n                    if (snapshot.available() < 0 || snapshot.reserved() < 0\n                        || snapshot.available() + snapshot.reserved() != capacity) {\n                        violation.compareAndSet(null,\n                            \"torn snapshot: available=\" + snapshot.available()\n                                + \", reserved=\" + snapshot.reserved() + \", epoch=\" + snapshot.epoch());\n                        return null;\n                    }\n                }\n                return null;\n            });\n            Future<?>[] writers = new Future<?>[8];\n            for (int i = 0; i < writers.length; i++) {\n                writers[i] = pool.submit(() -> {\n                    await(start);\n                    for (int j = 0; j < 500; j++) {\n                        ledger.reserve(1L);\n                    }\n                    return null;\n                });\n            }\n            assertThat(await(observerReady)).as(\"observer starts polling before writers finish\").isTrue();\n            try {\n                joinAll(writers);\n            } finally {\n                writersDone.set(true);\n            }\n            join(observer);\n            assertThat(violation.get()).as(\"every snapshot must satisfy available + reserved == capacity\").isNull();\n            LockFreeQuotaLedger.Snapshot snapshot = ledger.snapshot();\n            assertThat(snapshot.reserved()).as(\"reserve wave reserved exact requested units\").isEqualTo(4000L);\n            assertThat(snapshot.available() + snapshot.reserved())\n                .as(\"final snapshot preserves total quota\")\n                .isEqualTo(capacity);\n        } finally {\n            writersDone.set(true);\n            shutdown(pool);\n        }\n    }\n\n    @Test\n    void rejectsStaleCommitAfterAbaEpochCycle() {\n        LockFreeQuotaLedger ledger = new LockFreeQuotaLedger(100L);\n        assertThat(ledger.reserve(10L)).as(\"first reservation succeeds\").isTrue();\n        long firstEpoch = ledger.snapshot().epoch();\n        ledger.release(10L);\n        assertThat(ledger.reserve(10L)).as(\"second reservation restores reserved amount\").isTrue();\n        LockFreeQuotaLedger.Snapshot beforeCommit = ledger.snapshot();\n        assertThat(ledger.commitIfEpochMatches(firstEpoch, 10L))\n            .as(\"stale epoch from before ABA cycle must be rejected\")\n            .isFalse();\n        assertThat(ledger.commitIfEpochMatches(beforeCommit.epoch(), 10L))\n            .as(\"current epoch commit succeeds\")\n            .isTrue();\n        LockFreeQuotaLedger.Snapshot afterCommit = ledger.snapshot();\n        assertThat(afterCommit.available()).as(\"commit leaves available quota unchanged\").isEqualTo(90L);\n        assertThat(afterCommit.reserved()).as(\"commit consumes the reservation\").isZero();\n        assertThat(afterCommit.epoch()).as(\"successful commit advances epoch\").isEqualTo(4L);\n    }\n\n    @Test\n    void preventsCheckThenActOversubscriptionAcrossWaves() {\n        int rounds = 24;\n        int threads = 8;\n        int capacity = 100;\n        int request = 20;\n        LockFreeQuotaLedger[] ledgers = new LockFreeQuotaLedger[rounds];\n        AtomicInteger[] successes = new AtomicInteger[rounds];\n        for (int r = 0; r < rounds; r++) {\n            ledgers[r] = new LockFreeQuotaLedger(capacity);\n            successes[r] = new AtomicInteger();\n        }\n        CyclicBarrier barrier = new CyclicBarrier(threads);\n        ExecutorService pool = Executors.newFixedThreadPool(threads);\n        try {\n            Future<?>[] workers = new Future<?>[threads];\n            for (int t = 0; t < threads; t++) {\n                workers[t] = pool.submit(() -> {\n                    for (int r = 0; r < rounds; r++) {\n                        await(barrier);\n                        if (ledgers[r].reserve(request)) {\n                            successes[r].incrementAndGet();\n                        }\n                        await(barrier);\n                    }\n                    return null;\n                });\n            }\n            joinAll(workers);\n            boolean withinCapacity = Arrays.stream(successes).allMatch(c -> c.get() <= 5);\n            boolean invariantsHold = Arrays.stream(ledgers).allMatch(ledger -> {\n                LockFreeQuotaLedger.Snapshot snapshot = ledger.snapshot();\n                return snapshot.available() >= 0 && snapshot.reserved() >= 0\n                    && snapshot.reserved() <= capacity\n                    && snapshot.available() + snapshot.reserved() == capacity;\n            });\n            assertThat(withinCapacity)\n                .as(\"at most five 20-unit reservations may succeed for capacity 100\")\n                .isTrue();\n            assertThat(invariantsHold)\n                .as(\"oversubscription must never produce negative available quota\")\n                .isTrue();\n        } finally {\n            shutdown(pool);\n        }\n    }\n\n    @Test\n    void validatesConstructorAndAmounBoundaries() {\n        LockFreeQuotaLedger ledger = new LockFreeQuotaLedger(10L);\n        IllegalArgumentException zeroCapacity = assertThrows(\n            IllegalArgumentException.class,\n            () -> new LockFreeQuotaLedger(0L),\n            \"capacity 0 must be rejected\");\n        assertThat(zeroCapacity).as(\"zero capacity names the boundary parameter\")\n            .hasMessageContaining(\"capacity\");\n        IllegalArgumentException reserveZero = assertThrows(\n            IllegalArgumentException.class,\n            () -> ledger.reserve(0L),\n            \"reserve 0 must be rejected\");\n        assertThat(reserveZero).as(\"zero reserve is rejected\").hasMessageContaining(\"amount\");\n        assertThrows(IllegalArgumentException.class, () -> ledger.release(0L), \"release 0 must be rejected\");\n        assertThrows(IllegalArgumentException.class,\n            () -> ledger.commitIfEpochMatches(0L, 0L), \"commit 0 must be rejected\");\n        assertThrows(IllegalStateException.class, () -> ledger.release(1L),\n            \"releasing more than reserved must be rejected\");\n        ledger.reserve(5L);\n        assertThat(ledger.snapshot().available()).as(\"available reflects reserved boundary\").isEqualTo(5L);\n    }\n    private static void await(CyclicBarrier barrier) {\n        try {\n            barrier.await(2, TimeUnit.SECONDS);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            throw new AssertionError(\"barrier wait interrupted\", e);\n        } catch (TimeoutException e) {\n            throw new AssertionError(\"barrier timed out\", e);\n        } catch (Exception e) {\n            throw new AssertionError(\"barrier failed\", e);\n        }\n    }\n\n    private static boolean await(CountDownLatch latch) {\n        try {\n            return latch.await(2, TimeUnit.SECONDS);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            throw new AssertionError(\"latch wait interrupted\", e);\n        }\n    }\n\n    private static void join(Future<?> future) {\n        try {\n            future.get(2, TimeUnit.SECONDS);\n        } catch (TimeoutException e) {\n            future.cancel(true);\n            throw new AssertionError(\"concurrent task timed out\", e);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            throw new AssertionError(\"concurrent task interrupted\", e);\n        } catch (ExecutionException e) {\n            Throwable cause = e.getCause();\n            if (cause instanceof AssertionError error) {\n                throw error;\n            }\n            if (cause instanceof RuntimeException runtime) {\n                throw runtime;\n            }\n            throw new AssertionError(\"concurrent task failed\", cause);\n        }\n    }\n\n    private static void joinAll(Future<?>[] futures) {\n        RuntimeException failure = null;\n        for (Future<?> future : futures) {\n            try {\n                join(future);\n            } catch (RuntimeException error) {\n                if (failure == null) failure = error;\n            }\n        }\n        if (failure != null) throw failure;\n    }\n\n    private static void shutdown(ExecutorService pool) {\n        pool.shutdownNow();\n        try {\n            pool.awaitTermination(2, TimeUnit.SECONDS);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n        }\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "concurrency_vthreads",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_hexagonal_bytecode_fitness",
+    "slug": "kata-test-hexagonal-bytecode-fitness",
+    "title": "KATA-TEST-45: Hexagonal Bytecode Fitness Suite",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-45",
+    "curriculumOrder": 45,
+    "badge": "🏛️ Fitness Functions",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, ArchUnit stubs, bytecode fitness functions",
+    "timeLimitMinutes": 50,
+    "shortDescription": "Тестирование архитектуры по байткоду: onion-слои, циклы вертикальных срезов, инкапсуляция internal, запрет wall-clock, field injection и изменяемых доменных DTO.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nМодульный монолит в пакете `com.arena.shop` разделён на гексагональные слои и вертикальные срезы: `orders` (`domain`, `application`, `adapter.web`, `adapter.db`), `billing` (`api`, `internal`) и `shipping` (`internal`). В домене есть `OrderId` и `OrderReceipt` (records) и сервис `OrderPolicy` с внедрённым `Clock`.\n\n**Наблюдаемый контракт архитектуры и поведения:**\n- Слой `orders.domain` не зависит от `orders.application` и адаптеров; адаптеры `web` и `db` не зависят друг от друга. Нарушение должно ловиться по байткоду, включая вызовы внутри лямбд.\n- Вертикальные срезы `orders`, `billing`, `shipping` ацикличны; классы одного среза не должны зависеть от `internal`-пакетов другого среза.\n- Код в `orders.domain` не вызывает `Instant.now()` без аргумента и `System.currentTimeMillis()`: время берётся только из внедрённого `Clock`. `OrderPolicy.approve` использует `Instant.now(clock)`.\n- Запрещена field injection (`@Autowired`/`@Inject`/`@Resource`/`@Value` на полях) и `@Transactional` на веб-контроллерах.\n- Доменные value-типы (`OrderId`, `OrderReceipt`) являются `record`, либо имеют только `private final` поля; `OrderReceipt` неизменяем.\n- Поведение: `OrderPolicy.approve(orderId, cents)` отклоняет `null`/`пустой orderId` и `cents <= 0` через `IllegalArgumentException`; `PlaceOrderUseCase.place` одобряет заказ с временем из `Clock` и сохраняет чек в `OrderRepository`.\n\n### 🧪 Ваша цель\n\nВ `FitnessArchitectureTest.java` (JUnit 5, AssertJ, Mockito, ArchUnit-стабы песочницы) напишите fitness-тесты архитектуры и поведения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Импортируйте только production-классы через `ClassFileImporter` с `ImportOption.Predefined.DO_NOT_INCLUDE_TESTS` и `importPackages(\"com.arena.shop\")`, без `importClasspath()`.\n- Проверяйте правила через `Architectures.onionArchitecture()`, `SlicesRuleDefinition`, кастомные `ArchCondition<JavaClass>` по `getMethodCallsFromSelf()` и `getFields()`, а также `GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION`.\n- Для архитектурных проверок используйте `.check(classes)`; для валидации поведения — `assertThrows` с конкретными исключениями и граничными входами `0`/`1`.\n- Проверьте поведение с `Clock.fixed(...)`, моком `OrderRepository` и `verify(repository).save(receipt)`; сравнивайте поля чека через `assertThat` с `.as(...)`.\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы, Mockito-стабы и ArchUnit-стабы песочницы.\n- Производственные классы и их публичный API менять нельзя; новые JAR/зависимости не добавляются.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/arena/shop/orders/domain/OrderId.java",
+        "content": "package com.arena.shop.orders.domain;\n\npublic record OrderId(String value) {\n    public OrderId {\n        if (value == null || value.isBlank()) {\n            throw new IllegalArgumentException(\"order id must not be blank\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/domain/OrderReceipt.java",
+        "content": "package com.arena.shop.orders.domain;\n\nimport java.time.Instant;\n\npublic record OrderReceipt(OrderId orderId, long cents, Instant approvedAt) {}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/domain/OrderPolicy.java",
+        "content": "package com.arena.shop.orders.domain;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\n\npublic final class OrderPolicy {\n    private final Clock clock;\n\n    public OrderPolicy(Clock clock) {\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n    }\n\n    public OrderReceipt approve(OrderId orderId, long cents) {\n        Objects.requireNonNull(orderId, \"orderId\");\n        if (cents <= 0) {\n            throw new IllegalArgumentException(\"cents must be positive\");\n        }\n        Instant approvedAt = Instant.now(clock);\n        return new OrderReceipt(orderId, cents, approvedAt);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/application/OrderRepository.java",
+        "content": "package com.arena.shop.orders.application;\n\nimport com.arena.shop.orders.domain.OrderReceipt;\n\npublic interface OrderRepository {\n    void save(OrderReceipt receipt);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/application/PlaceOrderUseCase.java",
+        "content": "package com.arena.shop.orders.application;\n\nimport com.arena.shop.orders.domain.OrderId;\nimport com.arena.shop.orders.domain.OrderPolicy;\nimport com.arena.shop.orders.domain.OrderReceipt;\nimport java.util.Objects;\n\npublic final class PlaceOrderUseCase {\n    private final OrderPolicy policy;\n    private final OrderRepository repository;\n\n    public PlaceOrderUseCase(OrderPolicy policy, OrderRepository repository) {\n        this.policy = Objects.requireNonNull(policy, \"policy\");\n        this.repository = Objects.requireNonNull(repository, \"repository\");\n    }\n\n    public OrderReceipt place(String orderId, long cents) {\n        OrderReceipt receipt = policy.approve(new OrderId(orderId), cents);\n        repository.save(receipt);\n        return receipt;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/adapter/db/JdbcOrderRepository.java",
+        "content": "package com.arena.shop.orders.adapter.db;\n\nimport com.arena.shop.orders.application.OrderRepository;\nimport com.arena.shop.orders.domain.OrderReceipt;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic final class JdbcOrderRepository implements OrderRepository {\n    private final List<OrderReceipt> saved = new ArrayList<>();\n\n    public JdbcOrderRepository() {}\n\n    @Override\n    public void save(OrderReceipt receipt) {\n        saved.add(receipt);\n    }\n\n    public int count() {\n        return saved.size();\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/orders/adapter/web/OrderController.java",
+        "content": "package com.arena.shop.orders.adapter.web;\n\nimport com.arena.shop.orders.application.PlaceOrderUseCase;\nimport com.arena.shop.orders.domain.OrderReceipt;\n\npublic final class OrderController {\n    private final PlaceOrderUseCase useCase;\n\n    public OrderController(PlaceOrderUseCase useCase) {\n        this.useCase = useCase;\n    }\n\n    public OrderReceipt place(String orderId, long cents) {\n        return useCase.place(orderId, cents);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/billing/api/BillingFacade.java",
+        "content": "package com.arena.shop.billing.api;\n\npublic interface BillingFacade {\n    String invoiceId(String orderId);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/billing/internal/LedgerClient.java",
+        "content": "package com.arena.shop.billing.internal;\n\nimport com.arena.shop.billing.api.BillingFacade;\n\npublic final class LedgerClient implements BillingFacade {\n    public LedgerClient() {}\n\n    @Override\n    public String invoiceId(String orderId) {\n        return \"inv-\" + orderId;\n    }\n\n    public String post(String orderId) {\n        return invoiceId(orderId);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/arena/shop/shipping/internal/DispatchJob.java",
+        "content": "package com.arena.shop.shipping.internal;\n\nimport com.arena.shop.billing.api.BillingFacade;\nimport java.util.Objects;\n\npublic final class DispatchJob {\n    private final BillingFacade billing;\n\n    public DispatchJob(BillingFacade billing) {\n        this.billing = Objects.requireNonNull(billing, \"billing\");\n    }\n\n    public String label(String orderId) {\n        return staticLabel(orderId) + \":\" + billing.invoiceId(orderId);\n    }\n\n    public static String staticLabel(String orderId) {\n        return \"ship-\" + orderId;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/arena/shop/FitnessArchitectureTest.java",
+        "content": "package com.arena.shop;\n\nimport com.arena.shop.orders.domain.OrderId;\nimport com.arena.shop.orders.domain.OrderPolicy;\nimport com.arena.shop.orders.domain.OrderReceipt;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass FitnessArchitectureTest {\n\n    @Test\n    void approvesOrderWithPolicy() {\n        Clock clock = Clock.fixed(Instant.parse(\"2026-01-02T03:04:05Z\"), ZoneOffset.UTC);\n        OrderReceipt receipt = new OrderPolicy(clock).approve(new OrderId(\"ord-1\"), 1500L);\n        assertThat(receipt.orderId()).as(\"receipt keeps the order id\").isEqualTo(new OrderId(\"ord-1\"));\n        assertThat(receipt.cents()).as(\"receipt keeps the amount\").isEqualTo(1500L);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_hbf_01_lambda_layer_breach",
+        "name": "LambdaLayerBreachMutator",
+        "description": "Adds a lambda inside OrderPolicy.approve that directly constructs and persists through JdbcOrderRepository, breaching the domain boundary in synthetic bytecode.",
+        "mutatorType": "LambdaLayerBreachMutator",
+        "file": "src/main/java/com/arena/shop/orders/domain/OrderPolicy.java",
+        "line": 20,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARCHITECTURE_BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 19,
+          "removed": [],
+          "added": [
+            "        Runnable audit = () -> new com.arena.shop.orders.adapter.db.JdbcOrderRepository()",
+            "            .save(new OrderReceipt(orderId, cents, approvedAt));",
+            "        audit.run();"
+          ],
+          "baseSha": "733fef5f09f9a8cb"
+        }
+      },
+      {
+        "id": "mutant_hbf_02_slice_cycle",
+        "name": "CrossSliceCycleMutator",
+        "description": "Adds a call from billing.internal.LedgerClient into shipping.internal.DispatchJob, closing a billing-shipping cycle through BillingFacade.",
+        "mutatorType": "CrossSliceCycleMutator",
+        "file": "src/main/java/com/arena/shop/billing/internal/LedgerClient.java",
+        "line": 16,
+        "riprStage": "RIPR_3",
+        "faultClass": "ARCHITECTURE_CYCLE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 15,
+          "removed": [],
+          "added": [
+            "",
+            "    public String dispatchReference(String orderId) {",
+            "        return com.arena.shop.shipping.internal.DispatchJob.staticLabel(orderId);",
+            "    }"
+          ],
+          "baseSha": "6d1b82a8172f83bf"
+        }
+      },
+      {
+        "id": "mutant_hbf_03_wall_clock_in_domain",
+        "name": "DomainWallClockMutator",
+        "description": "Replaces the injected Clock call with zero-arg Instant.now(), introducing hidden wall-clock dependence in the domain layer.",
+        "mutatorType": "DomainWallClockMutator",
+        "file": "src/main/java/com/arena/shop/orders/domain/OrderPolicy.java",
+        "line": 19,
+        "riprStage": "RIPR_3",
+        "faultClass": "NON_DETERMINISM",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 18,
+          "removed": [
+            "        Instant approvedAt = Instant.now(clock);"
+          ],
+          "added": [
+            "        Instant approvedAt = Instant.now();"
+          ],
+          "baseSha": "733fef5f09f9a8cb"
+        }
+      },
+      {
+        "id": "mutant_hbf_04_field_injection",
+        "name": "FieldInjectionMutator",
+        "description": "Adds an @Autowired OrderRepository field to PlaceOrderUseCase, violating constructor-injection and framework-boundary rules.",
+        "mutatorType": "FieldInjectionMutator",
+        "file": "src/main/java/com/arena/shop/orders/application/PlaceOrderUseCase.java",
+        "line": 9,
+        "riprStage": "RIPR_2",
+        "faultClass": "FRAMEWORK_BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 8,
+          "removed": [],
+          "added": [
+            "    @org.springframework.beans.factory.annotation.Autowired",
+            "    private OrderRepository auditRepository;"
+          ],
+          "baseSha": "ad271ad447d704c3"
+        }
+      },
+      {
+        "id": "mutant_hbf_05_mutable_receipt",
+        "name": "MutableDomainDtoMutator",
+        "description": "Replaces the OrderReceipt record with a mutable class exposing non-final fields and a setter.",
+        "mutatorType": "MutableDomainDtoMutator",
+        "file": "src/main/java/com/arena/shop/orders/domain/OrderReceipt.java",
+        "line": 1,
+        "riprStage": "RIPR_3",
+        "faultClass": "IMMUTABILITY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 1,
+        "mutatedContent": "package com.arena.shop.orders.domain;\n\nimport java.time.Instant;\n\npublic final class OrderReceipt {\n    private OrderId orderId;\n    private long cents;\n    private Instant approvedAt;\n\n    public OrderReceipt(OrderId orderId, long cents, Instant approvedAt) {\n        this.orderId = orderId;\n        this.cents = cents;\n        this.approvedAt = approvedAt;\n    }\n\n    public OrderId orderId() {\n        return orderId;\n    }\n\n    public long cents() {\n        return cents;\n    }\n\n    public Instant approvedAt() {\n        return approvedAt;\n    }\n\n    public void setCents(long cents) {\n        this.cents = cents;\n    }\n}\n"
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/arena/shop/FitnessArchitectureTest.java",
+        "content": "package com.arena.shop;\n\nimport com.arena.shop.orders.application.OrderRepository;\nimport com.arena.shop.orders.application.PlaceOrderUseCase;\nimport com.arena.shop.orders.domain.OrderId;\nimport com.arena.shop.orders.domain.OrderPolicy;\nimport com.arena.shop.orders.domain.OrderReceipt;\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaField;\nimport com.tngtech.archunit.core.domain.JavaMethodCall;\nimport com.tngtech.archunit.core.domain.JavaModifier;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.core.importer.ImportOption;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport com.tngtech.archunit.library.Architectures;\nimport com.tngtech.archunit.library.GeneralCodingRules;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.springframework.transaction.annotation.Transactional;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport java.util.Objects;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verify;\n\nclass FitnessArchitectureTest {\n\n    @Test\n    void domainDoesNotLeakIntoAdaptersOrApplication() {\n        JavaClasses classes = imported();\n        Architectures.onionArchitecture()\n            .domainModels(\"com.arena.shop.orders.domain..\")\n            .applicationServices(\"com.arena.shop.orders.application..\")\n            .adapter(\"web\", \"com.arena.shop.orders.adapter.web..\")\n            .adapter(\"db\", \"com.arena.shop.orders.adapter.db..\")\n            .because(\"domain and application must not depend on adapters\")\n            .check(classes);\n        assertThat(classes.size()).as(\"production classes were imported from bytecode\").isGreaterThan(0);\n    }\n\n    @Test\n    void slicesAreAcyclicAndInternalPackagesStayEncapsulated() {\n        JavaClasses classes = imported();\n        SlicesRuleDefinition.slices()\n            .matching(\"com.arena.shop.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .because(\"vertical slices must form a DAG\")\n            .check(classes);\n        classes()\n            .that()\n            .resideInAPackage(\"com.arena.shop..\")\n            .should(internalEncapsulation())\n            .because(\"internal packages are slice-private\")\n            .check(classes);\n    }\n\n    @Test\n    void domainUsesInjectedClockOnly() {\n        JavaClasses classes = imported();\n        classes()\n            .that()\n            .resideInAPackage(\"com.arena.shop.orders.domain..\")\n            .should(noDomainWallClock())\n            .because(\"domain determinism requires an injected Clock\")\n            .check(classes);\n    }\n\n    @Test\n    void noFieldInjectionAndWebControllersAreNotTransactional() {\n        JavaClasses classes = imported();\n        GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION.check(classes);\n        assertThat(classes.size()).as(\"production classes were imported for injection rules\").isGreaterThan(0);\n        noClasses()\n            .that()\n            .resideInAPackage(\"com.arena.shop.orders.adapter.web..\")\n            .should()\n            .beAnnotatedWith(Transactional.class)\n            .because(\"transaction boundaries belong in application services\")\n            .check(classes);\n    }\n\n    @Test\n    void domainValueTypesAreImmutable() {\n        JavaClasses classes = imported();\n        classes()\n            .that()\n            .resideInAPackage(\"com.arena.shop.orders.domain..\")\n            .should(immutableDomainValues())\n            .because(\"domain value objects must be records or private final classes\")\n            .check(classes);\n    }\n\n    @Test\n    void approvesWithFixedClockAndPersistsReceipt() {\n        Instant fixed = Instant.parse(\"2026-01-02T03:04:05Z\");\n        OrderRepository repository = mock(OrderRepository.class);\n        PlaceOrderUseCase useCase = new PlaceOrderUseCase(\n            new OrderPolicy(Clock.fixed(fixed, ZoneOffset.UTC)),\n            repository\n        );\n        OrderReceipt receipt = useCase.place(\"ord-42\", 1500L);\n        assertThat(receipt.orderId()).as(\"receipt keeps the order id\").isEqualTo(new OrderId(\"ord-42\"));\n        assertThat(receipt.cents()).as(\"receipt keeps the approved amount\").isEqualTo(1500L);\n        assertThat(receipt.approvedAt()).as(\"receipt uses the injected fixed clock\").isEqualTo(fixed);\n        verify(repository).save(receipt);\n    }\n\n    @Test\n    void rejectsBlankOrderIdAndNonPositiveAmount() {\n        OrderPolicy policy = new OrderPolicy(Clock.fixed(Instant.parse(\"2026-01-02T03:04:05Z\"), ZoneOffset.UTC));\n        IllegalArgumentException blankId = assertThrows(\n            IllegalArgumentException.class,\n            () -> new OrderId(\"   \"),\n            \"blank order id must be rejected\");\n        assertThat(blankId).as(\"blank id error names the order id\").hasMessageContaining(\"order id\");\n        IllegalArgumentException zeroCents = assertThrows(\n            IllegalArgumentException.class,\n            () -> policy.approve(new OrderId(\"ord-1\"), 0L),\n            \"zero cents must be rejected\");\n        assertThat(zeroCents).as(\"non-positive amount error names cents\").hasMessageContaining(\"cents\");\n    }\n\n    private static JavaClasses imported() {\n        return new ClassFileImporter()\n            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)\n            .importPackages(\"com.arena.shop\");\n    }\n\n    private static ArchCondition<JavaClass> noDomainWallClock() {\n        return new ArchCondition<>(\"not call zero-argument Instant.now() or System.currentTimeMillis()\") {\n            @Override\n            public void check(JavaClass item, ConditionEvents events) {\n                for (JavaMethodCall call : item.getMethodCallsFromSelf()) {\n                    boolean zeroArgInstant = \"java.time.Instant\".equals(call.getTargetOwnerName())\n                        && \"now\".equals(call.getName())\n                        && \"()Ljava/time/Instant;\".equals(call.getDescriptor());\n                    boolean systemClock = \"java.lang.System\".equals(call.getTargetOwnerName())\n                        && \"currentTimeMillis\".equals(call.getName());\n                    if (zeroArgInstant || systemClock) {\n                        events.add(SimpleConditionEvent.violated(item,\n                            \"Class <\" + item.getName() + \"> calls wall clock \" + call.describe()));\n                    }\n                }\n            }\n        };\n    }\n\n    private static ArchCondition<JavaClass> immutableDomainValues() {\n        return new ArchCondition<>(\"be a record or expose only private final instance fields\") {\n            @Override\n            public void check(JavaClass item, ConditionEvents events) {\n                if (item.isRecord()) {\n                    return;\n                }\n                for (JavaField field : item.getFields()) {\n                    if (field.getModifiers().contains(JavaModifier.STATIC)\n                        || field.getModifiers().contains(JavaModifier.SYNTHETIC)) {\n                        continue;\n                    }\n                    boolean privateFinal = field.getModifiers().contains(JavaModifier.PRIVATE)\n                        && field.getModifiers().contains(JavaModifier.FINAL);\n                    if (!privateFinal) {\n                        events.add(SimpleConditionEvent.violated(item,\n                            \"Class <\" + item.getName() + \"> exposes mutable field <\" + field.getName() + \">\"));\n                    }\n                }\n            }\n        };\n    }\n\n    private static ArchCondition<JavaClass> internalEncapsulation() {\n        return new ArchCondition<>(\"not depend on another slice's internal package\") {\n            @Override\n            public void check(JavaClass item, ConditionEvents events) {\n                String sourceSlice = sliceOf(item.getPackageName());\n                if (sourceSlice == null) {\n                    return;\n                }\n                for (String dependency : item.getDirectDependencyNames()) {\n                    String targetPackage = packageOf(dependency);\n                    String targetSlice = sliceOf(targetPackage);\n                    if (targetSlice != null && !targetSlice.equals(sourceSlice)\n                        && targetPackage.contains(\".internal\")) {\n                        events.add(SimpleConditionEvent.violated(item,\n                            \"Class <\" + item.getName() + \"> depends on internal class <\" + dependency + \">\"));\n                    }\n                }\n            }\n        };\n    }\n\n    private static String sliceOf(String packageName) {\n        String prefix = \"com.arena.shop.\";\n        if (packageName == null || !packageName.startsWith(prefix)) {\n            return null;\n        }\n        String rest = packageName.substring(prefix.length());\n        int dot = rest.indexOf('.');\n        return dot > 0 ? rest.substring(0, dot) : rest;\n    }\n\n    private static String packageOf(String className) {\n        int dot = className.lastIndexOf('.');\n        return dot > 0 ? className.substring(0, dot) : \"\";\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "concurrency_vthreads",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2"
   }
 ]
