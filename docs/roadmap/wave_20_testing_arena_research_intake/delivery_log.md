@@ -119,3 +119,37 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
   61/61 PASS, baseline equivalence 42/42; remote CI success; no flaky/timeout
   events in this batch.
 - Log appended: 2026-12-23 after green CI run `51419230889` on `1e86e9d`.
+
+### 2026-12-23 - Wave A Stream C: T38 (#330) (TST-62, TST-63) + Spec 77 latency amendment
+- Ticket: T38 (#330)
+- Katas: TST-62 `kata_test_audit_overmocking_payout` (package
+  `com.enterprise.payout.orchestrator`), TST-63 `kata_test_rotten_green_order_fsm`
+  (package `com.enterprise.order.fsm`), both shard 13 `test_adequacy_review` /
+  `review_repair` / `generic_stub_enhancement`
+- Commits: `09b0f06` TST-62; `aa2f92f` TST-63; `585f8c0` fix(testing) Spec 77
+  latency budget normalized per mutant (0.5 ms x mutantCount / 162 = 0.8241 ms
+  at 267 mutants; owner-approved dated amendment, no decoder/measurement/threshold
+  change)
+- Remote CI: ai-verify.yml run `51450896103` - green on `585f8c0` (job
+  `158991806398`; full `Quality Gate & Invariant Tests` success). Latency
+  `0.7781 ms` (2.91 us/mutant, target `<= 0.8241 ms`, met=true), ALL PROOFS
+  PASSED, golden 63/63, authoring 30/30.
+- Issue closed: #330
+- Deviations / decisions: T38/T39 non-goal "no threshold changes" was explicitly
+  overridden by the owner after three consecutive CI failures on `aa2f92f` that
+  failed ONLY at the absolute 0.5 ms latency bound (0.7982 / 0.5783 / 0.6564 ms;
+  2.17-2.99 us/mutant) while every structural proof, golden 63/63 and authoring
+  30/30 stayed green. Root cause: 0.5 ms was calibrated at 162 mutants
+  (`0.3563 ms` = 2.2 us/mutant) and implies <=1.87 us/mutant at 267 mutants,
+  below GitHub runner variance; scaling by mutant count preserves the T10
+  per-mutant rate. Baseline snapshots still intentionally remain at 42 until
+  T39; legacy 42 stay `legacy_percentage`; registry appended through `2.77`.
+  TST-62 starter 26.25% / TST-63 starter 30%, golden 100%; expected starter
+  defects only `DO_NOT_MOCK_VALUE_OR_COLLECTION@...IdempotentPayoutOrchestratorTest.java:24`
+  and `CONSTANT_TAUTOLOGY@...OrderStateMachineTest.java:29`, logged via the
+  calibrated review_repair starter exemption; golden has 0 ERROR/0 warnings and
+  kill matrices are ideal exclusive antichains (witness kills all 5 explicitly).
+- Metrics: local kill-matrix ideal, authoring gates 30/30 PASS, golden gate
+  63/63 PASS, baseline equivalence 42/42; competing rework count 3 (CI-only
+  latency failures, root-caused and fixed by the amendment); remote CI success.
+- Log appended: 2026-12-23 after green CI run `51450896103` on `585f8c0`.
