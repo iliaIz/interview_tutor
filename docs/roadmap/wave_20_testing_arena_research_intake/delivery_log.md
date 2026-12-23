@@ -37,3 +37,35 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Docs only (no CI dispatched): playbook + this log + pointers in README and
   AGENTS.md; owner-approved plan for T29–T39.
 - No code, kata, baseline or registry changes.
+
+### 2026-12-23 — Wave A Stream A+B batch: T29–T33 (+ deterministic kill-matrix fixes)
+- Tickets: T29 (#321), T30 (#322), T31 (#323), T32 (#324), T33 (#325)
+- Katas: TST-44 `kata_test_cas_quota_ledger_epoch`, TST-45
+  `kata_test_hexagonal_bytecode_fitness`, TST-46
+  `kata_test_vthread_worker_coordinator`, TST-47 `kata_test_billing_cutoff_dst`,
+  TST-48 `kata_test_monotonic_uuid_v7`, TST-49
+  `kata_test_idempotent_outbox_relay`, TST-50
+  `kata_test_idempotent_ledger_dispatcher`, TST-51
+  `kata_test_doanswer_batch_snapshot`, TST-52 `kata_test_webhook_callback_chain`,
+  TST-53 `kata_test_strict_routing_policy`
+- Commits: `a3cf040` T29 TST-44/TST-45; `4f62bd3` T30 TST-46/TST-47;
+  `3c3ce34` T31 TST-48/TST-49; `21d3de9` T32 TST-50/TST-51; `a23a222` T33
+  TST-52/TST-53; `33d7d21` fix(T30) TST-44 CAS mutant contention windows;
+  `6261abb` fix(testing) TST-46/TST-48 weak kill-matrix determinism
+- Remote CI: ai-verify.yml run `51405096614` — green on `6261abb` (9m57s;
+  full workflow `Quality Gate & Invariant Tests` success). Earlier runs:
+  `51389155580` failed on `3c3ce34` (TST-44 golden score 72, M1/M3 survived);
+  `51400881468` failed on `a23a222` (TST-46/TST-48 kill-matrix dominance);
+  both fixed before the green anchor run.
+- Issues closed: #321–#325
+- Deviations / decisions: baseline snapshots intentionally remain at 42 until
+  T39; registry appended through `2.74`. TST-46/TST-48 kill matrices were made
+  deterministic on 2-core CI (barrier/return coordination and bounded
+  contention windows) without threshold or gate weakening.
+- Metrics: authoring time not captured; competing rework count 2 (CI-only
+  determinism failures); local sanity + batch integration green before push
+  (authoring gates 20/20, mutation challenges 53 katas/217 mutants, golden gate
+  53/53 + baseline equivalence 42/42, scanner 53 suites 0 ERROR, frontend
+  catalog contract shards=11/total=53 and production build); remote CI 9m57s
+  success; flaky/timeout events 2 (both determinism-only, fixed).
+- Log appended: 2026-12-23 after green CI run `51405096614` on `6261abb`.
