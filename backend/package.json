@@ -51,6 +51,10 @@
     "pretest:live:tool-isolation": "npm run build",
     "test:live:tool-isolation": "node tests/test_live_tool_silence_isolation.js && node tests/test_spec37_deadair_mutex_resumption.js && node tests/test_live_tool_executor_workspace.js && node tests/test_live_ground_truth_and_telemetry.js",
     "verify-hygiene": "ts-node ../scripts/verify_file_hygiene.ts",
+    "verify:local": "node src/scripts/verifyLocal.js",
+    "verify:mutation:local": "node src/scripts/verifyLocal.js --profile mutation",
+    "verify:voice:local": "node src/scripts/verifyLocal.js --profile voice",
+    "verify:catalog:local": "node src/scripts/verifyLocal.js --profile catalog",
     "test:hr": "node tests/test_hr_routes.js && node tests/test_hr_simulator_engine.js && node tests/test_hr_acoustic_canary.js",
     "pretest:companies": "npm run build",
     "test:companies": "node tests/test_company_profile_schema.js && node tests/test_company_readiness_repo.js && node tests/test_sql_challenges_catalog.js && node tests/test_sql_submissions_routes.js"

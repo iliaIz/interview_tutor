@@ -142,6 +142,7 @@ jobs:
           node tests/test_sandbox_runner.js
           node tests/test_evaluation_core_counters.js
           node tests/test_sandbox_build_daemon_lifecycle.js
+          node tests/test_verify_local.js
 
       - name: Run Practice LLD Resilience & Fault-Injection Tests
         working-directory: backend
