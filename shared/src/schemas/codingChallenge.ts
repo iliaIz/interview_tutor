@@ -89,18 +89,56 @@ export const JavaIdiomRequirementsSchema = Type.Object({
 });
 export type JavaIdiomRequirements = Static<typeof JavaIdiomRequirementsSchema>;
 
-export const ChallengeMutantSchema = Type.Object({
+/**
+ * Spec 77 §4.1: compact line-hunk v1 mutant patch.
+ * `baseSha` is the first 16 lowercase hex chars of SHA-256(UTF-8(base)).
+ */
+export interface MutantPatchV1 {
+  start: number;
+  removed: string[];
+  added: string[];
+  baseSha: string;
+}
+
+export const MutantPatchSchema = Type.Object({
+  start: Type.Integer({ minimum: 0 }),
+  removed: Type.Array(Type.String()),
+  added: Type.Array(Type.String()),
+  baseSha: Type.String({ pattern: '^[0-9a-f]{16}$' })
+});
+
+const ChallengeMutantBaseProperties = {
   id: Type.String({ minLength: 1 }),
   name: Type.String({ minLength: 1 }),
   description: Type.Optional(Type.String()),
   mutatorType: Type.Optional(Type.String()),
   file: Type.String({ minLength: 1 }),
   line: Type.Number(),
-  mutatedContent: Type.String(),
   riprStage: Type.Optional(Type.String()),
   faultClass: Type.Optional(Type.String()),
   expectedKillMode: Type.Optional(Type.String())
-});
+};
+
+/**
+ * Spec 77 §4.1: exactly one representation per mutant.
+ * - legacy full-compilation-unit `mutatedContent` (formatVersion 1 or absent)
+ * - compact `patch` (formatVersion 2 or absent)
+ * Both/neither and inconsistent formatVersion fail schema validation.
+ */
+export const ChallengeMutantSchema = Type.Union([
+  Type.Object({
+    ...ChallengeMutantBaseProperties,
+    formatVersion: Type.Optional(Type.Literal(1)),
+    mutatedContent: Type.String(),
+    patch: Type.Optional(Type.Never())
+  }),
+  Type.Object({
+    ...ChallengeMutantBaseProperties,
+    formatVersion: Type.Optional(Type.Literal(2)),
+    mutatedContent: Type.Optional(Type.Never()),
+    patch: MutantPatchSchema
+  })
+]);
 export type ChallengeMutant = Static<typeof ChallengeMutantSchema>;
 
 export const ChallengeScoringWeightsSchema = Type.Object({

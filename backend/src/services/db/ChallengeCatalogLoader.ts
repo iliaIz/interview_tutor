@@ -1,6 +1,12 @@
 import fs from 'fs';
 import path from 'path';
-import { CodingChallenge, CodingChallengeSchema, Value, resolveCatalogMeta } from '@interview-prep/shared';
+import {
+  ChallengeMutantSchema,
+  CodingChallenge,
+  CodingChallengeSchema,
+  Value,
+  resolveCatalogMeta
+} from '@interview-prep/shared';
 import { resolveJsonCatalogPath } from '../../utils/pathResolver';
 
 /**
@@ -117,6 +123,17 @@ export class ChallengeCatalogLoader {
 
     for (const item of parsed) {
       if (!Value.Check(CodingChallengeSchema, item)) {
+        // Spec 77 §4.1: malformed mutant union/versioning fails with PATCH_FORMAT_INVALID.
+        if (Array.isArray(item?.mutants)) {
+          for (const mutant of item.mutants) {
+            if (!Value.Check(ChallengeMutantSchema, mutant)) {
+              const mutantErr = Value.Errors(ChallengeMutantSchema, mutant).First();
+              throw new Error(
+                `PATCH_FORMAT_INVALID: invalid mutant '${mutant?.id ?? 'unknown'}' in '${item?.id ?? 'unknown'}' (${label}) at ${mutantErr?.path ?? ''}: ${mutantErr?.message ?? 'validation failed'}`
+              );
+            }
+          }
+        }
         const firstErr = Value.Errors(CodingChallengeSchema, item).First();
         throw new Error(
           `[CATALOG_SCHEMA_ERROR] Invalid challenge '${item?.id ?? 'unknown'}' in ${label} at ${firstErr?.path ?? ''}: ${firstErr?.message ?? 'validation failed'}`

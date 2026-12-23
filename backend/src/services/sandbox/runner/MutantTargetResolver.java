@@ -133,11 +133,31 @@ final class MutantTargetResolver {
         }
 
         String targetKey = resolution.targetKey;
-        if (mutant.mutatedContent == null) {
-            return AppliedMutant.stillborn("TARGET_FILE_UNMAPPED: null mutatedContent for " + targetKey);
+        if (mutant.formatError != null) {
+            return AppliedMutant.stillborn(mutant.formatError);
+        }
+        boolean hasPatch = mutant.patch != null;
+        boolean hasContent = mutant.mutatedContent != null;
+        if (hasPatch && hasContent) {
+            return AppliedMutant.stillborn("PATCH_FORMAT_INVALID: both mutatedContent and patch present");
+        }
+        if (!hasPatch && !hasContent) {
+            return AppliedMutant.stillborn("PATCH_FORMAT_INVALID: neither mutatedContent nor patch present");
         }
 
         Map<String, String> mutatedSources = new HashMap<>(baseSources);
+        if (hasPatch) {
+            String baseSource = baseSources.get(targetKey);
+            if (baseSource == null) {
+                return AppliedMutant.stillborn("PATCH_BASE_SHA_MISMATCH: base source missing for " + targetKey);
+            }
+            MutantPatchDecoder.Result decoded = MutantPatchDecoder.apply(baseSource, mutant.patch);
+            if (!decoded.ok) {
+                return AppliedMutant.stillborn(decoded.message());
+            }
+            mutatedSources.put(targetKey, decoded.content);
+            return AppliedMutant.ok(mutatedSources, targetKey);
+        }
         String mutContent = mutant.mutatedContent;
 
         boolean isFullUnit = mutContent.contains("class ")

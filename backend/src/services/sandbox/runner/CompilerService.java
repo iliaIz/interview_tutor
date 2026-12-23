@@ -50,6 +50,9 @@ public class CompilerService {
         public String file;
         public int line;
         public String mutatedContent;
+        public Integer formatVersion;
+        public MutantPatchDecoder.Patch patch;
+        public String formatError;
     }
 
     public static class ExecutionResult {
@@ -170,13 +173,21 @@ public class CompilerService {
         if ("analyzeOracles".equals(operation)) {
             return OracleDiversityAnalyzer.analyze(inputJson);
         }
+        if ("applyMutantPatch".equals(operation)) {
+            return MutantPatchDecoder.executeDecodeOperation(inputJson);
+        }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         if (sources.isEmpty()) {
             return "{\"isCompilable\":false,\"error\":\"No source files found in payload\"}";
         }
 
         String challengeMode = SandboxJsonCodec.extractTopLevelString(inputJson, "challengeMode");
-        List<MutantSpec> mutants = SandboxJsonCodec.parseMutantsFromJson(inputJson);
+        List<MutantSpec> mutants = MutantJsonParser.parseMutantsFromJson(inputJson);
+        for (MutantSpec mutant : mutants) {
+            if (mutant.formatError != null) {
+                return buildPatchFormatErrorJson(mutant.formatError, mutants.size());
+            }
+        }
         if (!mutants.isEmpty()) {
             return executeMutationPipeline(sources, mutants, challengeMode);
         }
@@ -338,6 +349,16 @@ public class CompilerService {
             res.assertionProbeJson = AssertionProbeInstrumenter.collectProbeJson(classLoader, probeSites);
         }
         return res;
+    }
+
+    private static String buildPatchFormatErrorJson(String formatError, int totalMutants) {
+        return "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\""
+            + SandboxJsonCodec.escapeJson(formatError)
+            + "\",\"errorCode\":\"PATCH_FORMAT_INVALID\",\"totalMutants\":" + totalMutants
+            + ",\"validMutants\":0,\"killedCount\":0,\"survivedCount\":" + totalMutants
+            + ",\"stillbornCount\":0,\"explicitKills\":0,\"crashKills\":0,"
+            + "\"timedOutCount\":0,\"abortedCount\":0,\"mutationScore\":0.0,"
+            + "\"killMatrix\":{},\"executionTimeMs\":0,\"mutantResults\":[]}";
     }
 
     public static String executeMutationPipeline(Map<String, String> sources, List<MutantSpec> mutants) {

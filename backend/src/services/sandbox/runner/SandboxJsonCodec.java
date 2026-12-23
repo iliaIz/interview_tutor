@@ -13,7 +13,7 @@ final class SandboxJsonCodec {
 
     private SandboxJsonCodec() {}
 
-    private static int findObjectKeyValueStart(String json, String key) {
+    static int findObjectKeyValueStart(String json, String key) {
         if (json == null || key == null) return -1;
         int depth = 0;
         boolean inString = false;
@@ -53,7 +53,7 @@ final class SandboxJsonCodec {
         return -1;
     }
 
-    private static int findStringEnd(String json, int openQuoteIdx) {
+    static int findStringEnd(String json, int openQuoteIdx) {
         boolean escaped = false;
         for (int i = openQuoteIdx + 1; i < json.length(); i++) {
             char c = json.charAt(i);
@@ -68,7 +68,7 @@ final class SandboxJsonCodec {
         return -1;
     }
 
-    private static int skipWhitespace(String s, int idx) {
+    static int skipWhitespace(String s, int idx) {
         while (idx < s.length() && Character.isWhitespace(s.charAt(idx))) {
             idx++;
         }
@@ -137,36 +137,6 @@ final class SandboxJsonCodec {
             }
         }
         return map;
-    }
-
-    static List<CompilerService.MutantSpec> parseMutantsFromJson(String json) {
-        List<CompilerService.MutantSpec> list = new ArrayList<>();
-        List<String> mutantObjects = extractJsonArrayObjects(json, "mutants");
-
-        for (String obj : mutantObjects) {
-            CompilerService.MutantSpec m = new CompilerService.MutantSpec();
-            String rawId = extractJsonValue(obj, "id");
-            String rawName = extractJsonValue(obj, "name");
-            String rawFile = extractJsonValue(obj, "file");
-            m.id = rawId != null ? unescapeJson(rawId) : null;
-            m.name = rawName != null ? unescapeJson(rawName) : null;
-            m.file = rawFile != null ? unescapeJson(rawFile) : null;
-
-            String lineStr = extractJsonValue(obj, "line");
-            if (lineStr != null) {
-                try { m.line = Integer.parseInt(lineStr); } catch (Exception ignored) {}
-            }
-
-            String content = extractJsonValue(obj, "mutatedContent");
-            if (content != null) {
-                m.mutatedContent = unescapeJson(content);
-            }
-
-            if (m.id != null && m.mutatedContent != null) {
-                list.add(m);
-            }
-        }
-        return list;
     }
 
     static String extractTopLevelString(String json, String key) {

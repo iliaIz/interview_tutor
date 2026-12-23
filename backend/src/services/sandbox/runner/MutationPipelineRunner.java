@@ -155,6 +155,10 @@ final class MutationPipelineRunner {
         if (message.contains("AMBIGUOUS_TARGET")) return "AMBIGUOUS_TARGET";
         if (message.contains("TARGET_FILE_UNMAPPED")) return "TARGET_FILE_UNMAPPED";
         if (message.contains("LINE_PATCH_OUT_OF_RANGE")) return "LINE_PATCH_OUT_OF_RANGE";
+        if (message.contains("PATCH_FORMAT_INVALID")) return "PATCH_FORMAT_INVALID";
+        if (message.contains("PATCH_BASE_SHA_MISMATCH")) return "PATCH_BASE_SHA_MISMATCH";
+        if (message.contains("PATCH_RANGE_OUT_OF_BOUNDS")) return "PATCH_RANGE_OUT_OF_BOUNDS";
+        if (message.contains("PATCH_CONTEXT_MISMATCH")) return "PATCH_CONTEXT_MISMATCH";
         return fallback;
     }
 

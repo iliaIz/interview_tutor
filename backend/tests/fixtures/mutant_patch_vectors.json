@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "bases": {
+    "calculator": "package com.example;\n\npublic class Calculator {\n    public int add(int a, int b) {\n        return a + b;\n    }\n}\n",
+    "calculatorDrifted": "package com.example;\n\npublic class Calculator {\n    public int add(int a, int b) {\n        return a - b;\n    }\n}\n",
+    "greeterUnicode": "// привет мир\nclass Greeter {\n    String greet() { return \"привет\"; }\n}\n"
+  },
+  "vectors": [
+    {
+      "id": "valid_replace",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [
+          "        return a + b;"
+        ],
+        "added": [
+          "        return a - b;"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": true,
+        "content": "package com.example;\n\npublic class Calculator {\n    public int add(int a, int b) {\n        return a - b;\n    }\n}\n"
+      }
+    },
+    {
+      "id": "valid_insert",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 6,
+        "removed": [],
+        "added": [
+          "    public int sub(int a, int b) {",
+          "        return a - b;",
+          "    }"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": true,
+        "content": "package com.example;\n\npublic class Calculator {\n    public int add(int a, int b) {\n        return a + b;\n    }\n    public int sub(int a, int b) {\n        return a - b;\n    }\n}\n"
+      }
+    },
+    {
+      "id": "valid_delete",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 3,
+        "removed": [
+          "    public int add(int a, int b) {",
+          "        return a + b;",
+          "    }"
+        ],
+        "added": [],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": true,
+        "content": "package com.example;\n\npublic class Calculator {\n}\n"
+      }
+    },
+    {
+      "id": "valid_unicode_replace",
+      "baseKey": "greeterUnicode",
+      "patch": {
+        "start": 2,
+        "removed": [
+          "    String greet() { return \"привет\"; }"
+        ],
+        "added": [
+          "    String greet() { return \"пока\"; }"
+        ],
+        "baseSha": "d885cb9d39d79995"
+      },
+      "expect": {
+        "ok": true,
+        "content": "// привет мир\nclass Greeter {\n    String greet() { return \"пока\"; }\n}\n"
+      }
+    },
+    {
+      "id": "drifted_base",
+      "baseKey": "calculatorDrifted",
+      "patch": {
+        "start": 4,
+        "removed": [
+          "        return a - b;"
+        ],
+        "added": [
+          "        return a * b;"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_BASE_SHA_MISMATCH"
+      }
+    },
+    {
+      "id": "corrupt_hash",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [
+          "        return a + b;"
+        ],
+        "added": [
+          "        return a - b;"
+        ],
+        "baseSha": "0000000000000000"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_BASE_SHA_MISMATCH"
+      }
+    },
+    {
+      "id": "range_out_of_bounds_start",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 100,
+        "removed": [],
+        "added": [
+          "x"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_RANGE_OUT_OF_BOUNDS"
+      }
+    },
+    {
+      "id": "range_out_of_bounds_removed",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 6,
+        "removed": [
+          "}",
+          "",
+          "x"
+        ],
+        "added": [],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_RANGE_OUT_OF_BOUNDS"
+      }
+    },
+    {
+      "id": "tampered_context",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [
+          "        return a * b;"
+        ],
+        "added": [
+          "        return a - b;"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_CONTEXT_MISMATCH"
+      }
+    },
+    {
+      "id": "format_invalid_negative_start",
+      "baseKey": "calculator",
+      "patch": {
+        "start": -1,
+        "removed": [],
+        "added": [
+          "x"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_fractional_start",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 1.5,
+        "removed": [],
+        "added": [
+          "x"
+        ],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_bad_base_sha_shape",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [],
+        "added": [],
+        "baseSha": "xyz"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_uppercase_base_sha",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [],
+        "added": [],
+        "baseSha": "B29404B4E5FF8EBB"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_missing_removed",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "added": [],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_non_array_added",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [],
+        "added": "oops",
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_non_string_removed_item",
+      "baseKey": "calculator",
+      "patch": {
+        "start": 4,
+        "removed": [
+          123
+        ],
+        "added": [],
+        "baseSha": "b29404b4e5ff8ebb"
+      },
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    },
+    {
+      "id": "format_invalid_patch_null",
+      "baseKey": "calculator",
+      "patch": null,
+      "expect": {
+        "ok": false,
+        "error": "PATCH_FORMAT_INVALID"
+      }
+    }
+  ]
+}

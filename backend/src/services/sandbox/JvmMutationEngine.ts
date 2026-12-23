@@ -12,6 +12,15 @@ import {
   evaluateSemanticHardGates
 } from './SemanticGrading';
 import { JvmDaemonClient } from './JvmDaemonClient';
+import type { MutantPatchV1 } from '@interview-prep/shared';
+import {
+  applyMutantPatch,
+  normalizeMutants,
+  reconstructMutantContent,
+  validateMutantRepresentation
+} from './MutantPatchDecoder';
+
+export { applyMutantPatch, normalizeMutants, reconstructMutantContent, validateMutantRepresentation };
 
 export interface MutantDefinition {
   id: string;
@@ -21,6 +30,8 @@ export interface MutantDefinition {
   file: string;
   line: number;
   mutatedContent?: string;
+  formatVersion?: 1 | 2;
+  patch?: MutantPatchV1;
   riprStage?: string; faultClass?: string; expectedKillMode?: string;
 }
 
@@ -81,32 +92,6 @@ export interface MutationExecutionResponse {
   mutantResults: MutantResult[];
   qualityViolations?: TestQualityViolation[];
   error?: string;
-}
-
-function normalizeMutants(request: MutationExecutionRequest): MutantDefinition[] {
-  return (request.mutants || []).map((m) => {
-    let mutatedContent = m.mutatedContent;
-    if (
-      mutatedContent &&
-      !mutatedContent.includes('class ') &&
-      !mutatedContent.includes('interface ') &&
-      !mutatedContent.includes('record ') &&
-      !mutatedContent.includes('enum ')
-    ) {
-      const targetFile = request.files.find(
-        (f) => f.path === m.file || f.path.endsWith(m.file) || m.file.endsWith(f.path)
-      );
-      if (targetFile && m.line > 0) {
-        const lines = targetFile.content.split('\n');
-        const lineIdx = m.line - 1;
-        if (lineIdx >= 0 && lineIdx < lines.length) {
-          lines[lineIdx] = mutatedContent;
-          mutatedContent = lines.join('\n');
-        }
-      }
-    }
-    return { ...m, mutatedContent };
-  });
 }
 
 function enrichMutants(request: MutationExecutionRequest, rawResults: any[]): MutantResult[] {
@@ -200,6 +185,15 @@ export class JvmMutationEngine {
       error
     });
 
+    // Spec 77: validate mutant union before any execution; malformed payloads fail closed.
+    let normalizedMutants: MutantDefinition[];
+    try {
+      normalizedMutants = normalizeMutants(request);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'PATCH_FORMAT_INVALID: malformed mutant payload';
+      return fail(message.startsWith('PATCH_FORMAT_INVALID') ? message : `PATCH_FORMAT_INVALID: ${message}`);
+    }
+
     let qualityViolations: TestQualityViolation[] = [];
     let qualityFindings: TestQualityFinding[] = [];
     let oracleApplicable: OracleDimension[] = [];
@@ -260,7 +254,7 @@ export class JvmMutationEngine {
     // 3. Run Mutation Compiler (Hot Daemon -> Fallback CLI)
     const payloadJson = JSON.stringify({
       files: request.files,
-      mutants: normalizeMutants(request),
+      mutants: normalizedMutants,
       // Communicate the grading contract to the resident Java pipeline so it can
       // distinguish semantic_v2 aborted-baseline handling from the legacy fail-closed contract.
       challengeMode: gradingContract

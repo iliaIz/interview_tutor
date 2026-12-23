@@ -21,6 +21,7 @@ try {
   sharedModule = require('../../shared/dist');
 }
 const { Value, CodingChallengeSchema, resolveCatalogMeta, CATALOG_TIERS, CATALOG_CAPABILITY_TIERS } = sharedModule;
+const { applyMutantPatch } = require('../dist/services/sandbox/MutantPatchDecoder');
 
 const SHARD_DIR = path.resolve(__dirname, '../../json/mutation_challenges');
 
@@ -207,6 +208,7 @@ for (const challenge of ALL_MUTATION_CHALLENGES) {
     `Challenge ${challenge.id} must have at least 1 mutant`);
 
   const filePaths = challenge.workspaceFiles.map(f => f.path);
+  const workspaceByPath = new Map(challenge.workspaceFiles.map(f => [f.path, f.content]));
 
   for (const mutant of challenge.mutants) {
     totalMutantsChecked++;
@@ -215,20 +217,34 @@ for (const challenge of ALL_MUTATION_CHALLENGES) {
     assert(mutant.file, `Challenge ${challenge.id} mutant ${mutant.id} missing file`);
     assert(filePaths.includes(mutant.file),
       `Challenge ${challenge.id} mutant ${mutant.id} references file '${mutant.file}' which does not exist in workspaceFiles: [${filePaths.join(', ')}]`);
-    assert(mutant.mutatedContent && mutant.mutatedContent.trim().length > 0,
-      `Challenge ${challenge.id} mutant ${mutant.id} has empty mutatedContent`);
 
-    const isFullUnit = mutant.mutatedContent.includes('class ') ||
-                       mutant.mutatedContent.includes('interface ') ||
-                       mutant.mutatedContent.includes('record ') ||
-                       mutant.mutatedContent.includes('enum ');
+    // Spec 77: either legacy full `mutatedContent` or compact `patch` bound to workspaceFiles base.
+    let resolvedContent;
+    if (mutant.patch !== undefined) {
+      const baseContent = workspaceByPath.get(mutant.file);
+      assert(typeof baseContent === 'string',
+        `Challenge ${challenge.id} mutant ${mutant.id} patch base '${mutant.file}' missing in workspaceFiles`);
+      const decoded = applyMutantPatch(baseContent, mutant.patch);
+      assert.ok(decoded.ok,
+        `Challenge ${challenge.id} mutant ${mutant.id} patch decode failed: ${decoded.error} (${decoded.detail})`);
+      resolvedContent = decoded.content;
+    } else {
+      assert(mutant.mutatedContent && mutant.mutatedContent.trim().length > 0,
+        `Challenge ${challenge.id} mutant ${mutant.id} has empty mutatedContent`);
+      resolvedContent = mutant.mutatedContent;
+    }
+
+    const isFullUnit = resolvedContent.includes('class ') ||
+                       resolvedContent.includes('interface ') ||
+                       resolvedContent.includes('record ') ||
+                       resolvedContent.includes('enum ');
 
     assert.ok(
       isFullUnit,
       `Challenge ${challenge.id} mutant ${mutant.id} must be a self-contained full compilation unit (Spec 67: 100% isFullUnit)`
     );
     fullUnitMutantsCount++;
-    assert(mutant.mutatedContent.includes('class ') || mutant.mutatedContent.includes('record ') || mutant.mutatedContent.includes('interface '),
+    assert(resolvedContent.includes('class ') || resolvedContent.includes('record ') || resolvedContent.includes('interface '),
       `Challenge ${challenge.id} mutant ${mutant.id} full-unit missing class/record/interface keyword`);
   }
 }
