@@ -796,5 +796,209 @@
       "TYPED_NEGATIVE_EXCEPTION",
       "BOUNDARY_PARAMETERIZED_INPUT"
     ]
+  },
+  {
+    "id": "kata_test_subscription_lifecycle_quota",
+    "slug": "kata-test-subscription-lifecycle-quota",
+    "title": "KATA-TEST-58: Subscription Lifecycle FSM, Quota Preservation and Billing Proration",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-58",
+    "curriculumOrder": 58,
+    "badge": "🔄 Subscription Lifecycle",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records/enums, JUnit 5, AssertJ, sociable fakes for repository/quota/billing ports",
+    "timeLimitMinutes": 70,
+    "shortDescription": "Многошаговые сценарии SubscriptionLifecycleService с тремя согласованными fake-портами: апгрейд сохраняет израсходованную квоту, SUSPENDED отклоняет consume, отмена TRIAL бесплатна, пропорциональная доплата при активном апгрейде точна, дубликат открытой подписки и переход из CANCELLED отклоняются.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.subscription.lifecycle` реализован агрегат подписки **SubscriptionLifecycleService** с FSM жизненного цикла, квотой и биллингом.\n\nКонтракт production-кода:\n- `SubscriptionTier`: `FREE(quotaLimit=100, monthlyPriceCents=0)`, `PRO(500, 2900)`, `ENTERPRISE(2000, 9900)`.\n- `SubscriptionStatus`: `TRIAL -> ACTIVE -> PAST_DUE -> SUSPENDED -> CANCELLED`; `CANCELLED` - терминальный статус (`isTerminal()`).\n- `Subscription(tenantId, tier, status, startedOn)` - иммутабельный `record` с `withTier`/`withStatus`.\n- Порты: `SubscriptionRepository` (`findCurrent`, `history`, `insert`, `update`; в тестах - in-memory fake с уникальностью открытой подписки на тенанта), `QuotaStore` (`updateLimit`, `currentLimit`, `currentUsage`, `remaining`, `consume`, `resetUsage`; в тестах - in-memory fake с жёсткой проверкой баланса), `BillingPort` (`createProrationCharge`; в тестах - записывающий fake).\n- `SubscriptionLifecycleService`:\n  1. `startTrial(tenantId, tier, today)` создаёт `TRIAL`-подписку и выставляет лимит квоты; вторая открытая подписка того же тенанта отклоняется `DuplicateActiveSubscriptionException`.\n  2. `activate` (TRIAL->ACTIVE), `markOverdue` (ACTIVE->PAST_DUE), `suspend` (PAST_DUE->SUSPENDED), `cancel` (любой нетерминальный -> CANCELLED; отмена из `TRIAL` ничего не биллит).\n  3. `upgrade(tenantId, newTier, daysRemainingInPeriod, today)` разрешён из `TRIAL`/`ACTIVE`, запрещает `FREE` и тот же tier, `0 <= daysRemaining <= 30`. Для `ACTIVE` создаёт точную пропорциональную доплату `(newPrice - oldPrice) * daysRemaining / 30` (период 30 дней); при апгрейде лимит меняется, а накопленный расход квоты СОХРАНЯЕТСЯ.\n  4. `consume(tenantId, units)`: `units <= 0` -> `InvalidQuotaRequestException`; разрешено только для `TRIAL`/`ACTIVE` (в `PAST_DUE`/`SUSPENDED`/`CANCELLED` -> `SubscriptionNotActiveException`, расход не меняется); превышение лимита -> `QuotaExceededException`.\n  5. Переход из терминального статуса отклоняется `IllegalStateTransitionException` без изменения состояния.\n\n### Ваша цель\n\nВ `SubscriptionLifecycleServiceTest.java` напишите JUnit 5 + AssertJ многошаговые сценарии с тремя fake-реализациями портов (`InMemorySubscriptionRepository`, `InMemoryQuotaStore`, `RecordingBillingPort`). Покройте:\n- сохранение расхода 80/100 при апгрейде `FREE -> PRO` (остаток 420);\n- отказ `consume` в `SUSPENDED` с неизменным расходом;\n- отсутствие биллинга при отмене `TRIAL` и точную пропорцию при апгрейде `ACTIVE`;\n- отказ второй открытой подписки на того же тенанта;\n- отказ перехода из терминального `CANCELLED` с неизменным состоянием;\n- типизированные ошибки невалидной квоты.\n\n**Требования к качеству (semantic_v2):**\n- Каждое утверждение AssertJ маркируйте описательным `.as(...)`.\n- `assertThrows` используйте с конкретным типом исключения, сообщением и односоставным lambda; не используйте широкие `RuntimeException`/`Exception`/`Throwable`.\n- Не используйте `Thread.sleep`, `try/catch` внутри `@Test`, циклы/ветвления вокруг assert.\n- Golden убивает все 5 мутантов явно (score 100, 0 warnings, 0 scanner ERROR); starter проходит baseline, но < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Production-файлы не изменяйте.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionTier.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic enum SubscriptionTier {\n    FREE(100L, 0L),\n    PRO(500L, 2_900L),\n    ENTERPRISE(2_000L, 9_900L);\n\n    private final long quotaLimit;\n    private final long monthlyPriceCents;\n\n    SubscriptionTier(long quotaLimit, long monthlyPriceCents) {\n        this.quotaLimit = quotaLimit;\n        this.monthlyPriceCents = monthlyPriceCents;\n    }\n\n    public long quotaLimit() {\n        return quotaLimit;\n    }\n\n    public long monthlyPriceCents() {\n        return monthlyPriceCents;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionStatus.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic enum SubscriptionStatus {\n    TRIAL,\n    ACTIVE,\n    PAST_DUE,\n    SUSPENDED,\n    CANCELLED;\n\n    public boolean isTerminal() {\n        return this == CANCELLED;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/Subscription.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\nimport java.time.LocalDate;\n\npublic record Subscription(\n    String tenantId,\n    SubscriptionTier tier,\n    SubscriptionStatus status,\n    LocalDate startedOn\n) {\n    public Subscription {\n        if (tenantId == null || tenantId.isBlank()) {\n            throw new IllegalArgumentException(\"tenantId is required\");\n        }\n        if (tier == null || status == null || startedOn == null) {\n            throw new IllegalArgumentException(\"subscription fields are required\");\n        }\n    }\n\n    public Subscription withTier(SubscriptionTier nextTier) {\n        return new Subscription(tenantId, nextTier, status, startedOn);\n    }\n\n    public Subscription withStatus(SubscriptionStatus nextStatus) {\n        return new Subscription(tenantId, tier, nextStatus, startedOn);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionRepository.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\nimport java.util.List;\nimport java.util.Optional;\n\npublic interface SubscriptionRepository {\n    Optional<Subscription> findCurrent(String tenantId);\n\n    List<Subscription> history(String tenantId);\n\n    void insert(Subscription subscription);\n\n    void update(Subscription subscription);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/QuotaStore.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic interface QuotaStore {\n    void updateLimit(String tenantId, long newLimit);\n\n    long currentLimit(String tenantId);\n\n    long currentUsage(String tenantId);\n\n    long remaining(String tenantId);\n\n    void consume(String tenantId, long units);\n\n    void resetUsage(String tenantId);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/BillingPort.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic interface BillingPort {\n    void createProrationCharge(String tenantId, long amountCents, String description);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/DuplicateActiveSubscriptionException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class DuplicateActiveSubscriptionException extends RuntimeException {\n    public DuplicateActiveSubscriptionException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionNotActiveException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class SubscriptionNotActiveException extends RuntimeException {\n    public SubscriptionNotActiveException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/IllegalStateTransitionException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class IllegalStateTransitionException extends RuntimeException {\n    public IllegalStateTransitionException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/InvalidQuotaRequestException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class InvalidQuotaRequestException extends RuntimeException {\n    public InvalidQuotaRequestException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/QuotaExceededException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class QuotaExceededException extends RuntimeException {\n    public QuotaExceededException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionNotFoundException.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\npublic class SubscriptionNotFoundException extends RuntimeException {\n    public SubscriptionNotFoundException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\nimport java.time.LocalDate;\nimport java.util.EnumSet;\nimport java.util.Objects;\nimport java.util.Optional;\nimport java.util.Set;\n\npublic final class SubscriptionLifecycleService {\n    private static final int BILLING_PERIOD_DAYS = 30;\n\n    private final SubscriptionRepository repository;\n    private final QuotaStore quotaStore;\n    private final BillingPort billingPort;\n\n    public SubscriptionLifecycleService(\n        SubscriptionRepository repository,\n        QuotaStore quotaStore,\n        BillingPort billingPort\n    ) {\n        this.repository = Objects.requireNonNull(repository, \"repository\");\n        this.quotaStore = Objects.requireNonNull(quotaStore, \"quotaStore\");\n        this.billingPort = Objects.requireNonNull(billingPort, \"billingPort\");\n    }\n\n    public Subscription startTrial(String tenantId, SubscriptionTier tier, LocalDate today) {\n        requireTenant(tenantId);\n        Objects.requireNonNull(tier, \"tier\");\n        Objects.requireNonNull(today, \"today\");\n        Optional<Subscription> existing = repository.findCurrent(tenantId);\n        if (existing.isPresent() && !existing.get().status().isTerminal()) {\n            throw new DuplicateActiveSubscriptionException(\"tenant already has an open subscription: \" + tenantId);\n        }\n        Subscription subscription = new Subscription(tenantId, tier, SubscriptionStatus.TRIAL, today);\n        repository.insert(subscription);\n        quotaStore.updateLimit(tenantId, tier.quotaLimit());\n        return subscription;\n    }\n\n    public Subscription activate(String tenantId, LocalDate today) {\n        return transition(tenantId, SubscriptionStatus.ACTIVE, EnumSet.of(SubscriptionStatus.TRIAL), today);\n    }\n\n    public Subscription markOverdue(String tenantId, LocalDate today) {\n        return transition(tenantId, SubscriptionStatus.PAST_DUE, EnumSet.of(SubscriptionStatus.ACTIVE), today);\n    }\n\n    public Subscription suspend(String tenantId, LocalDate today) {\n        return transition(tenantId, SubscriptionStatus.SUSPENDED, EnumSet.of(SubscriptionStatus.PAST_DUE), today);\n    }\n\n    public Subscription cancel(String tenantId, LocalDate today) {\n        Subscription current = requireCurrent(tenantId);\n        if (current.status().isTerminal()) {\n            throw new IllegalStateTransitionException(\"subscription already cancelled: \" + tenantId);\n        }\n        if (current.status() == SubscriptionStatus.TRIAL) {\n            // Trial cancellation must not produce any billing charge.\n        }\n        Subscription cancelled = current.withStatus(SubscriptionStatus.CANCELLED);\n        repository.update(cancelled);\n        return cancelled;\n    }\n\n    public Subscription upgrade(\n        String tenantId,\n        SubscriptionTier newTier,\n        int daysRemainingInPeriod,\n        LocalDate today\n    ) {\n        requireTenant(tenantId);\n        Objects.requireNonNull(newTier, \"newTier\");\n        Objects.requireNonNull(today, \"today\");\n        if (newTier == SubscriptionTier.FREE) {\n            throw new IllegalArgumentException(\"upgrade target must be a paid tier\");\n        }\n        if (daysRemainingInPeriod < 0 || daysRemainingInPeriod > BILLING_PERIOD_DAYS) {\n            throw new IllegalArgumentException(\"daysRemainingInPeriod must be between 0 and 30\");\n        }\n        Subscription current = requireCurrent(tenantId);\n        if (current.status() != SubscriptionStatus.TRIAL && current.status() != SubscriptionStatus.ACTIVE) {\n            throw new SubscriptionNotActiveException(\"only TRIAL or ACTIVE subscriptions can change tier\");\n        }\n        if (current.tier() == newTier) {\n            throw new IllegalArgumentException(\"target tier must differ from current tier\");\n        }\n        if (current.status() == SubscriptionStatus.ACTIVE && daysRemainingInPeriod > 0) {\n            long priceDelta = newTier.monthlyPriceCents() - current.tier().monthlyPriceCents();\n            if (priceDelta > 0) {\n                long prorated = priceDelta * daysRemainingInPeriod / BILLING_PERIOD_DAYS;\n                if (prorated > 0) {\n                    billingPort.createProrationCharge(\n                        tenantId,\n                        prorated,\n                        \"upgrade:\" + current.tier().name() + \"->\" + newTier.name());\n                }\n            }\n        }\n        Subscription upgraded = current.withTier(newTier);\n        repository.update(upgraded);\n        quotaStore.updateLimit(tenantId, newTier.quotaLimit());\n        return upgraded;\n    }\n\n    public void consume(String tenantId, long units) {\n        requireTenant(tenantId);\n        if (units <= 0) {\n            throw new InvalidQuotaRequestException(\"units must be positive\");\n        }\n        Subscription current = requireCurrent(tenantId);\n        if (current.status() != SubscriptionStatus.TRIAL && current.status() != SubscriptionStatus.ACTIVE) {\n            throw new SubscriptionNotActiveException(\"quota consumption requires TRIAL or ACTIVE status\");\n        }\n        quotaStore.consume(tenantId, units);\n    }\n\n    private Subscription transition(\n        String tenantId,\n        SubscriptionStatus target,\n        Set<SubscriptionStatus> allowed,\n        LocalDate today\n    ) {\n        requireTenant(tenantId);\n        Objects.requireNonNull(today, \"today\");\n        Subscription current = requireCurrent(tenantId);\n        if (current.status().isTerminal()) {\n            throw new IllegalStateTransitionException(\"terminal subscription cannot transition to \" + target);\n        }\n        if (!allowed.contains(current.status())) {\n            throw new IllegalStateTransitionException(\"cannot transition from \" + current.status() + \" to \" + target);\n        }\n        Subscription updated = current.withStatus(target);\n        repository.update(updated);\n        return updated;\n    }\n\n    private Subscription requireCurrent(String tenantId) {\n        return repository.findCurrent(tenantId)\n            .orElseThrow(() -> new SubscriptionNotFoundException(\"subscription not found: \" + tenantId));\n    }\n\n    private static void requireTenant(String tenantId) {\n        if (tenantId == null || tenantId.isBlank()) {\n            throw new IllegalArgumentException(\"tenantId is required\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleServiceTest.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\nimport java.time.LocalDate;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SubscriptionLifecycleServiceTest {\n\n    @Test\n    void subscriptionRecordKeepsTierAndStatus() {\n        Subscription subscription = new Subscription(\n            \"tenant-1\",\n            SubscriptionTier.PRO,\n            SubscriptionStatus.TRIAL,\n            LocalDate.of(2026, 3, 15));\n        assertThat(subscription.tenantId())\n            .as(\"tenant id is kept\")\n            .isEqualTo(\"tenant-1\");\n        assertThat(subscription.withStatus(SubscriptionStatus.ACTIVE).status())\n            .as(\"status can be changed\")\n            .isEqualTo(SubscriptionStatus.ACTIVE);\n        assertThat(SubscriptionTier.PRO.quotaLimit())\n            .as(\"pro quota limit is preserved\")\n            .isEqualTo(500L);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_sls_01_upgrade_resets_usage",
+        "name": "Tier upgrade resets accumulated quota usage to zero",
+        "description": "Calls QuotaStore.resetUsage during upgrade so consumed units are forgotten after FREE->PRO upgrade and remaining quota becomes the full new limit.",
+        "mutatorType": "UpgradeResetsUsageMutator",
+        "file": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "line": 102,
+        "riprStage": "RIPR_2",
+        "faultClass": "UPGRADE_RESETS_USAGE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 101,
+          "removed": [],
+          "added": [
+            "        quotaStore.resetUsage(tenantId);"
+          ],
+          "baseSha": "fe26d161f986cca7"
+        }
+      },
+      {
+        "id": "mutant_sls_02_suspended_consume_allowed",
+        "name": "Quota consumption allowed while subscription is SUSPENDED",
+        "description": "Guards consumption only against PAST_DUE and CANCELLED, letting SUSPENDED subscriptions consume quota.",
+        "mutatorType": "SuspendedConsumeAllowedMutator",
+        "file": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "line": 111,
+        "riprStage": "RIPR_2",
+        "faultClass": "SUSPENDED_CONSUME_ALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 110,
+          "removed": [
+            "        if (current.status() != SubscriptionStatus.TRIAL && current.status() != SubscriptionStatus.ACTIVE) {"
+          ],
+          "added": [
+            "        if (current.status() == SubscriptionStatus.PAST_DUE || current.status() == SubscriptionStatus.CANCELLED) {"
+          ],
+          "baseSha": "fe26d161f986cca7"
+        }
+      },
+      {
+        "id": "mutant_sls_03_trial_cancel_bills",
+        "name": "Trial cancellation creates a billing charge",
+        "description": "Records a proration charge when cancelling a TRIAL subscription instead of keeping trial cancellation free.",
+        "mutatorType": "TrialCancelBillingMutator",
+        "file": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "line": 58,
+        "riprStage": "RIPR_2",
+        "faultClass": "TRIAL_CANCEL_BILLED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 57,
+          "removed": [
+            "            // Trial cancellation must not produce any billing charge."
+          ],
+          "added": [
+            "            billingPort.createProrationCharge(tenantId, current.tier().monthlyPriceCents(), \"trial-cancel\");"
+          ],
+          "baseSha": "fe26d161f986cca7"
+        }
+      },
+      {
+        "id": "mutant_sls_04_duplicate_active_allowed",
+        "name": "Second open subscription allowed for the same tenant",
+        "description": "Removes the duplicate active subscription guard so repeated activation reaches repository insert with an existing open subscription.",
+        "mutatorType": "DuplicateActiveAllowedMutator",
+        "file": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "DUPLICATE_OPEN_SUBSCRIPTION_ALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        Optional<Subscription> existing = repository.findCurrent(tenantId);",
+            "        if (existing.isPresent() && !existing.get().status().isTerminal()) {",
+            "            throw new DuplicateActiveSubscriptionException(\"tenant already has an open subscription: \" + tenantId);",
+            "        }"
+          ],
+          "added": [
+            "        // duplicate open subscription guard removed"
+          ],
+          "baseSha": "fe26d161f986cca7"
+        }
+      },
+      {
+        "id": "mutant_sls_05_post_terminal_revived",
+        "name": "Terminal CANCELLED subscription can transition again",
+        "description": "Replaces the terminal-state rejection with a direct state update, allowing a cancelled subscription to return to PAST_DUE or ACTIVE.",
+        "mutatorType": "PostTerminalRevivalMutator",
+        "file": "src/main/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleService.java",
+        "line": 127,
+        "riprStage": "RIPR_2",
+        "faultClass": "POST_TERMINAL_TRANSITION_ALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 126,
+          "removed": [
+            "            throw new IllegalStateTransitionException(\"terminal subscription cannot transition to \" + target);"
+          ],
+          "added": [
+            "            Subscription revived = current.withStatus(target);",
+            "            repository.update(revived);",
+            "            return revived;"
+          ],
+          "baseSha": "fe26d161f986cca7"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/subscription/lifecycle/SubscriptionLifecycleServiceTest.java",
+        "content": "package com.enterprise.subscription.lifecycle;\n\nimport java.time.LocalDate;\nimport java.util.ArrayList;\nimport java.util.Comparator;\nimport java.util.HashMap;\nimport java.util.LinkedHashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass SubscriptionLifecycleServiceTest {\n\n    private static final LocalDate TODAY = LocalDate.of(2026, 3, 15);\n\n    @Test\n    void upgradePreservesConsumedQuotaUsage() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-upgrade\", SubscriptionTier.FREE, TODAY);\n        service.consume(\"tenant-upgrade\", 80L);\n        assertThat(quotaStore.currentUsage(\"tenant-upgrade\"))\n            .as(\"consumed units are tracked before upgrade\")\n            .isEqualTo(80L);\n        service.upgrade(\"tenant-upgrade\", SubscriptionTier.PRO, 0, TODAY);\n        assertThat(quotaStore.currentLimit(\"tenant-upgrade\"))\n            .as(\"upgrade switches quota limit to the new tier\")\n            .isEqualTo(500L);\n        assertThat(quotaStore.currentUsage(\"tenant-upgrade\"))\n            .as(\"upgrade keeps accumulated usage\")\n            .isEqualTo(80L);\n        assertThat(quotaStore.remaining(\"tenant-upgrade\"))\n            .as(\"remaining quota after upgrade is 420\")\n            .isEqualTo(420L);\n    }\n\n    @Test\n    void suspendedSubscriptionRejectsQuotaConsumptionWithoutUsageChange() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-suspended\", SubscriptionTier.PRO, TODAY);\n        service.activate(\"tenant-suspended\", TODAY);\n        service.markOverdue(\"tenant-suspended\", TODAY);\n        service.suspend(\"tenant-suspended\", TODAY);\n        assertThrows(\n            SubscriptionNotActiveException.class,\n            () -> service.consume(\"tenant-suspended\", 10L),\n            \"suspended subscription must reject quota consumption\");\n        assertThat(quotaStore.currentUsage(\"tenant-suspended\"))\n            .as(\"rejected consumption leaves usage unchanged\")\n            .isEqualTo(0L);\n        assertThat(quotaStore.remaining(\"tenant-suspended\"))\n            .as(\"rejected consumption leaves remaining quota intact\")\n            .isEqualTo(500L);\n    }\n\n    @Test\n    void trialCancellationCreatesNoBillingCharge() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-trial\", SubscriptionTier.PRO, TODAY);\n        Subscription cancelled = service.cancel(\"tenant-trial\", TODAY);\n        assertThat(cancelled.status())\n            .as(\"trial cancellation transitions to CANCELLED\")\n            .isEqualTo(SubscriptionStatus.CANCELLED);\n        assertThat(billingPort.charges())\n            .as(\"trial cancellation must not create any billing charge\")\n            .isEmpty();\n        assertThat(billingPort.totalChargedCents())\n            .as(\"trial cancellation total billed amount is zero\")\n            .isEqualTo(0L);\n    }\n\n    @Test\n    void activeUpgradeChargesExactProratedAmount() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-paid\", SubscriptionTier.FREE, TODAY);\n        service.activate(\"tenant-paid\", TODAY);\n        service.upgrade(\"tenant-paid\", SubscriptionTier.PRO, 15, TODAY);\n        assertThat(billingPort.charges())\n            .as(\"active upgrade records exactly one proration charge\")\n            .hasSize(1);\n        assertThat(billingPort.totalChargedCents())\n            .as(\"proration equals price delta for 15 of 30 days\")\n            .isEqualTo(1_450L);\n        assertThat(billingPort.charges().get(0).tenantId())\n            .as(\"proration charge targets the upgraded tenant\")\n            .isEqualTo(\"tenant-paid\");\n        assertThat(billingPort.charges().get(0).description())\n            .as(\"proration charge describes the tier transition\")\n            .isEqualTo(\"upgrade:FREE->PRO\");\n    }\n\n    @Test\n    void secondOpenSubscriptionForSameTenantIsRejected() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-duplicate\", SubscriptionTier.FREE, TODAY);\n        assertThrows(\n            DuplicateActiveSubscriptionException.class,\n            () -> service.startTrial(\"tenant-duplicate\", SubscriptionTier.FREE, TODAY),\n            \"second open subscription for same tenant must be rejected\");\n        assertThat(repository.history(\"tenant-duplicate\"))\n            .as(\"rejected activation leaves repository history unchanged\")\n            .hasSize(1);\n        assertThat(repository.findCurrent(\"tenant-duplicate\").orElseThrow().status())\n            .as(\"existing subscription stays in trial state\")\n            .isEqualTo(SubscriptionStatus.TRIAL);\n    }\n\n    @Test\n    void postTerminalTransitionIsRejectedAndStateRemainsCancelled() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-terminal\", SubscriptionTier.PRO, TODAY);\n        service.activate(\"tenant-terminal\", TODAY);\n        service.cancel(\"tenant-terminal\", TODAY);\n        assertThrows(\n            IllegalStateTransitionException.class,\n            () -> service.markOverdue(\"tenant-terminal\", TODAY),\n            \"cancelled subscription must reject further transitions\");\n        assertThat(repository.findCurrent(\"tenant-terminal\").orElseThrow().status())\n            .as(\"terminal subscription state stays CANCELLED\")\n            .isEqualTo(SubscriptionStatus.CANCELLED);\n    }\n\n    @Test\n    void exceededQuotaRejectsConsumptionWithoutPartialDeduction() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-quota\", SubscriptionTier.FREE, TODAY);\n        service.consume(\"tenant-quota\", 80L);\n        assertThrows(\n            QuotaExceededException.class,\n            () -> service.consume(\"tenant-quota\", 30L),\n            \"consumption above remaining quota must be rejected\");\n        assertThat(quotaStore.currentUsage(\"tenant-quota\"))\n            .as(\"rejected over-limit request leaves usage unchanged\")\n            .isEqualTo(80L);\n    }\n\n    @Test\n    void nonPositiveQuotaRequestIsRejectedWithTypedException() {\n        InMemorySubscriptionRepository repository = new InMemorySubscriptionRepository();\n        InMemoryQuotaStore quotaStore = new InMemoryQuotaStore();\n        RecordingBillingPort billingPort = new RecordingBillingPort();\n        SubscriptionLifecycleService service =\n            new SubscriptionLifecycleService(repository, quotaStore, billingPort);\n        service.startTrial(\"tenant-invalid\", SubscriptionTier.FREE, TODAY);\n        assertThrows(\n            InvalidQuotaRequestException.class,\n            () -> service.consume(\"tenant-invalid\", 0L),\n            \"zero units request must be rejected with typed exception\");\n        assertThat(quotaStore.currentUsage(\"tenant-invalid\"))\n            .as(\"invalid request does not change usage\")\n            .isEqualTo(0L);\n    }\n}\n\nfinal class InMemorySubscriptionRepository implements SubscriptionRepository {\n    private final Map<String, Subscription> current = new LinkedHashMap<>();\n    private final Map<String, List<Subscription>> history = new LinkedHashMap<>();\n\n    @Override\n    public Optional<Subscription> findCurrent(String tenantId) {\n        return Optional.ofNullable(current.get(tenantId));\n    }\n\n    @Override\n    public List<Subscription> history(String tenantId) {\n        return history.getOrDefault(tenantId, List.of()).stream()\n            .sorted(Comparator.comparing(Subscription::startedOn))\n            .toList();\n    }\n\n    @Override\n    public void insert(Subscription subscription) {\n        Subscription existing = current.get(subscription.tenantId());\n        if (existing != null && !existing.status().isTerminal()) {\n            throw new IllegalStateException(\"open subscription already exists for \" + subscription.tenantId());\n        }\n        current.put(subscription.tenantId(), subscription);\n        history.computeIfAbsent(subscription.tenantId(), key -> new ArrayList<>()).add(subscription);\n    }\n\n    @Override\n    public void update(Subscription subscription) {\n        current.put(subscription.tenantId(), subscription);\n        history.computeIfAbsent(subscription.tenantId(), key -> new ArrayList<>()).add(subscription);\n    }\n}\n\nfinal class InMemoryQuotaStore implements QuotaStore {\n    private final Map<String, Long> limits = new HashMap<>();\n    private final Map<String, Long> usages = new HashMap<>();\n\n    @Override\n    public void updateLimit(String tenantId, long newLimit) {\n        limits.put(tenantId, newLimit);\n    }\n\n    @Override\n    public long currentLimit(String tenantId) {\n        return limits.getOrDefault(tenantId, 0L);\n    }\n\n    @Override\n    public long currentUsage(String tenantId) {\n        return usages.getOrDefault(tenantId, 0L);\n    }\n\n    @Override\n    public long remaining(String tenantId) {\n        return currentLimit(tenantId) - currentUsage(tenantId);\n    }\n\n    @Override\n    public void consume(String tenantId, long units) {\n        if (units <= 0) {\n            throw new InvalidQuotaRequestException(\"units must be positive\");\n        }\n        long nextUsage = currentUsage(tenantId) + units;\n        if (nextUsage > currentLimit(tenantId)) {\n            throw new QuotaExceededException(\"quota exceeded for \" + tenantId);\n        }\n        usages.put(tenantId, nextUsage);\n    }\n\n    @Override\n    public void resetUsage(String tenantId) {\n        usages.put(tenantId, 0L);\n    }\n}\n\nfinal class RecordingBillingPort implements BillingPort {\n    record Charge(String tenantId, long amountCents, String description) {\n    }\n\n    private final List<Charge> charges = new ArrayList<>();\n\n    @Override\n    public void createProrationCharge(String tenantId, long amountCents, String description) {\n        charges.add(new Charge(tenantId, amountCents, description));\n    }\n\n    List<Charge> charges() {\n        return List.copyOf(charges);\n    }\n\n    long totalChargedCents() {\n        long total = 0L;\n        for (Charge charge : charges) {\n            total += charge.amountCents();\n        }\n        return total;\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "sociable_fakes_fixtures",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]
