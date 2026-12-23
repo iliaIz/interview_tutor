@@ -43,10 +43,34 @@ Each digest preserves the source report's core thesis, numeric/empirical facts w
   - Spec 77 (`77_COMPACT_MUTANT_REPRESENTATION_V2.md`) — compact mutant representation v2 (additive, no Contract).
   - Spec 78 (`78_SEMANTIC_V2_CANDIDATE_CONTRACT_AND_WAVE_A_KATAS.md`) — P8 rubric/prompt/telemetry + 21 Wave A katas (`TST-43..TST-63`).
   - Spec 79 (`79_WAVE_B_KATAS_AND_IN_PLACE_UPGRADES.md`) — spike-gated Wave B katas + U1/U2 in-place upgrades.
-- **Pending (no tickets/code/JSON yet):**
-  - `/to-tickets` decomposition and remote-CI implementation of Specs 74–78.
-  - Spec 76 spike runs on remote CI; PASS/FAIL evidence reports under `spikes/`.
+- **Spec 76 remote-CI spike evidence completed (T40–T42):**
+  - **S1 PASS:** [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) / `.md` — commit `0a68b4c`, run `51202057549`, 100/100 soak, all threshold checks green.
+  - **S2a PASS (non-gating):** [`spikes/s2a_e362993.json`](spikes/s2a_e362993.json) / `.md` — commit `e362993`, run `51270198279`, 100/100 soak, 30/30 checks; opens nothing (Wave A Proxy-stub parity only). Historical [`spikes/s2a_edcf646.json`](spikes/s2a_edcf646.json) FAIL remains immutable evidence.
+  - **S2b FAIL (honest):** [`spikes/s2b_74fa210.json`](spikes/s2b_74fa210.json) / `.md` — commit `74fa210`, run `51269049682`, aborted at 62/1000 (`metaspaceDeltaMb=5.13` > ±5 MB; `failedGroups: ["soak","stability"]`), all controls/cleanup/semantic checks pass.
+  - **S3 PASS:** [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) / `.md` — commit `0bece79`, run `51126641477`, 100/100 soak, 33/33 checks.
   - **Spec 76 optional S4 (ArchUnit `1.5.1`) - skipped by recorded decision:** S4 was gated on proving the Spec 75 4.6 in-memory constant-pool/`Code` bytecode classifier insufficient for Plane 1 #3 fidelity. That classifier is not yet implemented (T21/T22) and Spec 75 explicitly forbids loading an external ArchUnit JAR, so insufficiency has never been demonstrated; S4 is also non-gating decision input only. The S3 report markdown repeats this decision, and no `s4_*` job/report exists.
-  - Spec 79 only after spike PASS; honest defer on FAIL without surrogate stubs.
-  - **Final phase, after all 74–79 work:** separate grilling/ADR/tickets to migrate the existing legacy 42 katas from `legacy_percentage` to `semantic_v2`. Not part of Specs 74–79 and not started automatically.
-- **Open decision gates (not decided silently):** post-spike ADR for production timeout (`2500 ms`) and heap (`-Xmx128m`); Refactor-Resilience Probe scoring consequence (observe-only until a decision); Wave B deferral policy on FAIL.
+- **Spec 79 gate analysis (T43, 2026-12-23, `npm --prefix backend run verify:spike-gates`):**
+  - No Wave B/U1/U2 manifests are delivered in this ticket. The committed catalog currently contains only legacy manifests (42 katas / 8 shards, contiguous `TST-01..TST-42`; Spec 78 Wave A T28–T39 are still pending) and all 42 keep `legacy_percentage`; U1/U2 baseline entries are untouched. No `real_classpath_spike` manifest exists. A separate `/to-tickets` pass is required after this decision to create implementation tickets for PASS-eligible bundles only; FAIL/deferred bundles receive no tickets, surrogate stubs, or catalog entries.
+  - Gate reads committed reports only: latest valid report per required bundle selected by highest numeric `runId`; any malformed matching report fails closed. S2a/S4 never satisfy a gate.
+
+| Item | Target | Bundle gate | Evidence | Decision | Reason / date |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `#12` | `kata_test_sealed_mocked_construction` | S2b | [`spikes/s2b_74fa210.json`](spikes/s2b_74fa210.json) | **DEFERRED (S2b FAIL)** | Aborted at 62/1000; `failedGroups: ["soak","stability"]`; `metaspaceDeltaMb=5.13` > ±5 MB; no `MockedConstruction` surrogate — 2026-12-23 |
+| `#23` | `kata_test_cron_rule_expression` | S1 | [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) | **ELIGIBLE (S1 PASS, `spikes/s1_0a68b4c.json`)** | S1 PASS (run `51202057549`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#24` | `kata_test_segment_archiver_tempdir` | S1 | [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) | **ELIGIBLE (S1 PASS, `spikes/s1_0a68b4c.json`)** | S1 PASS (run `51202057549`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#25` | `kata_test_freight_tariff_paramclass` | S1 | [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) | **ELIGIBLE (S1 PASS, `spikes/s1_0a68b4c.json`)** | S1 PASS (run `51202057549`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#26` | `kata_test_compliance_dynamic_pipeline` | S1 | [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) | **ELIGIBLE (S1 PASS, `spikes/s1_0a68b4c.json`)** | S1 PASS (run `51202057549`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#27` | `kata_test_clearing_ledger_generative` | S1 | [`spikes/s1_0a68b4c.json`](spikes/s1_0a68b4c.json) | **ELIGIBLE (S1 PASS, `spikes/s1_0a68b4c.json`)** | S1 PASS (run `51202057549`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#28` | `kata_test_validation_groups_el_safety` | S3 | [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) | **ELIGIBLE (S3 PASS, `spikes/s3_0bece79.json`)** | S3 PASS (run `51126641477`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#29` | `kata_test_jackson_polymorphic_money` | S3 | [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) | **ELIGIBLE (S3 PASS, `spikes/s3_0bece79.json`)** | S3 PASS (run `51126641477`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `#30` | `kata_test_schema_evolution_contract` | S3 | [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) | **ELIGIBLE (S3 PASS, `spikes/s3_0bece79.json`)** | S3 PASS (run `51126641477`); planning only, requires separate `/to-tickets` pass — 2026-12-23 |
+| `U1` | in-place upgrade `kata_test_spring_webmvc_problem_detail` | S3 | [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) | **ELIGIBLE (S3 PASS, `spikes/s3_0bece79.json`)** | S3 PASS (run `51126641477`); manifest untouched here; requires separate `/to-tickets` pass — 2026-12-23 |
+| `U2` | in-place upgrade `kata_test_jackson_financial_pan_masking` | S3 | [`spikes/s3_0bece79.json`](spikes/s3_0bece79.json) | **ELIGIBLE (S3 PASS, `spikes/s3_0bece79.json`)** | S3 PASS (run `51126641477`); manifest untouched here; requires separate `/to-tickets` pass — 2026-12-23 |
+
+- **Open decision gates (not decided silently; all explicitly recorded):**
+  1. **Post-spike ADR gate** for any production parent-loader integration, heap/JVM flag change, or timeout reconciliation. Until a separate approved ADR, production stays `-Xmx128m` and `2500 ms`, and Spec 72 timeout authority is unchanged; a PASS report authorizes planning only and never edits production files. A `CONDITIONAL_FAIL` remains deferred until such an ADR approves the production flag diff.
+  2. **Refactor-Resilience scoring gate:** remains observe-only/telemetry-only under Spec 78; no scoring formula/threshold change (`70/15/15`) or activation.
+  3. **Wave B deferral/eligibility gate (per bundle as decided above):** `#12` deferred on S2b FAIL with no surrogate stub/manifest/shard; `#23–#27` eligible after S1 PASS; `#28–#30`, U1, U2 eligible after S3 PASS; S2a/S4 never open content. A separate `/to-tickets` pass is required to create implementation tickets for eligible bundles only; no Wave B/U1/U2 manifests, shards, task codes, fixtures, or tickets are authored by T43.
+  4. **Legacy-42 `semantic_v2` migration gate:** deferred to a separate final phase after all Spec 74–79 work, with its own grilling/ADR/spec; all 42 legacy katas stay `legacy_percentage` (only U1/U2 are authorized in-place upgrades once ticketed).
+- **Pending:**
+  - Separate `/to-tickets` decomposition for remaining Spec 74–79 work, including Wave A T28–T39 and PASS-eligible Wave B/U1/U2 bundles only after this gate record.

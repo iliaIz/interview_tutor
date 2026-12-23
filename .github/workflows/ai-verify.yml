@@ -84,6 +84,10 @@ jobs:
         working-directory: backend
         run: npm run build
 
+      - name: Run Spec 79 Spike Gate Verifier (Committed Evidence & Fixture Tests)
+        working-directory: backend
+        run: npm run verify:spike-gates
+
       - name: Run Company Profile Schema Tests
         working-directory: backend
         run: npm run test:companies

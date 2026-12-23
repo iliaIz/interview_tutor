@@ -46,6 +46,7 @@
     "pretest:mutation:stubs": "npm run build",
     "test:mutation:stubs": "node tests/test_mutation_runner.js && node tests/test_static_seam_transform.js && node tests/test_evaluation_core_counters.js",
     "test:practice:scanner": "ts-node src/scripts/testTestQualityScanner.ts && ts-node src/scripts/testTestQualityAnalyzerRealWire.ts && ts-node src/scripts/testTestQualityRuleFamilies.ts && ts-node src/scripts/testTestQualityShadowValidation.ts",
+    "verify:spike-gates": "node tests/verify_spike_gates.js && node tests/test_spike_gate_verifier.js",
     "test:practice:ast-verifier": "ts-node src/scripts/testRefactoringAstVerifier.ts",
     "pretest:live:tool-isolation": "npm run build",
     "test:live:tool-isolation": "node tests/test_live_tool_silence_isolation.js && node tests/test_spec37_deadair_mutex_resumption.js && node tests/test_live_tool_executor_workspace.js && node tests/test_live_ground_truth_and_telemetry.js",
