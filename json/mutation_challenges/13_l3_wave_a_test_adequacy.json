@@ -729,5 +729,173 @@
       "BOUNDARY_PARAMETERIZED_INPUT",
       "SELECTIVE_NON_STUBBED_INTERACTION"
     ]
+  },
+  {
+    "id": "kata_test_rotten_green_order_fsm",
+    "slug": "kata-test-rotten-green-order-fsm",
+    "title": "KATA-TEST-63: Audit and Repair a Rotten-Green OrderStateMachine Suite",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-63",
+    "curriculumOrder": 63,
+    "badge": "Rotten-Green FSM Audit",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS enums/records, JUnit 5, AssertJ test-adequacy review and repair",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Почините rotten-green suite для OrderStateMachine: уберите try/catch без fail, ассерты в невыполняемых ветках и цикле по пустому списку, локальный алиас и toString; проверьте запрещённые переходы, терминальность REFUNDED, неизменяемую историю, нулевую сумму и точные поля TransitionRecord.",
+    "instructionsMarkdown": "### Задача аудита\n\nВ пакете com.enterprise.order.fsm реализован OrderStateMachine - конечный автомат жизненного цикла заказа с журналом переходов.\n\nКонтракт production-кода:\n- OrderState: DRAFT, AUTHORIZED, CAPTURED, SETTLED, CANCELLED, REFUNDED.\n- TransitionRecord(fromState, toState, amount) - неизменяемая запись перехода.\n- OrderTransitionException(code, message) с константами ILLEGAL_TRANSITION, NON_POSITIVE_AMOUNT, INVALID_TARGET, INVALID_AMOUNT.\n- OrderStateMachine(String orderId): стартовое состояние DRAFT; orderId не может быть null или пустым; currentState() возвращает текущее состояние; history() возвращает неизменяемую копию журнала (List.copyOf); transition(target, amount) возвращает созданную запись перехода.\n- Разрешённые переходы: DRAFT -> AUTHORIZED | CANCELLED; AUTHORIZED -> CAPTURED | CANCELLED; CAPTURED -> SETTLED | REFUNDED; SETTLED -> REFUNDED; CANCELLED и REFUNDED - терминальные (никаких исходящих переходов).\n- Валидация: null target -> INVALID_TARGET; null amount -> INVALID_AMOUNT; отрицательный amount -> NON_POSITIVE_AMOUNT; переход DRAFT -> AUTHORIZED с нулевой суммой -> NON_POSITIVE_AMOUNT.\n- Запрещённый переход -> ILLEGAL_TRANSITION; состояние и журнал при отказе не меняются.\n\nВ workspace уже лежит написанный ИИ starter OrderStateMachineTest.java: он зелёный на baseline и покрывает почти все ветки, но это rotten-green набор - часть проверок проглочена в try/catch без fail, часть ассертов находится в невыполняемой ветке или цикле по пустому списку, есть локальный алиас-тавтология и сравнение через toString. Starter убивает только 1 из 5 мутантов.\n\n### Что сделать\n\nПроведите аудит и почините OrderStateMachineTest.java, не меняя production-файлы:\n- уберите все ERROR-находки сканера: никаких try/catch внутри @Test, широких RuntimeException/Exception/Throwable в assertThrows, тавтологий и сравнения доменных типов через toString;\n- уберите ассерты из невыполняемых if и циклов по пустым/нестатическим коллекциям;\n- проверьте, что запрещённый переход DRAFT -> SETTLED выбрасывает типизированный OrderTransitionException с кодом ILLEGAL_TRANSITION и не меняет состояние/журнал;\n- проверьте терминальность REFUNDED: переход REFUNDED -> AUTHORIZED запрещён с кодом ILLEGAL_TRANSITION, журнал сохраняет все 4 записи;\n- проверьте, что history() возвращает неизменяемую копию (clear() бросает UnsupportedOperationException) и живой журнал не меняется;\n- проверьте, что DRAFT -> AUTHORIZED с BigDecimal.ZERO бросает OrderTransitionException с кодом NON_POSITIVE_AMOUNT;\n- проверьте точные поля TransitionRecord: fromState, toState и amount для реального перехода;\n- все AssertJ ассерты сопровождайте .as(...), а assertThrows - точным типом исключения, сообщением и односоставной lambda.\n\nGolden/final решение должно давать 0 scanner ERROR, 0 warnings и score 100, убивая явно все 5 мутантов; все ассерты golden должны реально исполняться на baseline (assertion probe). Starter проходит baseline и остаётся ниже 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только JUnit 5 и AssertJ; новых JAR нет.\n- Никаких Thread.sleep, try/catch внутри @Test, широких RuntimeException/Exception/Throwable в assertThrows.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/order/fsm/OrderState.java",
+        "content": "package com.enterprise.order.fsm;\n\npublic enum OrderState {\n    DRAFT,\n    AUTHORIZED,\n    CAPTURED,\n    SETTLED,\n    CANCELLED,\n    REFUNDED\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/order/fsm/TransitionRecord.java",
+        "content": "package com.enterprise.order.fsm;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record TransitionRecord(OrderState fromState, OrderState toState, BigDecimal amount) {\n    public TransitionRecord {\n        Objects.requireNonNull(fromState, \"fromState\");\n        Objects.requireNonNull(toState, \"toState\");\n        Objects.requireNonNull(amount, \"amount\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/order/fsm/OrderTransitionException.java",
+        "content": "package com.enterprise.order.fsm;\n\npublic class OrderTransitionException extends RuntimeException {\n    public static final String ILLEGAL_TRANSITION = \"ILLEGAL_TRANSITION\";\n    public static final String NON_POSITIVE_AMOUNT = \"NON_POSITIVE_AMOUNT\";\n    public static final String INVALID_TARGET = \"INVALID_TARGET\";\n    public static final String INVALID_AMOUNT = \"INVALID_AMOUNT\";\n\n    private final String code;\n\n    public OrderTransitionException(String code, String message) {\n        super(message);\n        this.code = code;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "content": "package com.enterprise.order.fsm;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic final class OrderStateMachine {\n    private final String orderId;\n    private final List<TransitionRecord> history = new ArrayList<>();\n    private OrderState currentState = OrderState.DRAFT;\n\n    public OrderStateMachine(String orderId) {\n        if (orderId == null || orderId.isBlank()) {\n            throw new IllegalArgumentException(\"orderId is required\");\n        }\n        this.orderId = orderId;\n    }\n\n    public String orderId() {\n        return orderId;\n    }\n\n    public OrderState currentState() {\n        return currentState;\n    }\n\n    public List<TransitionRecord> history() {\n        return List.copyOf(history);\n    }\n\n    public TransitionRecord transition(OrderState target, BigDecimal amount) {\n        if (target == null) {\n            throw new OrderTransitionException(\n                OrderTransitionException.INVALID_TARGET, \"target state is required\");\n        }\n        if (amount == null) {\n            throw new OrderTransitionException(\n                OrderTransitionException.INVALID_AMOUNT, \"amount is required\");\n        }\n        if (amount.signum() < 0) {\n            throw new OrderTransitionException(\n                OrderTransitionException.NON_POSITIVE_AMOUNT,\n                \"amount must not be negative: \" + amount);\n        }\n        if (currentState == OrderState.DRAFT\n            && target == OrderState.AUTHORIZED\n            && amount.signum() == 0) {\n            throw new OrderTransitionException(\n                OrderTransitionException.NON_POSITIVE_AMOUNT,\n                \"authorization requires a positive amount\");\n        }\n        if (!isAllowed(currentState, target)) {\n            throw new OrderTransitionException(\n                OrderTransitionException.ILLEGAL_TRANSITION,\n                \"illegal transition \" + currentState + \" -> \" + target);\n        }\n        OrderState from = currentState;\n        currentState = target;\n        TransitionRecord record = new TransitionRecord(from, target, amount);\n        history.add(record);\n        return record;\n    }\n\n    private static boolean isAllowed(OrderState from, OrderState to) {\n        return switch (from) {\n            case DRAFT -> to == OrderState.AUTHORIZED || to == OrderState.CANCELLED;\n            case AUTHORIZED -> to == OrderState.CAPTURED || to == OrderState.CANCELLED;\n            case CAPTURED -> to == OrderState.SETTLED || to == OrderState.REFUNDED;\n            case SETTLED -> to == OrderState.REFUNDED;\n            case CANCELLED, REFUNDED -> false;\n        };\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/order/fsm/OrderStateMachineTest.java",
+        "content": "package com.enterprise.order.fsm;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass OrderStateMachineTest {\n\n    private static final BigDecimal TEN = new BigDecimal(\"10.00\");\n\n    @Test\n    void happyPathWalksDraftToRefundedWithAliasAssertion() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-happy\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        machine.transition(OrderState.CAPTURED, TEN);\n        machine.transition(OrderState.SETTLED, TEN);\n        machine.transition(OrderState.REFUNDED, TEN);\n        String first = machine.currentState().name();\n        String second = first;\n        assertThat(first)\n            .as(\"state after full legal lifecycle matches local alias\")\n            .isEqualTo(second);\n        assertThat(OrderState.DRAFT.toString())\n            .as(\"draft enum renders its name\")\n            .isEqualTo(\"DRAFT\");\n        assertThat(true)\n            .as(\"lifecycle sanity always holds\")\n            .isTrue();\n    }\n\n    @Test\n    void cancellationIsReachableFromDraftAndAuthorized() {\n        OrderStateMachine draftMachine = new OrderStateMachine(\"order-cancel-draft\");\n        draftMachine.transition(OrderState.CANCELLED, BigDecimal.ZERO);\n        assertThat(draftMachine.currentState())\n            .as(\"draft cancellation moves state to CANCELLED\")\n            .isEqualTo(OrderState.CANCELLED);\n        OrderStateMachine authorizedMachine = new OrderStateMachine(\"order-cancel-auth\");\n        authorizedMachine.transition(OrderState.AUTHORIZED, TEN);\n        authorizedMachine.transition(OrderState.CANCELLED, BigDecimal.ZERO);\n        assertThat(authorizedMachine.currentState())\n            .as(\"authorized cancellation moves state to CANCELLED\")\n            .isEqualTo(OrderState.CANCELLED);\n        assertThat(authorizedMachine.history())\n            .as(\"two transitions recorded for authorized cancellation\")\n            .hasSize(2);\n    }\n\n    @Test\n    void capturedOrderCanBeRefundedDirectly() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-refund\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        machine.transition(OrderState.CAPTURED, TEN);\n        machine.transition(OrderState.REFUNDED, TEN);\n        assertThat(machine.currentState())\n            .as(\"captured refund moves state to REFUNDED\")\n            .isEqualTo(OrderState.REFUNDED);\n    }\n\n    @Test\n    void zeroAmountAuthorizationIsRejected() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-zero\");\n        OrderTransitionException error = assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, BigDecimal.ZERO),\n            \"zero amount authorization must raise OrderTransitionException\");\n        assertThat(error.code())\n            .as(\"zero amount error exposes NON_POSITIVE_AMOUNT code\")\n            .isEqualTo(OrderTransitionException.NON_POSITIVE_AMOUNT);\n    }\n\n    @Test\n    void invalidInputsAndIllegalNonTerminalTransitionsAreRejected() {\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> new OrderStateMachine(null),\n            \"null order id must be rejected\");\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> new OrderStateMachine(\" \"),\n            \"blank order id must be rejected\");\n        OrderStateMachine machine = new OrderStateMachine(\"order-guards\");\n        assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(null, TEN),\n            \"null target must raise OrderTransitionException\");\n        assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, null),\n            \"null amount must raise OrderTransitionException\");\n        assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, new BigDecimal(\"-1.00\")),\n            \"negative amount must raise OrderTransitionException\");\n        assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.CAPTURED, TEN),\n            \"DRAFT to CAPTURED is not a legal transition\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        machine.transition(OrderState.CAPTURED, TEN);\n        assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, TEN),\n            \"CAPTURED to AUTHORIZED is not a legal transition\");\n        OrderStateMachine settled = new OrderStateMachine(\"order-settled\");\n        settled.transition(OrderState.AUTHORIZED, TEN);\n        settled.transition(OrderState.CAPTURED, TEN);\n        settled.transition(OrderState.SETTLED, TEN);\n        assertThrows(\n            OrderTransitionException.class,\n            () -> settled.transition(OrderState.AUTHORIZED, TEN),\n            \"SETTLED to AUTHORIZED is not a legal transition\");\n        OrderStateMachine cancelled = new OrderStateMachine(\"order-cancelled\");\n        cancelled.transition(OrderState.CANCELLED, TEN);\n        assertThrows(\n            OrderTransitionException.class,\n            () -> cancelled.transition(OrderState.AUTHORIZED, TEN),\n            \"CANCELLED to AUTHORIZED is not a legal transition\");\n    }\n\n    @Test\n    void rottenGreenSwallowedTransitionsAndGatedChecks() {\n        OrderStateMachine skipped = new OrderStateMachine(\"order-skip\");\n        try {\n            skipped.transition(OrderState.SETTLED, TEN);\n        } catch (OrderTransitionException expected) {\n            // swallowed: no assertion that illegal DRAFT -> SETTLED failed\n        }\n        OrderStateMachine refunded = new OrderStateMachine(\"order-terminal\");\n        refunded.transition(OrderState.AUTHORIZED, TEN);\n        refunded.transition(OrderState.CAPTURED, TEN);\n        refunded.transition(OrderState.SETTLED, TEN);\n        refunded.transition(OrderState.REFUNDED, TEN);\n        try {\n            refunded.transition(OrderState.AUTHORIZED, TEN);\n        } catch (OrderTransitionException expected) {\n            // swallowed: no assertion that terminal REFUNDED -> AUTHORIZED failed\n        }\n        if (refunded.history().size() > 5) {\n            assertThat(refunded.currentState())\n                .as(\"unreachable gated assertion\")\n                .isEqualTo(OrderState.CANCELLED);\n        }\n        List<String> errors = new ArrayList<>();\n        for (String error : errors) {\n            assertThat(error)\n                .as(\"loop over empty error list never asserts\")\n                .isEqualTo(\"none\");\n        }\n    }\n\n    @Test\n    void historySnapshotClearFailureIsSwallowed() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-snapshot\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        List<TransitionRecord> snapshot = machine.history();\n        try {\n            snapshot.clear();\n        } catch (UnsupportedOperationException expected) {\n            // swallowed: does not assert history() returns an immutable copy\n        }\n        assertThat(machine.currentState())\n            .as(\"state remains AUTHORIZED after snapshot clear attempt\")\n            .isEqualTo(OrderState.AUTHORIZED);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_order_fsm_01_illegal_draft_to_settled",
+        "name": "DRAFT may jump directly to SETTLED",
+        "description": "Allows DRAFT -> SETTLED in the transition table, bypassing AUTHORIZED and CAPTURED lifecycle steps.",
+        "mutatorType": "IllegalDraftToSettledMutator",
+        "file": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "line": 66,
+        "riprStage": "RIPR_1",
+        "faultClass": "ILLEGAL_DRAFT_TO_SETTLED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 65,
+          "removed": [
+            "            case DRAFT -> to == OrderState.AUTHORIZED || to == OrderState.CANCELLED;"
+          ],
+          "added": [
+            "            case DRAFT -> to == OrderState.AUTHORIZED || to == OrderState.SETTLED || to == OrderState.CANCELLED;"
+          ],
+          "baseSha": "d7241966d0735e99"
+        }
+      },
+      {
+        "id": "mutant_order_fsm_02_refunded_reauthorized",
+        "name": "Terminal REFUNDED state allows transition back to AUTHORIZED",
+        "description": "Splits CANCELLED and REFUNDED so REFUNDED accepts AUTHORIZED, breaking terminality of refunded orders.",
+        "mutatorType": "RefundedReauthorizedMutator",
+        "file": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "line": 70,
+        "riprStage": "RIPR_1",
+        "faultClass": "REFUNDED_REAUTHORIZED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 69,
+          "removed": [
+            "            case CANCELLED, REFUNDED -> false;"
+          ],
+          "added": [
+            "            case CANCELLED -> false;",
+            "            case REFUNDED -> to == OrderState.AUTHORIZED;"
+          ],
+          "baseSha": "d7241966d0735e99"
+        }
+      },
+      {
+        "id": "mutant_order_fsm_03_live_history_leak",
+        "name": "history() exposes the mutable internal list",
+        "description": "Returns the internal history list directly instead of List.copyOf, letting callers mutate recorded transitions.",
+        "mutatorType": "LiveHistoryListMutator",
+        "file": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "line": 28,
+        "riprStage": "RIPR_1",
+        "faultClass": "LIVE_HISTORY_LIST",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        return List.copyOf(history);"
+          ],
+          "added": [
+            "        return history;"
+          ],
+          "baseSha": "d7241966d0735e99"
+        }
+      },
+      {
+        "id": "mutant_order_fsm_04_zero_amount_authorization",
+        "name": "DRAFT to AUTHORIZED accepts zero amount",
+        "description": "Relaxes the positive-amount authorization guard so a zero amount transitions to AUTHORIZED.",
+        "mutatorType": "ZeroAmountAuthorizationMutator",
+        "file": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "line": 47,
+        "riprStage": "RIPR_2",
+        "faultClass": "ZERO_AMOUNT_AUTHORIZED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 46,
+          "removed": [
+            "            && amount.signum() == 0) {"
+          ],
+          "added": [
+            "            && amount.signum() < 0) {"
+          ],
+          "baseSha": "d7241966d0735e99"
+        }
+      },
+      {
+        "id": "mutant_order_fsm_05_stale_to_state",
+        "name": "TransitionRecord stores the source state as its target state",
+        "description": "Constructs TransitionRecord with from state in the toState field, corrupting recorded transitions.",
+        "mutatorType": "StaleToStateRecordMutator",
+        "file": "src/main/java/com/enterprise/order/fsm/OrderStateMachine.java",
+        "line": 59,
+        "riprStage": "RIPR_1",
+        "faultClass": "STALE_TO_STATE_RECORD",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 58,
+          "removed": [
+            "        TransitionRecord record = new TransitionRecord(from, target, amount);"
+          ],
+          "added": [
+            "        TransitionRecord record = new TransitionRecord(from, from, amount);"
+          ],
+          "baseSha": "d7241966d0735e99"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/order/fsm/OrderStateMachineTest.java",
+        "content": "package com.enterprise.order.fsm;\n\nimport java.math.BigDecimal;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass OrderStateMachineTest {\n\n    private static final BigDecimal TEN = new BigDecimal(\"10.00\");\n\n    @Test\n    void illegalDraftToSettledRaisesTypedExceptionAndPreservesState() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-1\");\n        OrderTransitionException error = assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.SETTLED, TEN),\n            \"DRAFT -> SETTLED must be rejected as an illegal transition\");\n        assertThat(error.code())\n            .as(\"illegal transition carries ILLEGAL_TRANSITION code\")\n            .isEqualTo(OrderTransitionException.ILLEGAL_TRANSITION);\n        assertThat(machine.currentState())\n            .as(\"rejected transition leaves the state machine in DRAFT\")\n            .isEqualTo(OrderState.DRAFT);\n        assertThat(machine.history())\n            .as(\"rejected transition records no history entry\")\n            .isEmpty();\n    }\n\n    @Test\n    void terminalRefundedRejectsReauthorizationWithHistoryIntact() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-2\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        machine.transition(OrderState.CAPTURED, TEN);\n        machine.transition(OrderState.SETTLED, TEN);\n        machine.transition(OrderState.REFUNDED, TEN);\n        OrderTransitionException error = assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, TEN),\n            \"REFUNDED -> AUTHORIZED must be rejected as a terminal transition\");\n        assertThat(error.code())\n            .as(\"terminal reauthorization carries ILLEGAL_TRANSITION code\")\n            .isEqualTo(OrderTransitionException.ILLEGAL_TRANSITION);\n        assertThat(machine.currentState())\n            .as(\"terminal rejection keeps the machine in REFUNDED\")\n            .isEqualTo(OrderState.REFUNDED);\n        assertThat(machine.history())\n            .as(\"terminal rejection appends no history entry\")\n            .hasSize(4);\n    }\n\n    @Test\n    void historyReturnsImmutableSnapshotWithoutMutatingState() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-3\");\n        machine.transition(OrderState.AUTHORIZED, TEN);\n        List<TransitionRecord> snapshot = machine.history();\n        assertThrows(\n            UnsupportedOperationException.class,\n            () -> snapshot.clear(),\n            \"history snapshot must reject clear() as an immutable view\");\n        assertThat(machine.currentState())\n            .as(\"snapshot mutation attempt leaves state at AUTHORIZED\")\n            .isEqualTo(OrderState.AUTHORIZED);\n        assertThat(machine.history())\n            .as(\"live history keeps the single recorded transition\")\n            .hasSize(1);\n    }\n\n    @Test\n    void zeroAmountAuthorizationRejectedWithTypedException() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-4\");\n        OrderTransitionException error = assertThrows(\n            OrderTransitionException.class,\n            () -> machine.transition(OrderState.AUTHORIZED, BigDecimal.ZERO),\n            \"zero-amount DRAFT -> AUTHORIZED must be rejected\");\n        assertThat(error.code())\n            .as(\"zero-amount authorization carries NON_POSITIVE_AMOUNT code\")\n            .isEqualTo(OrderTransitionException.NON_POSITIVE_AMOUNT);\n        assertThat(machine.currentState())\n            .as(\"zero-amount rejection leaves state in DRAFT\")\n            .isEqualTo(OrderState.DRAFT);\n        assertThat(machine.history())\n            .as(\"zero-amount rejection appends no history entry\")\n            .isEmpty();\n    }\n\n    @Test\n    void transitionRecordCapturesExactFromToAndAmount() {\n        OrderStateMachine machine = new OrderStateMachine(\"order-5\");\n        TransitionRecord record =\n            machine.transition(OrderState.AUTHORIZED, new BigDecimal(\"100.00\"));\n        assertThat(record.fromState())\n            .as(\"record stores the source state DRAFT\")\n            .isEqualTo(OrderState.DRAFT);\n        assertThat(record.toState())\n            .as(\"record stores the target state AUTHORIZED\")\n            .isEqualTo(OrderState.AUTHORIZED);\n        assertThat(record.amount())\n            .as(\"record stores the exact transition amount\")\n            .isEqualByComparingTo(\"100.00\");\n        assertThat(machine.history())\n            .as(\"history contains the single transition record\")\n            .containsExactly(record);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "test_adequacy_review",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "starterTestMode": "review_repair",
+    "assertionProbeRequired": true,
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]
