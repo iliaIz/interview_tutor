@@ -530,5 +530,204 @@
       "TYPED_NEGATIVE_EXCEPTION",
       "BOUNDARY_PARAMETERIZED_INPUT"
     ]
+  },
+  {
+    "id": "kata_test_audit_overmocking_payout",
+    "slug": "kata-test-audit-overmocking-payout",
+    "title": "KATA-TEST-62: Audit and Repair an Over-Mocked IdempotentPayoutOrchestrator Suite",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-62",
+    "curriculumOrder": 62,
+    "badge": "Payout Over-Mocking Audit",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records, JUnit 5, AssertJ, Mockito in-order and interaction verification",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Проведите аудит over-mocked suite для IdempotentPayoutOrchestrator: уберите моки record/List, сохраните настоящие PayoutCommand, проверьте duplicate short-circuit, точную запись, событие PAYOUT_COMPLETED, порядок save-before-publish и компенсацию markFailed при TransientBrokerException.",
+    "instructionsMarkdown": "### Задача аудита\n\nВ пакете com.enterprise.payout.orchestrator реализован IdempotentPayoutOrchestrator, координирующий три порта: PayoutRepository, ComplianceScreener и EventPublisher. Модели PayoutCommand, PayoutRecord и PayoutEvent - настоящие неизменяемые record-значения.\n\nКонтракт production-кода:\n- PayoutCommand(idempotencyKey, payoutId, sourceAccountId, destinationAccountId, amount) - неизменяемая команда выплаты.\n- PayoutRecord(payoutId, sourceAccountId, destinationAccountId, amount) - сохраняемая запись выплаты.\n- PayoutEvent(payoutId, eventType, amount) с константами PAYOUT_COMPLETED и PAYOUT_INITIATED; PayoutEvent.completed(...) создаёт событие завершения.\n- PayoutRepository.findByIdempotencyKey(key) возвращает уже сохранённую выплату для ключа; save(record) сохраняет выплату; markFailed(payoutId) фиксирует компенсирующий отказ.\n- ComplianceScreener.screen(command) возвращает true только для допущенной выплаты; при false выбрасывается PayoutRejectedException с кодом COMPLIANCE_REJECTED.\n- EventPublisher.publish(event) публикует событие; при TransientBrokerException оркестратор обязан вызвать markFailed(payoutId) и пробросить исходное исключение.\n- Порядок успешного пути: duplicate-короткое замыкание без обращения к screener/save/publish; иначе проверка комплаенса, save(record) и только затем publish(PayoutEvent.completed(...)).\n\nВ workspace уже лежит написанный ИИ starter IdempotentPayoutOrchestratorTest.java: он зелёный на baseline, но over-mocked (мокирует record PayoutCommand и List), проверяет в основном заглушки и не проверяет побочные эффекты и компенсацию.\n\n### Что сделать\n\nПроведите аудит и усильте IdempotentPayoutOrchestratorTest.java, не меняя production-файлы:\n- полностью уберите моки value/collection-типов (PayoutCommand и List) и используйте настоящие значения;\n- мокируйте только внешние порты PayoutRepository, ComplianceScreener и EventPublisher;\n- проверьте duplicate idempotencyKey: возвращается существующая запись, screener/publisher не вызываются, новых save нет (verifyNoInteractions/verifyNoMoreInteractions);\n- проверьте успешный путь: точная запись PayoutRecord с исходным и целевым счётом, точное событие PAYOUT_COMPLETED и порядок save до publish через InOrder;\n- проверьте отказ комплаенса: типизированное PayoutRejectedException с кодом COMPLIANCE_REJECTED, отсутствие save и publish;\n- проверьте TransientBrokerException: исходное исключение пробрасывается, вызывается markFailed(payoutId);\n- используйте явные assertThat с .as(...) и assertThrows с точным типом и сообщением.\n\nGolden/final решение должно давать 0 scanner ERROR, 0 warnings и score 100, убивая явно все 5 мутантов. Starter проходит baseline и остаётся ниже 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только JUnit 5, AssertJ и встроенный Mockito-стаб.\n- Никаких Thread.sleep, try/catch внутри @Test, широких RuntimeException/Exception/Throwable в assertThrows.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/PayoutCommand.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record PayoutCommand(\n    String idempotencyKey,\n    String payoutId,\n    String sourceAccountId,\n    String destinationAccountId,\n    BigDecimal amount\n) {\n    public PayoutCommand {\n        Objects.requireNonNull(idempotencyKey, \"idempotencyKey\");\n        Objects.requireNonNull(payoutId, \"payoutId\");\n        Objects.requireNonNull(sourceAccountId, \"sourceAccountId\");\n        Objects.requireNonNull(destinationAccountId, \"destinationAccountId\");\n        Objects.requireNonNull(amount, \"amount\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/PayoutRecord.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record PayoutRecord(\n    String payoutId,\n    String sourceAccountId,\n    String destinationAccountId,\n    BigDecimal amount\n) {\n    public PayoutRecord {\n        Objects.requireNonNull(payoutId, \"payoutId\");\n        Objects.requireNonNull(sourceAccountId, \"sourceAccountId\");\n        Objects.requireNonNull(destinationAccountId, \"destinationAccountId\");\n        Objects.requireNonNull(amount, \"amount\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/PayoutEvent.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record PayoutEvent(String payoutId, String eventType, BigDecimal amount) {\n    public static final String PAYOUT_COMPLETED = \"PAYOUT_COMPLETED\";\n    public static final String PAYOUT_INITIATED = \"PAYOUT_INITIATED\";\n\n    public PayoutEvent {\n        Objects.requireNonNull(payoutId, \"payoutId\");\n        Objects.requireNonNull(eventType, \"eventType\");\n        Objects.requireNonNull(amount, \"amount\");\n    }\n\n    public static PayoutEvent completed(String payoutId, BigDecimal amount) {\n        return new PayoutEvent(payoutId, PAYOUT_COMPLETED, amount);\n    }\n\n    public static PayoutEvent initiated(String payoutId, BigDecimal amount) {\n        return new PayoutEvent(payoutId, PAYOUT_INITIATED, amount);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/PayoutRepository.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.util.Optional;\n\npublic interface PayoutRepository {\n    Optional<PayoutRecord> findByIdempotencyKey(String idempotencyKey);\n\n    void save(PayoutRecord record);\n\n    void markFailed(String payoutId);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/ComplianceScreener.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\npublic interface ComplianceScreener {\n    boolean screen(PayoutCommand command);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/EventPublisher.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\npublic interface EventPublisher {\n    void publish(PayoutEvent event);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/PayoutRejectedException.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\npublic class PayoutRejectedException extends RuntimeException {\n    public static final String COMPLIANCE_REJECTED = \"COMPLIANCE_REJECTED\";\n\n    private final String payoutId;\n    private final String code;\n\n    public PayoutRejectedException(String payoutId, String message) {\n        super(message);\n        this.payoutId = payoutId;\n        this.code = COMPLIANCE_REJECTED;\n    }\n\n    public String payoutId() {\n        return payoutId;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/TransientBrokerException.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\npublic class TransientBrokerException extends RuntimeException {\n    public TransientBrokerException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.util.Optional;\n\npublic final class IdempotentPayoutOrchestrator {\n    private final PayoutRepository repository;\n    private final ComplianceScreener screener;\n    private final EventPublisher eventPublisher;\n\n    public IdempotentPayoutOrchestrator(\n        PayoutRepository repository,\n        ComplianceScreener screener,\n        EventPublisher eventPublisher\n    ) {\n        this.repository = repository;\n        this.screener = screener;\n        this.eventPublisher = eventPublisher;\n    }\n\n    public PayoutRecord execute(PayoutCommand command) {\n        Optional<PayoutRecord> existing = repository.findByIdempotencyKey(command.idempotencyKey());\n        if (existing.isPresent()) {\n            return existing.get();\n        }\n        if (!screener.screen(command)) {\n            throw new PayoutRejectedException(command.payoutId(), \"compliance rejected\");\n        }\n        PayoutRecord record = new PayoutRecord(\n            command.payoutId(),\n            command.sourceAccountId(),\n            command.destinationAccountId(),\n            command.amount());\n        repository.save(record);\n        try {\n            eventPublisher.publish(PayoutEvent.completed(command.payoutId(), command.amount()));\n        } catch (TransientBrokerException ex) {\n            repository.markFailed(command.payoutId());\n            throw ex;\n        }\n        return record;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestratorTest.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.math.BigDecimal;\nimport java.util.List;\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.when;\n\nclass IdempotentPayoutOrchestratorTest {\n\n    @Test\n    void happyPathEchoesStubbedCollaborators() {\n        PayoutRepository repository = mock(PayoutRepository.class);\n        ComplianceScreener screener = mock(ComplianceScreener.class);\n        EventPublisher publisher = mock(EventPublisher.class);\n        Object mockedCommand = mock(PayoutCommand.class);\n        List<String> echoed = mock(List.class);\n        when(echoed.add(anyString())).thenReturn(true);\n        when(repository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());\n        when(screener.screen(any(PayoutCommand.class))).thenReturn(true);\n        IdempotentPayoutOrchestrator orchestrator =\n            new IdempotentPayoutOrchestrator(repository, screener, publisher);\n        PayoutCommand command = new PayoutCommand(\n            \"key-happy\", \"pay-happy\", \"src-happy\", \"dst-happy\", new BigDecimal(\"100.00\"));\n        PayoutRecord result = orchestrator.execute(command);\n        assertThat(result.payoutId())\n            .as(\"orchestrator echoes the command payout identifier\")\n            .isEqualTo(\"pay-happy\");\n        verify(repository).save(any(PayoutRecord.class));\n        verify(publisher).publish(any(PayoutEvent.class));\n        assertThat(echoed.add(\"saved\"))\n            .as(\"stubbed list echoes true for the mirrored audit entry\")\n            .isTrue();\n        assertThat(mockedCommand)\n            .as(\"over-mocked record handle is non-null\")\n            .isNotNull();\n    }\n\n    @Test\n    void duplicateKeyReturnsRecordWithoutSelectiveChecks() {\n        PayoutRepository repository = mock(PayoutRepository.class);\n        ComplianceScreener screener = mock(ComplianceScreener.class);\n        EventPublisher publisher = mock(EventPublisher.class);\n        PayoutRecord existing = new PayoutRecord(\n            \"pay-dup\", \"src-dup\", \"dst-dup\", new BigDecimal(\"100.00\"));\n        when(repository.findByIdempotencyKey(anyString())).thenReturn(Optional.of(existing));\n        when(screener.screen(any(PayoutCommand.class))).thenReturn(true);\n        IdempotentPayoutOrchestrator orchestrator =\n            new IdempotentPayoutOrchestrator(repository, screener, publisher);\n        PayoutCommand command = new PayoutCommand(\n            \"key-dup\", \"pay-dup\", \"src-dup\", \"dst-dup\", new BigDecimal(\"100.00\"));\n        PayoutRecord result = orchestrator.execute(command);\n        assertThat(result.payoutId())\n            .as(\"duplicate call still returns a payout identifier\")\n            .isEqualTo(\"pay-dup\");\n        verify(repository).findByIdempotencyKey(anyString());\n    }\n\n    @Test\n    void complianceRejectionRaisesException() {\n        PayoutRepository repository = mock(PayoutRepository.class);\n        ComplianceScreener screener = mock(ComplianceScreener.class);\n        EventPublisher publisher = mock(EventPublisher.class);\n        when(repository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());\n        when(screener.screen(any(PayoutCommand.class))).thenReturn(false);\n        IdempotentPayoutOrchestrator orchestrator =\n            new IdempotentPayoutOrchestrator(repository, screener, publisher);\n        PayoutCommand command = new PayoutCommand(\n            \"key-reject\", \"pay-reject\", \"src-reject\", \"dst-reject\", new BigDecimal(\"50.00\"));\n        assertThrows(\n            PayoutRejectedException.class,\n            () -> orchestrator.execute(command),\n            \"rejected payout raises PayoutRejectedException\");\n    }\n\n    @Test\n    void brokerFailurePropagatesWithoutCompensationCheck() {\n        PayoutRepository repository = mock(PayoutRepository.class);\n        ComplianceScreener screener = mock(ComplianceScreener.class);\n        EventPublisher publisher = mock(EventPublisher.class);\n        when(repository.findByIdempotencyKey(anyString())).thenReturn(Optional.empty());\n        when(screener.screen(any(PayoutCommand.class))).thenReturn(true);\n        doThrow(new TransientBrokerException(\"broker unavailable\"))\n            .when(publisher)\n            .publish(any(PayoutEvent.class));\n        IdempotentPayoutOrchestrator orchestrator =\n            new IdempotentPayoutOrchestrator(repository, screener, publisher);\n        PayoutCommand command = new PayoutCommand(\n            \"key-fail\", \"pay-fail\", \"src-fail\", \"dst-fail\", new BigDecimal(\"50.00\"));\n        assertThrows(\n            TransientBrokerException.class,\n            () -> orchestrator.execute(command),\n            \"broker failure propagates to caller\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_payout_01_drop_idempotency_short_circuit",
+        "name": "Duplicate idempotency key is reprocessed instead of returning the stored payout",
+        "description": "Removes the existing-payout short-circuit so a duplicate idempotency key invokes the screener, saves a second payout and publishes another event.",
+        "mutatorType": "DropIdempotencyShortCircuitMutator",
+        "file": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "line": 22,
+        "riprStage": "RIPR_1",
+        "faultClass": "IDEMPOTENCY_SHORT_CIRCUIT_REMOVED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 21,
+          "removed": [
+            "        if (existing.isPresent()) {",
+            "            return existing.get();",
+            "        }"
+          ],
+          "added": [],
+          "baseSha": "317330b9af509cff"
+        }
+      },
+      {
+        "id": "mutant_payout_02_wrong_event_type",
+        "name": "Payout publishes PAYOUT_INITIATED instead of PAYOUT_COMPLETED",
+        "description": "Publishes the wrong lifecycle event type after saving a fresh payout, hiding a completed payout from downstream consumers.",
+        "mutatorType": "WrongEventTypeMutator",
+        "file": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "line": 35,
+        "riprStage": "RIPR_2",
+        "faultClass": "WRONG_PAYOUT_EVENT_TYPE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 34,
+          "removed": [
+            "            eventPublisher.publish(PayoutEvent.completed(command.payoutId(), command.amount()));"
+          ],
+          "added": [
+            "            eventPublisher.publish(PayoutEvent.initiated(command.payoutId(), command.amount()));"
+          ],
+          "baseSha": "317330b9af509cff"
+        }
+      },
+      {
+        "id": "mutant_payout_03_swap_accounts_on_save",
+        "name": "Payout record swaps source and destination accounts before persistence",
+        "description": "Constructs PayoutRecord with destinationAccountId first and sourceAccountId second, reversing the money movement stored by the repository.",
+        "mutatorType": "SwapAccountArgumentsMutator",
+        "file": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "line": 30,
+        "riprStage": "RIPR_1",
+        "faultClass": "SWAPPED_PAYOUT_ACCOUNTS",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "            command.sourceAccountId(),",
+            "            command.destinationAccountId(),"
+          ],
+          "added": [
+            "            command.destinationAccountId(),",
+            "            command.sourceAccountId(),"
+          ],
+          "baseSha": "317330b9af509cff"
+        }
+      },
+      {
+        "id": "mutant_payout_04_missing_mark_failed",
+        "name": "Broker publish failure does not mark the payout failed",
+        "description": "Rethrows transient broker failure without compensating through repository.markFailed(payoutId), leaving the payout stuck in an unconfirmed state.",
+        "mutatorType": "OmitCompensationMutator",
+        "file": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "line": 37,
+        "riprStage": "RIPR_1",
+        "faultClass": "MISSING_BROKER_COMPENSATION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 36,
+          "removed": [
+            "            repository.markFailed(command.payoutId());"
+          ],
+          "added": [],
+          "baseSha": "317330b9af509cff"
+        }
+      },
+      {
+        "id": "mutant_payout_05_publish_before_save",
+        "name": "Payout event is published before the payout record is saved",
+        "description": "Reorders the side effects so the completed event leaves the orchestrator before repository.save commits the payout.",
+        "mutatorType": "EventBeforeSaveOrderMutator",
+        "file": "src/main/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestrator.java",
+        "line": 33,
+        "riprStage": "RIPR_2",
+        "faultClass": "PUBLISH_BEFORE_SAVE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 32,
+          "removed": [
+            "        repository.save(record);",
+            "        try {",
+            "            eventPublisher.publish(PayoutEvent.completed(command.payoutId(), command.amount()));",
+            "        } catch (TransientBrokerException ex) {",
+            "            repository.markFailed(command.payoutId());",
+            "            throw ex;",
+            "        }"
+          ],
+          "added": [
+            "        try {",
+            "            eventPublisher.publish(PayoutEvent.completed(command.payoutId(), command.amount()));",
+            "        } catch (TransientBrokerException ex) {",
+            "            repository.markFailed(command.payoutId());",
+            "            throw ex;",
+            "        }",
+            "        repository.save(record);"
+          ],
+          "baseSha": "317330b9af509cff"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/payout/orchestrator/IdempotentPayoutOrchestratorTest.java",
+        "content": "package com.enterprise.payout.orchestrator;\n\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.verifyNoMoreInteractions;\nimport static org.mockito.Mockito.when;\nimport org.mockito.InOrder;\n\nclass IdempotentPayoutOrchestratorTest {\n\n\n    private static final class Ports {\n        final PayoutRepository repository = mock(PayoutRepository.class);\n        final ComplianceScreener screener = mock(ComplianceScreener.class);\n        final EventPublisher publisher = mock(EventPublisher.class);\n        final IdempotentPayoutOrchestrator orchestrator =\n            new IdempotentPayoutOrchestrator(repository, screener, publisher);\n    }\n\n    @Test\n    void duplicateIdempotencyKeyReturnsExistingPayoutWithoutDownstreamSideEffects() {\n        Ports ports = new Ports();\n        PayoutCommand command = new PayoutCommand(\n            \"key-dup\", \"pay-dup\", \"src-dup\", \"dst-dup\", new BigDecimal(\"150.00\"));\n        PayoutRecord existing = new PayoutRecord(\n            \"pay-dup\", \"src-dup\", \"dst-dup\", new BigDecimal(\"150.00\"));\n        when(ports.repository.findByIdempotencyKey(\"key-dup\")).thenReturn(Optional.of(existing));\n        when(ports.screener.screen(command)).thenReturn(true);\n        PayoutRecord replay = ports.orchestrator.execute(command);\n        assertThat(replay)\n            .as(\"idempotent replay returns the already persisted payout record\")\n            .isEqualTo(existing);\n        verify(ports.repository, times(1)).findByIdempotencyKey(\"key-dup\");\n        verifyNoMoreInteractions(ports.repository);\n        verifyNoInteractions(ports.screener, ports.publisher);\n    }\n\n    @Test\n    void freshPayoutIsSavedBeforeCompletedEventIsPublished() {\n        Ports ports = new Ports();\n        PayoutCommand command = new PayoutCommand(\n            \"key-ok\", \"pay-ok\", \"src-ok\", \"dst-ok\", new BigDecimal(\"150.00\"));\n        when(ports.screener.screen(command)).thenReturn(true);\n        PayoutRecord result = ports.orchestrator.execute(command);\n        PayoutRecord expectedRecord = new PayoutRecord(\n            \"pay-ok\", \"src-ok\", \"dst-ok\", new BigDecimal(\"150.00\"));\n        PayoutEvent expectedEvent = PayoutEvent.completed(\"pay-ok\", new BigDecimal(\"150.00\"));\n        assertThat(result)\n            .as(\"fresh payout returns the exact persisted record\")\n            .isEqualTo(expectedRecord);\n        verify(ports.repository, times(1)).findByIdempotencyKey(\"key-ok\");\n        verify(ports.screener, times(1)).screen(command);\n        InOrder order = inOrder(ports.repository, ports.publisher);\n        order.verify(ports.repository).save(expectedRecord);\n        order.verify(ports.publisher).publish(expectedEvent);\n        verifyNoMoreInteractions(ports.repository);\n        verifyNoMoreInteractions(ports.publisher);\n    }\n\n    @Test\n    void complianceRejectionRaisesTypedExceptionWithoutPersistingOrPublishing() {\n        Ports ports = new Ports();\n        PayoutCommand command = new PayoutCommand(\n            \"key-reject\", \"pay-reject\", \"src-reject\", \"dst-reject\", new BigDecimal(\"40.00\"));\n        when(ports.screener.screen(command)).thenReturn(false);\n        PayoutRejectedException rejected = assertThrows(\n            PayoutRejectedException.class,\n            () -> ports.orchestrator.execute(command),\n            \"compliance rejection must raise PayoutRejectedException\");\n        assertThat(rejected.code())\n            .as(\"rejection carries COMPLIANCE_REJECTED code\")\n            .isEqualTo(PayoutRejectedException.COMPLIANCE_REJECTED);\n        assertThat(rejected.payoutId())\n            .as(\"rejection identifies the screened payout\")\n            .isEqualTo(\"pay-reject\");\n        verify(ports.repository, times(1)).findByIdempotencyKey(\"key-reject\");\n        verify(ports.repository, never()).save(any(PayoutRecord.class));\n        verify(ports.screener, times(1)).screen(command);\n        verifyNoInteractions(ports.publisher);\n        verifyNoMoreInteractions(ports.repository);\n    }\n\n    @Test\n    void brokerFailureCompensatesPayoutAndRethrowsOriginalException() {\n        Ports ports = new Ports();\n        PayoutCommand command = new PayoutCommand(\n            \"key-fail\", \"pay-fail\", \"src-fail\", \"dst-fail\", new BigDecimal(\"75.00\"));\n        PayoutRecord expectedRecord = new PayoutRecord(\n            \"pay-fail\", \"src-fail\", \"dst-fail\", new BigDecimal(\"75.00\"));\n        when(ports.screener.screen(command)).thenReturn(true);\n        TransientBrokerException failure = new TransientBrokerException(\"broker unavailable\");\n        doThrow(failure)\n            .when(ports.publisher)\n            .publish(any(PayoutEvent.class));\n        TransientBrokerException thrown = assertThrows(\n            TransientBrokerException.class,\n            () -> ports.orchestrator.execute(command),\n            \"broker failure must propagate to the caller\");\n        assertThat(thrown)\n            .as(\"original broker exception instance is rethrown unchanged\")\n            .isSameAs(failure);\n        verify(ports.screener, times(1)).screen(command);\n        verify(ports.repository).save(expectedRecord);\n        verify(ports.publisher).publish(any(PayoutEvent.class));\n        verify(ports.repository).markFailed(\"pay-fail\");\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "test_adequacy_review",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "starterTestMode": "review_repair",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT",
+      "SELECTIVE_NON_STUBBED_INTERACTION"
+    ]
   }
 ]
