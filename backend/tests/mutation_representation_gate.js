@@ -7,7 +7,8 @@
  *   3. strict per-mutant break-even lint + non-growing payload mutant sections
  *   4. scanner / AST / compiler-grade equivalence on full vs reconstructed sources
  *   5. golden-gate equivalence from the CI summary handoff (42 katas vs baseline)
- *   6. reconstruction latency <= 0.5 ms per full catalog sweep
+ *   6. reconstruction latency within the per-mutant-scaled budget (0.5 ms at the
+ *      162-mutant baseline, i.e. <= 3.086 us/mutant; Spec 77 amendment 2026-12-24)
  *   7. migration helper guards (strict break-even, refusal, temp-dir write readback)
  *   8. catalog manifest bytes untouched by the gate
  *
@@ -256,7 +257,8 @@ async function runRepresentationGate() {
   }
   if (!latency.targetMet) {
     failures.push(
-      `latency: ${latency.compactApplyTotalMsMedian} ms > target ${latency.targetMs} ms`
+      `latency: ${latency.compactApplyTotalMsMedian} ms > scaled target ${latency.targetMs} ms ` +
+      `(${latency.targetPerMutantUs} us/mutant at ${latency.mutantCount} mutants)`
     );
   }
   for (const failure of golden.failures) failures.push(`golden: ${failure}`);

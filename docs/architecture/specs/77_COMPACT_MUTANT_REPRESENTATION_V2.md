@@ -22,11 +22,13 @@ Execute the T10 ADOPT cutover for mutant representation on the real evaluation p
 
 Measured baseline (report, run `50619903224`, 8 shards / 42 katas / 162 mutants): byte-identical `162/162`, drifted base rejected `162/162`, corrupted `baseSha` rejected `162/162`, tampered context rejected `149/149`, shard bytes `729,203 B -> 536,647 B` (`-26.41%`), engine payload `1,043,838 B -> 594,682 B` (`-43.03%`), reconstruction `0.3563 ms` per full 162-mutant sweep.
 
+> **Amendment (2026-12-24, owner-approved during Spec 78 T38/T39 growth gate):** The T10 absolute `0.5 ms` decoder-cost bound was calibrated on the 162-mutant baseline (`0.5 ms / 162 = 3.086 µs/mutant`). Because the prepared sweep cost scales linearly with mutant count, the absolute bound cannot hold at 63 katas / 267 mutants even at the T10 rate (`0.3563 ms × 267/162 ≈ 0.587 ms`), and GitHub-hosted runner variance (`1.81–2.99 µs/mutant` observed on identical 257–267 mutant catalogs; three consecutive CI attempts measured `0.7982 ms`, `0.5783 ms`, `0.6564 ms`) made the absolute gate structurally flaky while every structural proof stayed green. The budget is therefore normalized to the calibrated per-mutant rate: `targetMs = 0.5 ms × mutantCount / 162` (`0.5 ms` at 162 mutants, `0.825 ms` at 267 mutants). No decoder, measurement method (hash/split once per distinct base file per kata per sweep), or other gate changed; per-mutant cost is held to the original T10 calibration.
+
 ### Operating Envelope
 
 | Dimension | Contract |
 | :--- | :--- |
-| Decoder cost | in-memory patch apply target `<= 0.5 ms` per full catalog sweep (measured `0.3563 ms` / 162 mutants) |
+| Decoder cost | in-memory patch apply target `<= 0.5 ms × mutantCount / 162` per full catalog sweep, i.e. `<= 3.086 µs/mutant` at the T10 calibration (measured `0.3563 ms` / 162 mutants; `<= 0.8241 ms` at 63 katas / 267 mutants) |
 | Runtime path | patch decode occurs before static-seam transform and compilation; no extra process/JVM |
 | Catalog | `42` katas / `162` mutants baseline; designed to scale to Wave A without full-class duplication |
 | Tenancy / data | `Internal`; source code only; no PII; persisted evaluation payload unchanged |
@@ -162,7 +164,7 @@ Before and after catalog rewrite, CI must prove:
 3. **Break-even lint:** no mutant uses a patch larger than its full representation; representation report confirms total mutant-section bytes are `<=` full-format equivalent for the migrated catalog.
 4. **Scanner/AST equivalence:** reconstructed golden sources produce identical `TestQualityScanner`/compiler-grade findings and `AstSecurityScanner`/static-analysis verdicts compared with full-format runs (zero ERROR findings, same warnings/status).
 5. **Golden gate equivalence:** `test:practice:mutation-golden` yields the same per-kata starter scores, golden `100%`, zero stillborn, and pass/fail set as the pre-cutover baseline snapshot for all 42 katas.
-6. **Latency:** reconstruction stays well below the measured `~0.36 ms` full-sweep cost and does not regress per-test latency or the golden-gate wall-time profile.
+6. **Latency:** reconstruction stays within the per-mutant-scaled budget `0.5 ms × mutantCount / 162` (`<= 3.086 µs/mutant`, preserving the measured `0.3563 ms` / 162-mutant baseline rate; see the 2026-12-24 amendment) and does not regress per-test latency or the golden-gate wall-time profile.
 7. **Growth validation (with Spec 78):** after Wave A shards merge, re-run representation measurement; every new mutant follows break-even and payload growth scales as projected (no full-class duplication), with all gates above still green.
 
 ---

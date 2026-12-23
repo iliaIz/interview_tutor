@@ -5,7 +5,9 @@
  * break-even mixed full/patch) bytes and parse/latency timings. Never writes files.
  * The prepared-base timing method matches the T10 measurement baseline (hash each
  * distinct base file once per kata per sweep), and a real-decoder sweep is reported
- * alongside it. Cognitive limit: <= 350 lines.
+ * alongside it. The latency budget is normalized to the T10 calibrated per-mutant
+ * rate (0.5 ms / 162 mutants, Spec 77 amendment 2026-12-24): targetMs scales
+ * linearly with catalog mutant count. Cognitive limit: <= 350 lines.
  */
 'use strict';
 
@@ -19,6 +21,8 @@ const LOADER_ITERATIONS = 5;
 const PAYLOAD_PARSE_ITERATIONS = 10;
 const APPLY_WARMUP_SWEEPS = 30;
 const APPLY_ITERATIONS = 300;
+const LATENCY_BUDGET_BASE_MS = 0.5;
+const LATENCY_BUDGET_BASE_MUTANTS = 162;
 
 const round = (value, digits = 3) => Number(value.toFixed(digits));
 
@@ -275,8 +279,13 @@ function measureApplyLatency(katas, plan) {
   if (!Number.isFinite(sink)) throw new Error('unreachable latency sink');
 
   const totalMutants = plan.entries.length;
+  const targetMsExact = (LATENCY_BUDGET_BASE_MS * totalMutants) / LATENCY_BUDGET_BASE_MUTANTS;
   return {
-    targetMs: 0.5,
+    mutantCount: totalMutants,
+    targetMs: round(targetMsExact, 4),
+    targetPerMutantUs: round((LATENCY_BUDGET_BASE_MS * 1000) / LATENCY_BUDGET_BASE_MUTANTS, 3),
+    baselineTargetMs: LATENCY_BUDGET_BASE_MS,
+    baselineMutants: LATENCY_BUDGET_BASE_MUTANTS,
     baselineMeasuredMs: 0.3563,
     iterations: APPLY_ITERATIONS,
     fullNoopReadMsMedian: round(readMedianNs / 1e6, 4),
@@ -285,7 +294,7 @@ function measureApplyLatency(katas, plan) {
     compactApplyMaxKataUsMedian: round(maxKataNs / 1000, 2),
     decoderSweepMsMedian: round(decoderMedianNs / 1e6, 4),
     decoderSweepPerMutantUsMedian: round(decoderMedianNs / 1000 / totalMutants, 2),
-    targetMet: preparedMedianNs / 1e6 <= 0.5
+    targetMet: preparedMedianNs / 1e6 <= targetMsExact
   };
 }
 

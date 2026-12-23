@@ -10,7 +10,8 @@
  *
  * Exit 1 unless lossless mutant reconstruction, negative controls (drift, corrupt baseSha,
  * tampered context), strict break-even lint, scanner/AST equivalence, golden
- * equivalence, latency <= 0.5 ms, migration guards, and catalog-hash preservation
+ * equivalence, latency within the per-mutant-scaled Spec 77 budget, migration
+ * guards, and catalog-hash preservation
  * all pass. Catalog manifests are never modified by this gate.
  *
  * Cognitive limit: <= 350 lines.
