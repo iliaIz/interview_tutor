@@ -11,6 +11,7 @@ Research-only intake for expanding the Testing & Mutation Arena with ~30 Senior 
 5. **[`05_research_to_delivery_pipeline.md`](05_research_to_delivery_pipeline.md)** — Why the naive "meta-prompt → N prompts → tasks" chain fails, evidence-gated Gate A–E pipeline, corrected fallback meta-prompt, anti-debt guardrails.
 6. **[`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.md)** - Owner-approved operational plan and working rules for delivering the remaining Wave A katas (`TST-44..TST-63`, T29–T39): streams, ownership, ports, risk-first spikes, verification tiers, CI batching, DoD, context protocol, metrics. Process SSOT; the contract stays in Spec 78 and the GitHub issues.
 7. **[`delivery_log.md`](delivery_log.md)** - Append-only delivery history with commit SHAs, remote CI run IDs, closed issues and deviations. Current mutable state remains GitHub issues + Actions.
+8. **[`07_adding_katas_guide.md`](07_adding_katas_guide.md)** - Пошаговая инструкция по добавлению новых задач (kata): контракт/metadata, design 5 мутантов и оракулов, authoring fixture, локальные гейты, коммиты/CI и закрытие issue.
 
 ## Research Digests (`digests/`)
 

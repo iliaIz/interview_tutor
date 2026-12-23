@@ -69,3 +69,30 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
   catalog contract shards=11/total=53 and production build); remote CI 9m57s
   success; flaky/timeout events 2 (both determinism-only, fixed).
 - Log appended: 2026-12-23 after green CI run `51405096614` on `6261abb`.
+
+### 2026-12-23 - Wave A Stream C: T34-T36 (TST-54..TST-59)
+- Tickets: T34 (#326), T35 (#327), T36 (#328)
+- Katas: TST-54 `kata_test_sociable_order_pricing`, TST-55
+  `kata_test_transactional_wallet_ledger`, TST-56
+  `kata_test_checkout_outbox_fake_gateway`, TST-57
+  `kata_test_underwriting_graph_builders`, TST-58
+  `kata_test_subscription_lifecycle_quota`, TST-59
+  `kata_test_audit_coverage_illusion`
+- Commits: `d60b3b8` T34 TST-54/TST-55 (shard 12); `580605b` T35 TST-56/TST-57
+  (shard 12); `ed3a072` T36 TST-58 (shard 12); `c6cd364` T36 TST-59 (new shard
+  13, first `review_repair` + `assertionProbeRequired`)
+- Remote CI: ai-verify.yml run `51415730590` - green on `c6cd364` (workflow
+  `403603723`, ~9m57s; full `Quality Gate & Invariant Tests` success).
+- Issues closed: #326-#328
+- Deviations / decisions: baseline snapshots intentionally remain at 42 until
+  T39; legacy 42 stay `legacy_percentage`; registry appended through `2.75`.
+  TST-59 is the first review/repair kata with `starterTestMode:
+  'review_repair'`, `assertionProbeRequired: true`, calibrated starter
+  (`aiBaselineCalibration`, 90% branch coverage, expected starter scanner
+  defect `CONSTANT_TAUTOLOGY@...TokenBucketRateLimiterTest.java:128`), golden
+  59/59 PASS with baseline equivalence 42/42 and authoring gates 26/26.
+- Docs: added `07_adding_katas_guide.md` (step-by-step instructions for future
+  katas) and linked it in the wave README; docs-only commit, no CI dispatch.
+- Metrics: local authoring gates 26/26, golden gate 59/59, baseline equivalence
+  42/42; remote CI success; no flaky/timeout events in this batch.
+- Log appended: 2026-12-23 after green CI run `51415730590` on `c6cd364`.
