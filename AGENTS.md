@@ -13,17 +13,22 @@
 
 ---
 
-## 0. ENVIRONMENT INVARIANTS & DEPLOYMENT POLICY (CRITICAL)
-- **STRICT PROHIBITION: NO LOCAL DOCKER BUILDS ON VPS.**
-  - NEVER execute `docker build`, `docker compose build`, or `docker compose up --build` on this VPS.
-  - The VPS has strictly 1.8 GB RAM. Running compilers (`tsc`, `esbuild`, `docker build`) exhausts memory, starves kernel swap, and causes 10–20 minute server freezes.
-  - Local builds are intercepted and blocked by the system guardrail at `/usr/local/bin/docker`.
-- **CANONICAL CI/CD WORKFLOW:**
-  - All container images are built in cloud runners by GitHub Actions (`.github/workflows/deploy.yml`).
-  - NO LOCAL COMPILATION OR TYPECHECKS: Never run `tsc`, `npx tsc`, `npm run build`, or `cargo` locally. All heavy toolchains are blocked by `/usr/local/sbin/blocked-tool`.
-  - NO FULL-DISK SCANS: Never run `find /`, `grep -r /`, or scan `/var/lib/docker/overlay2`. File searches are strictly constrained to the project folder (`find src/ ...`, `git ls-files`).
-  - Remote verification: Commit and push to a feature branch (`git push -u origin feat/...`) and run `remote-verify`.
-  - Deployment: Fast-forward merge to `main` and push (`git push origin main`). GitHub Actions builds, tests, pushes to GHCR, and performs zero-downtime deployment on the VPS via `docker compose pull && docker compose up -d`.
+## 0. HOST-AWARE ENVIRONMENT INVARIANTS & DEPLOYMENT POLICY (CRITICAL)
+- **Determine host profile before running builds/tests:**
+  - `vps` profile: `/usr/local/sbin/blocked-tool` exists OR total RAM < 4 GB OR `INTERVIEW_TUTOR_HOST_PROFILE=vps`. The production VPS has strictly 1.8 GB RAM.
+  - `workstation` profile: otherwise (developer PC, e.g. Windows with >= 8 GB RAM, Java 21 + Node + Docker available). `INTERVIEW_TUTOR_HOST_PROFILE=workstation` overrides.
+- **Tiny VPS profile (strict remote-only):**
+  - NEVER execute `docker build`, `docker compose build`, `docker compose up --build`, `tsc`, `npx tsc`, `npm run build`, `cargo`, `mvn`, `gradle`, `pytest`, or local test/typecheck suites.
+  - Running compilers exhausts memory, starves kernel swap, and causes 10–20 minute server freezes. Heavy toolchains are blocked by `/usr/local/sbin/blocked-tool` (exit 126); Docker builds are blocked at `/usr/local/bin/docker`.
+  - Verification only via feature branch push + GitHub Actions (`remote-verify`).
+- **Workstation profile (local fast feedback allowed):**
+  - Local builds, typechecks, tests, and Docker builds for verification are allowed: `npm --prefix shared ci && npm --prefix shared run build`, `npm --prefix backend ci && npm --prefix backend run build`, `npm --prefix backend run build:sandbox`, targeted `node tests/...`, `tsc`, `pytest`.
+  - Resource discipline: limit to 2–3 heavy concurrent processes; do not run daemon-dependent tests in parallel on the same `SANDBOX_DAEMON_PORT` (default 8099) unless each worker uses a distinct port; stop stray daemons/containers after runs; keep an eye on memory/CPU.
+  - Local fast checks do NOT replace the final gate: run the relevant `ai-verify.yml` workflow on GitHub Actions before closing/merging.
+- **All host profiles:**
+  - NO FULL-DISK SCANS: Never run `find /`, `grep -r /`, or scan `/var/lib/docker/overlay2`. File searches are strictly constrained to the project folder (`find src/ ...`, `git ls-files`, `rg`).
+  - Deployment: canonical GitHub Actions workflow (`.github/workflows/deploy.yml`) builds images, tests, pushes to GHCR, and performs zero-downtime deployment on the VPS via `docker compose pull && docker compose up -d`. Fast-forward merge to `main` and push (`git push origin main`).
+  - Remote verification: commit and push to a feature branch (`git push -u origin feat/...`) and run `remote-verify` when required.
 
 ---
 
@@ -182,18 +187,18 @@
 
 
 <!-- ================================================================= -->
-<!-- STRICT ARCHITECTURAL INVARIANT: ZERO-TRUST LOCAL EXECUTION        -->
+<!-- HOST-AWARE ENVIRONMENT INVARIANT                                  -->
 <!-- ================================================================= -->
-## ⚠️ STRICT ENVIRONMENT INVARIANT: NO LOCAL BUILDS, TESTS OR FULL-DISK SCANS (SOTA 2026)
-- **Local compilation, bundlers, test suites, and full-disk scans are strictly prohibited on this node.**
-  - This node has strictly 1.8 GB RAM running 24 active Docker containers. Running `cargo build`, `npm run build`, `mvn`, `gradle`, `docker build`, `pytest`, `tsc`, or `npx tsc` causes immediate OOM crashes.
-  - Running recursive searches from root (`find /`, `grep -r /`, `du /`) reads millions of `overlay2` files, exhausts kernel VFS memory, and locks `[kswapd0]` into 100% CPU lockup. All searches must stay inside the local project folder.
-  - All heavy toolchains are intercepted by `/usr/local/sbin/blocked-tool` (exit code 126).
+## ⚠️ HOST-AWARE ENVIRONMENT INVARIANT: LOCAL EXECUTION BY HOST PROFILE
+- **Detect host profile first** (see §0): `vps` if `/usr/local/sbin/blocked-tool` exists OR total RAM < 4 GB; `workstation` otherwise. `INTERVIEW_TUTOR_HOST_PROFILE` overrides.
+- **Tiny VPS profile:** local compilation, bundlers, test suites, Docker builds, and full-disk scans are strictly prohibited (1.8 GB RAM, 24 containers; OOM/kswapd lockup risk). All heavy toolchains are intercepted by `/usr/local/sbin/blocked-tool` (exit code 126). Use remote CI only.
+- **Workstation profile:** local builds, tests, typechecks, and Docker verification are allowed with resource discipline (max 2–3 heavy concurrent jobs; isolate `SANDBOX_DAEMON_PORT` for parallel daemon tests; stop stray processes; no full-disk scans).
+- **Both profiles:** local checks do not replace the final GitHub Actions `ai-verify.yml` gate before closing/merging an issue.
 - **CANONICAL CI/CD WORKFLOW:**
   1. Make your code changes cleanly.
   2. Switch to a feature/ai branch: `git checkout -b feat/your-feature`
-  3. Commit and push: `git add . && git commit -m "..." && git push -u origin feat/your-feature`
-  4. Trigger remote verification via GitHub Actions: `remote-verify`
+  3. Commit and push: `git add ... && git commit -m "..." && git push -u origin feat/your-feature`
+  4. Run local fast checks on workstation; then trigger remote verification via GitHub Actions (`remote-verify`) for the final gate.
   5. Inspect the concise remote logs returned by `remote-verify` to diagnose errors.
 <!-- ================================================================= -->
 
