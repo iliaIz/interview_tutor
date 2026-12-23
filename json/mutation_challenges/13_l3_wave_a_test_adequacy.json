@@ -341,5 +341,194 @@
       "TYPED_NEGATIVE_EXCEPTION",
       "BOUNDARY_PARAMETERIZED_INPUT"
     ]
+  },
+  {
+    "id": "kata_test_boundary_fx_converter",
+    "slug": "kata-test-boundary-fx-converter",
+    "title": "KATA-TEST-61: Harden a Happy-Path FX Converter Suite at Tier, Rounding and Exception Boundaries",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-61",
+    "curriculumOrder": 61,
+    "badge": "💱 FX Boundary Hardening",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records, BigDecimal HALF_EVEN rounding, Clock injection, JUnit 5, AssertJ boundary and exception oracles",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Аудит и починка happy-path-biased suite для TieredFXConverter: убрать ERROR-дефекты (тавтология, проглоченный try/catch, широкий RuntimeException) и покрыть границу тира, половинный HALF_EVEN tie, NEGATIVE_AMOUNT, цепочку причин NumberFormatException, истечение котировки и масштаб JPY/USD/KWD.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.fx.converter` реализован **TieredFXConverter** - конвертация денег между валютами с тировым спредом, округлением `HALF_EVEN`, масштабом целевой валюты и типизированными исключениями.\n\nКонтракт production-кода:\n- `Currency` - `JPY(0)`, `USD(2)`, `KWD(3)`, метод `getDefaultFractionDigits()`.\n- `Money(BigDecimal amount, Currency currency)` - сумма и валюта, оба поля обязательны.\n- `FxRateQuote(String rateText, Instant expiresAt)` - текст курса и момент истечения (оба обязательны, текст не пустой).\n- `ErrorCode` - `NULL_INPUT`, `NEGATIVE_AMOUNT`, `QUOTE_EXPIRED`, `UNKNOWN_ERROR`.\n- `FxConversionException(ErrorCode code, String message, Throwable cause)` - метод `code()`.\n- `TieredFXConverter(Clock clock)` и `convert(source, target, quote)`:\n  1. любой `null` среди `source`/`target`/`quote` - `NULL_INPUT`;\n  2. отрицательная сумма - `NEGATIVE_AMOUNT`;\n  3. `quote.expiresAt()` не позже `clock.instant()` - `QUOTE_EXPIRED`;\n  4. тир спреда: при `amount >= 10000` спред `0.000`, иначе `0.005`; эффективный курс = `rate - spread`, неположительный эффективный курс - `UNKNOWN_ERROR`;\n  5. некорректный текст курса - `UNKNOWN_ERROR` с сохранённой причиной `NumberFormatException`;\n  6. результат округляется `HALF_EVEN` до `target.getDefaultFractionDigits()` знаков (`JPY` 0, `USD` 2, `KWD` 3).\n\nВ workspace уже лежит `TieredFXConverterTest.java`: happy-path тесты проходят baseline, но сканер качества находит ERROR-дефекты (тавтологическая проверка `assertThat(true)`, проглоченный `try/catch`) и предупреждения (широкий `RuntimeException` в `assertThrows`), а оракулы слепы к негативным суммам, границе тира, `HALF_EVEN` на половинном tie, валютам с 0/3 знаками и цепочке причин.\n\n### Ваша цель\n\nПроведите аудит и починку `TieredFXConverterTest.java` (production-файлы не изменяйте):\n- уберите ВСЕ ERROR-находки сканера (тавтологии, `try/catch` внутри `@Test`) и широкие проверки `RuntimeException`;\n- проверьте границу тира тройкой значений (например `9999.99`, `10000.00`, `10000.01`);\n- проверьте `HALF_EVEN` на точном половинном tie для 2-значной валюты (2.245 -> 2.24);\n- проверьте отрицательную сумму: типизированное `FxConversionException` с кодом `NEGATIVE_AMOUNT`;\n- проверьте истечение котировки на границе (`expiresAt == now` отклоняется, `now + 1s` принимается) и `null`-входы;\n- проверьте сохранение причины `NumberFormatException` в `FxConversionException(UNKNOWN_ERROR, ..., cause)`;\n- проверьте масштаб целевой валюты: `JPY` (0 знаков), `USD` (2), `KWD` (3);\n- каждое утверждение AssertJ маркируйте `.as(...)`, `assertThrows` - с конкретным типом, сообщением и односоставной lambda;\n- никаких `Thread.sleep`, `try/catch` внутри `@Test`, широких `RuntimeException`/`Exception`/`Throwable` в `assertThrows`.\n\nGolden/final должен давать 0 scanner ERROR, 0 warnings, score 100 и явно убивать все 5 мутантов. Starter проходит baseline, но набирает < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Время только через `Clock`; тесты детерминированы (фиксированный `Clock.fixed`).\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/ErrorCode.java",
+        "content": "package com.enterprise.fx.converter;\n\npublic enum ErrorCode {\n    NULL_INPUT,\n    NEGATIVE_AMOUNT,\n    QUOTE_EXPIRED,\n    UNKNOWN_ERROR\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/Currency.java",
+        "content": "package com.enterprise.fx.converter;\n\npublic enum Currency {\n    JPY(0),\n    USD(2),\n    KWD(3);\n\n    private final int fractionDigits;\n\n    Currency(int fractionDigits) {\n        this.fractionDigits = fractionDigits;\n    }\n\n    public int getDefaultFractionDigits() {\n        return fractionDigits;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/FxConversionException.java",
+        "content": "package com.enterprise.fx.converter;\n\npublic class FxConversionException extends RuntimeException {\n    private final ErrorCode code;\n\n    public FxConversionException(ErrorCode code, String message) {\n        this(code, message, null);\n    }\n\n    public FxConversionException(ErrorCode code, String message, Throwable cause) {\n        super(message, cause);\n        this.code = code;\n    }\n\n    public ErrorCode code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/Money.java",
+        "content": "package com.enterprise.fx.converter;\n\nimport java.math.BigDecimal;\n\npublic record Money(BigDecimal amount, Currency currency) {\n    public Money {\n        if (amount == null) {\n            throw new FxConversionException(ErrorCode.NULL_INPUT, \"amount must not be null\");\n        }\n        if (currency == null) {\n            throw new FxConversionException(ErrorCode.NULL_INPUT, \"currency must not be null\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/FxRateQuote.java",
+        "content": "package com.enterprise.fx.converter;\n\nimport java.time.Instant;\n\npublic record FxRateQuote(String rateText, Instant expiresAt) {\n    public FxRateQuote {\n        if (expiresAt == null) {\n            throw new FxConversionException(ErrorCode.NULL_INPUT, \"expiresAt must not be null\");\n        }\n        if (rateText == null || rateText.isBlank()) {\n            throw new FxConversionException(ErrorCode.NULL_INPUT, \"rateText must not be blank\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "content": "package com.enterprise.fx.converter;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic final class TieredFXConverter {\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"10000\");\n    private static final BigDecimal HIGH_VALUE_SPREAD = new BigDecimal(\"0.000\");\n    private static final BigDecimal STANDARD_SPREAD = new BigDecimal(\"0.005\");\n\n    private final Clock clock;\n\n    public TieredFXConverter(Clock clock) {\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n    }\n\n    public Money convert(Money source, Currency target, FxRateQuote quote) {\n        if (source == null || target == null || quote == null) {\n            throw new FxConversionException(\n                ErrorCode.NULL_INPUT,\n                \"source, target and quote must not be null\");\n        }\n        if (source.amount().signum() < 0) {\n            throw new FxConversionException(\n                ErrorCode.NEGATIVE_AMOUNT,\n                \"source amount must be non-negative: \" + source.amount());\n        }\n        if (!quote.expiresAt().isAfter(clock.instant())) {\n            throw new FxConversionException(\n                ErrorCode.QUOTE_EXPIRED,\n                \"quote expired at \" + quote.expiresAt());\n        }\n        BigDecimal amount = source.amount();\n        int scale = target.getDefaultFractionDigits();\n        try {\n            BigDecimal rate = new BigDecimal(quote.rateText());\n            BigDecimal spread = amount.compareTo(HIGH_VALUE_THRESHOLD) >= 0\n                ? HIGH_VALUE_SPREAD\n                : STANDARD_SPREAD;\n            BigDecimal effectiveRate = rate.subtract(spread);\n            if (effectiveRate.signum() <= 0) {\n                throw new FxConversionException(\n                    ErrorCode.UNKNOWN_ERROR,\n                    \"effective rate must be positive for quote \" + quote.rateText());\n            }\n            BigDecimal converted = amount.multiply(effectiveRate)\n                .setScale(scale, RoundingMode.HALF_EVEN);\n            return new Money(converted, target);\n        } catch (NumberFormatException error) {\n            throw new FxConversionException(\n                ErrorCode.UNKNOWN_ERROR,\n                \"malformed rate quote: \" + quote.rateText(),\n                error);\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/fx/converter/TieredFXConverterTest.java",
+        "content": "package com.enterprise.fx.converter;\n\nimport java.math.BigDecimal;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass TieredFXConverterTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-03-15T10:00:00Z\");\n    private static final Instant FUTURE = NOW.plusSeconds(60);\n    private static final FxRateQuote FUTURE_QUOTE = new FxRateQuote(\"1.00\", FUTURE);\n\n    private final TieredFXConverter converter =\n        new TieredFXConverter(Clock.fixed(NOW, ZoneOffset.UTC));\n\n    @Test\n    void usdConversionHappyPath() {\n        Money result = converter.convert(\n            new Money(new BigDecimal(\"200.00\"), Currency.USD),\n            Currency.USD,\n            new FxRateQuote(\"2.00\", FUTURE));\n        assertThat(result)\n            .as(\"typical USD conversion applies the quoted rate with spread\")\n            .isEqualTo(new Money(new BigDecimal(\"399.00\"), Currency.USD));\n        assertThat(true)\n            .as(\"conversion result sanity check always holds\")\n            .isTrue();\n    }\n\n    @Test\n    void largeTicketConversionHappyPath() {\n        Money result = converter.convert(\n            new Money(new BigDecimal(\"20000.00\"), Currency.USD),\n            Currency.USD,\n            new FxRateQuote(\"1.25\", FUTURE));\n        assertThat(result)\n            .as(\"large USD ticket converts at the quoted rate\")\n            .isEqualTo(new Money(new BigDecimal(\"25000.00\"), Currency.USD));\n    }\n\n    @Test\n    void jpyConversionReturnsTargetCurrency() {\n        Money result = converter.convert(\n            new Money(new BigDecimal(\"200.00\"), Currency.USD),\n            Currency.JPY,\n            new FxRateQuote(\"150.00\", FUTURE));\n        assertThat(result.currency())\n            .as(\"target currency is returned to the caller\")\n            .isEqualTo(Currency.JPY);\n    }\n\n    @Test\n    void invalidInputsRaiseRuntimeException() {\n        assertThrows(RuntimeException.class,\n            () -> converter.convert(null, Currency.USD, FUTURE_QUOTE),\n            \"null source rejected\");\n        assertThrows(RuntimeException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"200.00\"), Currency.USD), null, FUTURE_QUOTE),\n            \"null target rejected\");\n        assertThrows(RuntimeException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"200.00\"), Currency.USD),\n                Currency.USD,\n                new FxRateQuote(\"1.00\", NOW)),\n            \"expired quote rejected\");\n        assertThrows(RuntimeException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"200.00\"), Currency.USD),\n                Currency.USD,\n                new FxRateQuote(\"0.001\", FUTURE)),\n            \"non-positive effective rate rejected\");\n    }\n\n    @Test\n    void malformedRateIsHandledGracefully() {\n        try {\n            converter.convert(\n                new Money(new BigDecimal(\"200.00\"), Currency.USD),\n                Currency.USD,\n                new FxRateQuote(\"bad-rate\", FUTURE));\n        } catch (RuntimeException ignored) {\n            // starter swallows conversion failures without checking the cause\n        }\n        assertThat(true)\n            .as(\"malformed rate recovery check always holds\")\n            .isTrue();\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_fx_01_threshold_strict_gt",
+        "name": "High-value tier starts strictly above the threshold",
+        "description": "Changes amount >= 10000 to amount > 10000 so an exactly 10000 ticket receives the standard spread instead of the high-value tier.",
+        "mutatorType": "TierThresholdStrictGtMutator",
+        "file": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "line": 39,
+        "riprStage": "RIPR_2",
+        "faultClass": "TIER_BOUNDARY_STRICT_GT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 38,
+          "removed": [
+            "            BigDecimal spread = amount.compareTo(HIGH_VALUE_THRESHOLD) >= 0"
+          ],
+          "added": [
+            "            BigDecimal spread = amount.compareTo(HIGH_VALUE_THRESHOLD) > 0"
+          ],
+          "baseSha": "06f510fc424a737d"
+        }
+      },
+      {
+        "id": "mutant_fx_02_half_up_rounding",
+        "name": "Conversion rounds HALF_UP instead of HALF_EVEN",
+        "description": "Replaces RoundingMode.HALF_EVEN with HALF_UP so halfway ties at two-decimal currencies round away from zero.",
+        "mutatorType": "HalfUpRoundingMutator",
+        "file": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "line": 49,
+        "riprStage": "RIPR_2",
+        "faultClass": "ROUNDING_HALF_UP_TIE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 48,
+          "removed": [
+            "                .setScale(scale, RoundingMode.HALF_EVEN);"
+          ],
+          "added": [
+            "                .setScale(scale, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "06f510fc424a737d"
+        }
+      },
+      {
+        "id": "mutant_fx_03_negative_amount_abs",
+        "name": "Negative source amount coerced with abs instead of rejected",
+        "description": "Removes the negative-amount typed rejection and converts the absolute value instead, silently accepting invalid input.",
+        "mutatorType": "NegativeAmountAbsMutator",
+        "file": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "line": 25,
+        "riprStage": "RIPR_1",
+        "faultClass": "NEGATIVE_AMOUNT_COERCED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 24,
+          "removed": [
+            "        if (source.amount().signum() < 0) {",
+            "            throw new FxConversionException(",
+            "                ErrorCode.NEGATIVE_AMOUNT,",
+            "                \"source amount must be non-negative: \" + source.amount());",
+            "        }",
+            "        if (!quote.expiresAt().isAfter(clock.instant())) {",
+            "            throw new FxConversionException(",
+            "                ErrorCode.QUOTE_EXPIRED,",
+            "                \"quote expired at \" + quote.expiresAt());",
+            "        }",
+            "        BigDecimal amount = source.amount();"
+          ],
+          "added": [
+            "        if (!quote.expiresAt().isAfter(clock.instant())) {",
+            "            throw new FxConversionException(",
+            "                ErrorCode.QUOTE_EXPIRED,",
+            "                \"quote expired at \" + quote.expiresAt());",
+            "        }",
+            "        BigDecimal amount = source.amount().abs();"
+          ],
+          "baseSha": "06f510fc424a737d"
+        }
+      },
+      {
+        "id": "mutant_fx_04_parse_cause_dropped",
+        "name": "Malformed rate exception drops the parse cause",
+        "description": "Rethrows FxConversionException(UNKNOWN_ERROR, message, null) instead of preserving the NumberFormatException cause.",
+        "mutatorType": "DroppedParseCauseMutator",
+        "file": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "line": 55,
+        "riprStage": "RIPR_2",
+        "faultClass": "CAUSE_CHAIN_DROPPED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 54,
+          "removed": [
+            "                error);"
+          ],
+          "added": [
+            "                null);"
+          ],
+          "baseSha": "06f510fc424a737d"
+        }
+      },
+      {
+        "id": "mutant_fx_05_hardcoded_scale_two",
+        "name": "Target amount scale hardcoded to two fraction digits",
+        "description": "Uses fixed scale 2 instead of target.getDefaultFractionDigits() so JPY and KWD results have the wrong scale.",
+        "mutatorType": "HardcodedScaleTwoMutator",
+        "file": "src/main/java/com/enterprise/fx/converter/TieredFXConverter.java",
+        "line": 36,
+        "riprStage": "RIPR_2",
+        "faultClass": "CURRENCY_SCALE_HARDCODED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 35,
+          "removed": [
+            "        int scale = target.getDefaultFractionDigits();"
+          ],
+          "added": [
+            "        int scale = 2;"
+          ],
+          "baseSha": "06f510fc424a737d"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/fx/converter/TieredFXConverterTest.java",
+        "content": "package com.enterprise.fx.converter;\n\nimport java.math.BigDecimal;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass TieredFXConverterTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-03-15T10:00:00Z\");\n    private static final Instant FUTURE = NOW.plusSeconds(60);\n    private static final FxRateQuote FLAT_QUOTE = new FxRateQuote(\"1.00\", FUTURE);\n\n    private final TieredFXConverter converter =\n        new TieredFXConverter(Clock.fixed(NOW, ZoneOffset.UTC));\n\n    @Test\n    void tierBoundaryTripletsApplyHighValueSpreadAtThreshold() {\n        Money below = converter.convert(\n            new Money(new BigDecimal(\"9999.99\"), Currency.USD), Currency.USD, FLAT_QUOTE);\n        assertThat(below)\n            .as(\"just below the tier threshold applies the standard spread\")\n            .isEqualTo(new Money(new BigDecimal(\"9949.99\"), Currency.USD));\n        Money at = converter.convert(\n            new Money(new BigDecimal(\"10000.00\"), Currency.USD), Currency.USD, FLAT_QUOTE);\n        assertThat(at)\n            .as(\"exactly at the tier threshold uses the high-value spread\")\n            .isEqualTo(new Money(new BigDecimal(\"10000.00\"), Currency.USD));\n        Money above = converter.convert(\n            new Money(new BigDecimal(\"10000.01\"), Currency.USD), Currency.USD, FLAT_QUOTE);\n        assertThat(above)\n            .as(\"just above the tier threshold uses the high-value spread\")\n            .isEqualTo(new Money(new BigDecimal(\"10000.01\"), Currency.USD));\n    }\n\n    @Test\n    void halfEvenTieRoundsToEvenAtTwoDecimalCurrency() {\n        FxRateQuote tieQuote = new FxRateQuote(\"1.1275\", FUTURE);\n        Money result = converter.convert(\n            new Money(new BigDecimal(\"2.00\"), Currency.USD), Currency.USD, tieQuote);\n        assertThat(result.amount())\n            .as(\"half-even tie 2.245 rounds down to even 2.24\")\n            .isEqualByComparingTo(new BigDecimal(\"2.24\"));\n        assertThat(result.currency())\n            .as(\"target currency is preserved in the converted money\")\n            .isEqualTo(Currency.USD);\n    }\n\n    @Test\n    void negativeAmountRejectedWithTypedException() {\n        FxConversionException error = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"-1.00\"), Currency.USD), Currency.USD, FLAT_QUOTE),\n            \"negative source amount must raise typed FxConversionException\");\n        assertThat(error.code())\n            .as(\"negative amount carries NEGATIVE_AMOUNT code\")\n            .isEqualTo(ErrorCode.NEGATIVE_AMOUNT);\n    }\n\n    @Test\n    void expiredQuoteRejectedAtExpiryBoundary() {\n        FxRateQuote expiredQuote = new FxRateQuote(\"1.00\", NOW);\n        FxConversionException expired = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"10.00\"), Currency.USD), Currency.USD, expiredQuote),\n            \"quote expiring exactly at now must be rejected\");\n        assertThat(expired.code())\n            .as(\"expired quote carries QUOTE_EXPIRED code\")\n            .isEqualTo(ErrorCode.QUOTE_EXPIRED);\n        Money valid = converter.convert(\n            new Money(new BigDecimal(\"10.00\"), Currency.USD),\n            Currency.USD,\n            new FxRateQuote(\"1.00\", NOW.plusSeconds(1)));\n        assertThat(valid)\n            .as(\"quote expiring one second in the future is accepted\")\n            .isEqualTo(new Money(new BigDecimal(\"9.95\"), Currency.USD));\n    }\n\n    @Test\n    void malformedRateWrapsParseCauseWithUnknownError() {\n        FxRateQuote malformed = new FxRateQuote(\"not-a-number\", FUTURE);\n        FxConversionException error = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"10.00\"), Currency.USD), Currency.USD, malformed),\n            \"malformed rate text must raise typed FxConversionException\");\n        assertThat(error.code())\n            .as(\"malformed rate maps to UNKNOWN_ERROR\")\n            .isEqualTo(ErrorCode.UNKNOWN_ERROR);\n        assertThat(error.getCause())\n            .as(\"malformed rate preserves the NumberFormatException cause\")\n            .isInstanceOf(NumberFormatException.class);\n    }\n\n    @Test\n    void nonPositiveEffectiveRateRejectedWithUnknownError() {\n        FxRateQuote tinyRate = new FxRateQuote(\"0.001\", FUTURE);\n        FxConversionException error = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"10.00\"), Currency.USD), Currency.USD, tinyRate),\n            \"rate below the standard spread must be rejected\");\n        assertThat(error.code())\n            .as(\"non-positive effective rate maps to UNKNOWN_ERROR\")\n            .isEqualTo(ErrorCode.UNKNOWN_ERROR);\n    }\n\n    @Test\n    void targetCurrencyFractionDigitsControlScale() {\n        Money jpy = converter.convert(\n            new Money(new BigDecimal(\"150000.00\"), Currency.USD), Currency.JPY, FLAT_QUOTE);\n        assertThat(jpy.amount().scale())\n            .as(\"JPY result uses zero fraction digits\")\n            .isEqualTo(0);\n        assertThat(jpy)\n            .as(\"JPY conversion scales the amount to whole yen\")\n            .isEqualTo(new Money(new BigDecimal(\"150000\"), Currency.JPY));\n        Money kwd = converter.convert(\n            new Money(new BigDecimal(\"100.00\"), Currency.USD), Currency.KWD, FLAT_QUOTE);\n        assertThat(kwd.amount().scale())\n            .as(\"KWD result uses three fraction digits\")\n            .isEqualTo(3);\n        assertThat(kwd)\n            .as(\"KWD conversion keeps three decimal places\")\n            .isEqualTo(new Money(new BigDecimal(\"99.500\"), Currency.KWD));\n    }\n\n    @Test\n    void nullInputsRejectedBeforeConversion() {\n        FxConversionException nullSource = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(null, Currency.USD, FLAT_QUOTE),\n            \"null source money must raise typed exception\");\n        assertThat(nullSource.code())\n            .as(\"null source carries NULL_INPUT code\")\n            .isEqualTo(ErrorCode.NULL_INPUT);\n        FxConversionException nullTarget = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"10.00\"), Currency.USD), null, FLAT_QUOTE),\n            \"null target currency must raise typed exception\");\n        assertThat(nullTarget.code())\n            .as(\"null target carries NULL_INPUT code\")\n            .isEqualTo(ErrorCode.NULL_INPUT);\n        FxConversionException nullQuote = assertThrows(\n            FxConversionException.class,\n            () -> converter.convert(\n                new Money(new BigDecimal(\"10.00\"), Currency.USD), Currency.USD, null),\n            \"null quote must raise typed exception\");\n        assertThat(nullQuote.code())\n            .as(\"null quote carries NULL_INPUT code\")\n            .isEqualTo(ErrorCode.NULL_INPUT);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "test_adequacy_review",
+    "capabilityTier": "generic_stub_enhancement",
+    "gradingContract": "semantic_v2",
+    "starterTestMode": "review_repair",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]
