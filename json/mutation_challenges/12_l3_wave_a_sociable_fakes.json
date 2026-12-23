@@ -387,5 +387,414 @@
       "TYPED_NEGATIVE_EXCEPTION",
       "BOUNDARY_PARAMETERIZED_INPUT"
     ]
+  },
+  {
+    "id": "kata_test_checkout_outbox_fake_gateway",
+    "slug": "kata-test-checkout-outbox-fake-gateway",
+    "title": "KATA-TEST-56: Checkout Outbox with Programmable Idempotent Gateway Fake",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-56",
+    "curriculumOrder": 56,
+    "badge": "📦 Checkout Outbox",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 5, AssertJ, transactional in-memory order/outbox store, programmable idempotent gateway fake",
+    "timeLimitMinutes": 55,
+    "shortDescription": "Социальное тестирование CheckoutOutboxService с транзакционным fake-хранилищем и программируемым идемпотентным gateway fake: Timeout остаётся PENDING, Declined не пишет outbox, replay на PAID делает ровно один charge/event, детерминированный idempotency key и полный payload.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.checkout.outbox` реализован **CheckoutOutboxService**, который проводит оплату заказа через платёжный шлюз и атомарно сохраняет заказ и outbox-событие.\n\nКонтракт production-кода:\n- `CheckoutOrder(orderId, tenantId, amountCents, currency, status)` - неизменяемый `record` со статусом `OrderStatus` (`PENDING`, `PAID`, `DECLINED`); `withStatus(next)` возвращает копию с новым статусом.\n- `OutboxEvent(eventId, eventType, orderId, tenantId, amountCents, currency, idempotencyKey, chargeId)` - `record` события outbox.\n- `ChargeOutcome` - `sealed interface` с вариантами `Paid(chargeId)`, `Declined(reason)`, `Timeout()`.\n- `PaymentGateway.charge(idempotencyKey, orderId, amountCents, currency)` - граничный порт шлюза (в тестах - программируемый fake).\n- `CheckoutStore`: `findOrder`, `saveOrder`, `appendOutbox`, `outboxEvents`, `inTransaction(Supplier<T>)` - транзакционное хранилище заказа и outbox.\n- `CheckoutOutboxService.checkout(orderId)`:\n  1. Валидирует непустой `orderId` (`IllegalArgumentException`) и выполняет всё внутри `store.inTransaction(...)`.\n  2. Неизвестный заказ - `OrderNotFoundException`.\n  3. Если заказ уже `PAID`, повторный вызов (replay) возвращает `PAID` без нового вызова шлюза и без второй записи outbox.\n  4. Идемпотентный ключ детерминирован: `tenantId + \":\" + orderId`; `eventId` = `\"evt:\" + idempotencyKey`.\n  5. `Paid(chargeId)`: заказ переходит в `PAID`, в outbox добавляется ровно одно событие `checkout.paid` с полным payload (`eventId`, `eventType`, `orderId`, `tenantId`, `amountCents`, `currency`, `idempotencyKey`, `chargeId`).\n  6. `Declined`: заказ переходит в `DECLINED`, запись в outbox НЕ добавляется.\n  7. `Timeout`: заказ остаётся `PENDING`, запись в outbox НЕ добавляется.\n\n### Ваша цель\n\nВ `CheckoutOutboxServiceTest.java` напишите JUnit 5 + AssertJ тесты с двумя fake-реализациями:\n- `InMemoryCheckoutStore implements CheckoutStore` - хранит заказы и outbox, поддерживает snapshots и откат при `RuntimeException` в `inTransaction`;\n- `ProgrammablePaymentGateway implements PaymentGateway` - программируется на последовательность исходов по `orderId`, записывает все вызовы с аргументами и идемпотентно возвращает уже проведённый `Paid` для того же ключа.\n\nПокройте поведения:\n- `Timeout` оставляет заказ `PENDING` и не пишет outbox;\n- `Declined` переводит заказ в `DECLINED` и не пишет outbox;\n- replay на уже `PAID` выполняет ровно один charge и одно событие;\n- idempotency key детерминирован и одинаков при retry;\n- полный payload события `checkout.paid`;\n- неизвестный заказ бросает типизированный `OrderNotFoundException`.\n\n**Требования к качеству (semantic_v2):**\n- Каждое утверждение AssertJ маркируйте описательным `.as(...)`.\n- `assertThrows` используйте с конкретным типом исключения, сообщением и односоставным lambda; не используйте широкие `RuntimeException`/`Exception`/`Throwable`.\n- Не используйте `Thread.sleep`, `try/catch` внутри `@Test`, циклы/ветвления вокруг assert.\n- Golden убивает все 5 мутантов явно (score 100, 0 warnings, 0 scanner ERROR); starter проходит baseline, но < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Production-файлы не изменяйте.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/OrderStatus.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic enum OrderStatus {\n    PENDING,\n    PAID,\n    DECLINED\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/CheckoutOrder.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic record CheckoutOrder(\n    String orderId,\n    String tenantId,\n    long amountCents,\n    String currency,\n    OrderStatus status\n) {\n    public CheckoutOrder {\n        if (orderId == null || orderId.isBlank()) {\n            throw new IllegalArgumentException(\"orderId is required\");\n        }\n        if (tenantId == null || tenantId.isBlank()) {\n            throw new IllegalArgumentException(\"tenantId is required\");\n        }\n        if (amountCents <= 0) {\n            throw new IllegalArgumentException(\"amountCents must be positive\");\n        }\n        if (currency == null || currency.isBlank()) {\n            throw new IllegalArgumentException(\"currency is required\");\n        }\n        if (status == null) {\n            throw new IllegalArgumentException(\"status is required\");\n        }\n    }\n\n    public CheckoutOrder withStatus(OrderStatus next) {\n        return new CheckoutOrder(orderId, tenantId, amountCents, currency, next);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/OutboxEvent.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic record OutboxEvent(\n    String eventId,\n    String eventType,\n    String orderId,\n    String tenantId,\n    long amountCents,\n    String currency,\n    String idempotencyKey,\n    String chargeId\n) {\n    public OutboxEvent {\n        if (eventId == null || eventId.isBlank()) {\n            throw new IllegalArgumentException(\"eventId is required\");\n        }\n        if (eventType == null || eventType.isBlank()) {\n            throw new IllegalArgumentException(\"eventType is required\");\n        }\n        if (orderId == null || orderId.isBlank()) {\n            throw new IllegalArgumentException(\"orderId is required\");\n        }\n        if (tenantId == null || tenantId.isBlank()) {\n            throw new IllegalArgumentException(\"tenantId is required\");\n        }\n        if (amountCents <= 0) {\n            throw new IllegalArgumentException(\"amountCents must be positive\");\n        }\n        if (currency == null || currency.isBlank()) {\n            throw new IllegalArgumentException(\"currency is required\");\n        }\n        if (idempotencyKey == null || idempotencyKey.isBlank()) {\n            throw new IllegalArgumentException(\"idempotencyKey is required\");\n        }\n        if (chargeId == null || chargeId.isBlank()) {\n            throw new IllegalArgumentException(\"chargeId is required\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/CheckoutResult.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic record CheckoutResult(String orderId, OrderStatus status, OutboxEvent outboxEvent) {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/ChargeOutcome.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic sealed interface ChargeOutcome\n    permits ChargeOutcome.Paid, ChargeOutcome.Declined, ChargeOutcome.Timeout {\n\n    record Paid(String chargeId) implements ChargeOutcome {\n        public Paid {\n            if (chargeId == null || chargeId.isBlank()) {\n                throw new IllegalArgumentException(\"chargeId is required\");\n            }\n        }\n    }\n\n    record Declined(String reason) implements ChargeOutcome {\n        public Declined {\n            if (reason == null || reason.isBlank()) {\n                throw new IllegalArgumentException(\"reason is required\");\n            }\n        }\n    }\n\n    record Timeout() implements ChargeOutcome {\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/PaymentGateway.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic interface PaymentGateway {\n    ChargeOutcome charge(String idempotencyKey, String orderId, long amountCents, String currency);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/CheckoutStore.java",
+        "content": "package com.enterprise.checkout.outbox;\n\nimport java.util.List;\nimport java.util.Optional;\nimport java.util.function.Supplier;\n\npublic interface CheckoutStore {\n    Optional<CheckoutOrder> findOrder(String orderId);\n\n    void saveOrder(CheckoutOrder order);\n\n    void appendOutbox(OutboxEvent event);\n\n    List<OutboxEvent> outboxEvents();\n\n    <T> T inTransaction(Supplier<T> work);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/OrderNotFoundException.java",
+        "content": "package com.enterprise.checkout.outbox;\n\npublic class OrderNotFoundException extends RuntimeException {\n    public OrderNotFoundException(String orderId) {\n        super(\"order not found: \" + orderId);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "content": "package com.enterprise.checkout.outbox;\n\nimport java.util.List;\nimport java.util.Objects;\n\npublic final class CheckoutOutboxService {\n    private final PaymentGateway paymentGateway;\n    private final CheckoutStore store;\n\n    public CheckoutOutboxService(PaymentGateway paymentGateway, CheckoutStore store) {\n        this.paymentGateway = Objects.requireNonNull(paymentGateway, \"paymentGateway\");\n        this.store = Objects.requireNonNull(store, \"store\");\n    }\n\n    public CheckoutResult checkout(String orderId) {\n        if (orderId == null || orderId.isBlank()) {\n            throw new IllegalArgumentException(\"orderId is required\");\n        }\n        return store.inTransaction(() -> executeCheckout(orderId));\n    }\n\n    private CheckoutResult executeCheckout(String orderId) {\n        CheckoutOrder order = store.findOrder(orderId)\n            .orElseThrow(() -> new OrderNotFoundException(orderId));\n        if (order.status() == OrderStatus.PAID) {\n            return new CheckoutResult(order.orderId(), OrderStatus.PAID, findPaidEvent(order.orderId()));\n        }\n        String idempotencyKey = order.tenantId() + \":\" + order.orderId();\n        ChargeOutcome outcome = paymentGateway.charge(\n            idempotencyKey,\n            order.orderId(),\n            order.amountCents(),\n            order.currency());\n        if (outcome instanceof ChargeOutcome.Paid paid) {\n            store.saveOrder(order.withStatus(OrderStatus.PAID));\n            OutboxEvent event = new OutboxEvent(\n                \"evt:\" + idempotencyKey,\n                \"checkout.paid\",\n                order.orderId(),\n                order.tenantId(),\n                order.amountCents(),\n                order.currency(),\n                idempotencyKey,\n                paid.chargeId());\n            store.appendOutbox(event);\n            return new CheckoutResult(order.orderId(), OrderStatus.PAID, event);\n        }\n        if (outcome instanceof ChargeOutcome.Declined) {\n            store.saveOrder(order.withStatus(OrderStatus.DECLINED));\n            return new CheckoutResult(order.orderId(), OrderStatus.DECLINED, null);\n        }\n        if (outcome instanceof ChargeOutcome.Timeout) {\n            return new CheckoutResult(order.orderId(), OrderStatus.PENDING, null);\n        }\n        throw new IllegalStateException(\"unexpected charge outcome\");\n    }\n\n    private OutboxEvent findPaidEvent(String orderId) {\n        List<OutboxEvent> events = store.outboxEvents();\n        for (OutboxEvent event : events) {\n            if (event.orderId().equals(orderId)) {\n                return event;\n            }\n        }\n        return null;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/checkout/outbox/CheckoutOutboxServiceTest.java",
+        "content": "package com.enterprise.checkout.outbox;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass CheckoutOutboxServiceTest {\n\n    @Test\n    void checkoutOrderKeepsValidatedFields() {\n        CheckoutOrder order = new CheckoutOrder(\"order-1\", \"tenant-1\", 1_000L, \"EUR\", OrderStatus.PENDING);\n        assertThat(order.orderId())\n            .as(\"order keeps its identifier\")\n            .isEqualTo(\"order-1\");\n        assertThat(order.withStatus(OrderStatus.PAID).status())\n            .as(\"withStatus produces paid order\")\n            .isEqualTo(OrderStatus.PAID);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_coo_01_timeout_marks_declined",
+        "name": "Gateway timeout marks order declined",
+        "description": "Persists DECLINED and returns DECLINED when the gateway reports a timeout, instead of leaving the order PENDING with no outbox row.",
+        "mutatorType": "TimeoutMisclassifiedDeclinedMutator",
+        "file": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "line": 53,
+        "riprStage": "RIPR_2",
+        "faultClass": "TIMEOUT_MISCLASSIFIED_DECLINED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 52,
+          "removed": [
+            "            return new CheckoutResult(order.orderId(), OrderStatus.PENDING, null);"
+          ],
+          "added": [
+            "            store.saveOrder(order.withStatus(OrderStatus.DECLINED));",
+            "            return new CheckoutResult(order.orderId(), OrderStatus.DECLINED, null);"
+          ],
+          "baseSha": "949d9c45f94a1269"
+        }
+      },
+      {
+        "id": "mutant_coo_02_declined_writes_outbox",
+        "name": "Declined payment appends outbox event",
+        "description": "Appends a checkout.declined outbox event when the gateway declines payment, leaking a paid-flow side effect on declined orders.",
+        "mutatorType": "OutboxOnDeclinedMutator",
+        "file": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "line": 50,
+        "riprStage": "RIPR_2",
+        "faultClass": "DECLINED_WRITES_OUTBOX",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 49,
+          "removed": [],
+          "added": [
+            "            store.appendOutbox(new OutboxEvent(",
+            "                \"evt:\" + idempotencyKey + \":declined\",",
+            "                \"checkout.declined\",",
+            "                order.orderId(),",
+            "                order.tenantId(),",
+            "                order.amountCents(),",
+            "                order.currency(),",
+            "                idempotencyKey,",
+            "                \"declined\"));"
+          ],
+          "baseSha": "949d9c45f94a1269"
+        }
+      },
+      {
+        "id": "mutant_coo_03_replay_duplicate_event",
+        "name": "Paid replay appends duplicate outbox event",
+        "description": "Removes the PAID short-circuit so replaying an already paid checkout calls the gateway again and appends a second outbox event.",
+        "mutatorType": "DuplicateCheckoutEventMutator",
+        "file": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "line": 25,
+        "riprStage": "RIPR_2",
+        "faultClass": "PAID_REPLAY_DUPLICATE_EVENT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 24,
+          "removed": [
+            "        if (order.status() == OrderStatus.PAID) {",
+            "            return new CheckoutResult(order.orderId(), OrderStatus.PAID, findPaidEvent(order.orderId()));",
+            "        }"
+          ],
+          "added": [
+            "        // paid replay guard intentionally removed"
+          ],
+          "baseSha": "949d9c45f94a1269"
+        }
+      },
+      {
+        "id": "mutant_coo_04_nondeterministic_idempotency_key",
+        "name": "Idempotency key includes wall-clock nanoseconds",
+        "description": "Builds the idempotency key with a System.nanoTime suffix so retries no longer reuse the deterministic tenant:order key.",
+        "mutatorType": "RandomIdempotencyKeyMutator",
+        "file": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "line": 28,
+        "riprStage": "RIPR_2",
+        "faultClass": "NONDETERMINISTIC_IDEMPOTENCY_KEY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        String idempotencyKey = order.tenantId() + \":\" + order.orderId();"
+          ],
+          "added": [
+            "        String idempotencyKey = order.tenantId() + \":\" + order.orderId() + \":\" + System.nanoTime();"
+          ],
+          "baseSha": "949d9c45f94a1269"
+        }
+      },
+      {
+        "id": "mutant_coo_05_paid_payload_charge_id_lost",
+        "name": "Paid outbox payload loses gateway charge id",
+        "description": "Writes a placeholder chargeId into the checkout.paid outbox payload instead of the charge identifier returned by the gateway.",
+        "mutatorType": "PayloadFieldCorruptionMutator",
+        "file": "src/main/java/com/enterprise/checkout/outbox/CheckoutOutboxService.java",
+        "line": 44,
+        "riprStage": "RIPR_2",
+        "faultClass": "OUTBOX_PAYLOAD_FIELD_LOST",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 43,
+          "removed": [
+            "                paid.chargeId());"
+          ],
+          "added": [
+            "                \"unknown\");"
+          ],
+          "baseSha": "949d9c45f94a1269"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/checkout/outbox/CheckoutOutboxServiceTest.java",
+        "content": "package com.enterprise.checkout.outbox;\n\nimport java.util.ArrayDeque;\nimport java.util.ArrayList;\nimport java.util.Deque;\nimport java.util.HashMap;\nimport java.util.LinkedHashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Optional;\nimport java.util.function.Supplier;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass CheckoutOutboxServiceTest {\n\n    private static InMemoryCheckoutStore storeWithOrder() {\n        InMemoryCheckoutStore store = new InMemoryCheckoutStore();\n        store.seed(new CheckoutOrder(\"order-100\", \"tenant-a\", 5_000L, \"EUR\", OrderStatus.PENDING));\n        return store;\n    }\n\n    @Test\n    void timeoutLeavesOrderPendingWithoutOutboxEvent() {\n        InMemoryCheckoutStore store = storeWithOrder();\n        ProgrammablePaymentGateway gateway = new ProgrammablePaymentGateway();\n        gateway.willReturn(\"order-100\", new ChargeOutcome.Timeout());\n        CheckoutOutboxService service = new CheckoutOutboxService(gateway, store);\n        CheckoutResult result = service.checkout(\"order-100\");\n        assertThat(result.status())\n            .as(\"timeout leaves checkout result pending\")\n            .isEqualTo(OrderStatus.PENDING);\n        assertThat(store.findOrder(\"order-100\").orElseThrow().status())\n            .as(\"timeout keeps stored order pending\")\n            .isEqualTo(OrderStatus.PENDING);\n        assertThat(store.outboxEvents())\n            .as(\"timeout writes no outbox event\")\n            .isEmpty();\n    }\n\n    @Test\n    void declinedPaymentWritesNoOutboxRow() {\n        InMemoryCheckoutStore store = storeWithOrder();\n        ProgrammablePaymentGateway gateway = new ProgrammablePaymentGateway();\n        gateway.willReturn(\"order-100\", new ChargeOutcome.Declined(\"insufficient_funds\"));\n        CheckoutOutboxService service = new CheckoutOutboxService(gateway, store);\n        CheckoutResult result = service.checkout(\"order-100\");\n        assertThat(result.status())\n            .as(\"declined payment reports declined status\")\n            .isEqualTo(OrderStatus.DECLINED);\n        assertThat(store.findOrder(\"order-100\").orElseThrow().status())\n            .as(\"declined payment persists declined order status\")\n            .isEqualTo(OrderStatus.DECLINED);\n        assertThat(store.outboxEvents())\n            .as(\"declined payment writes no outbox row\")\n            .isEmpty();\n    }\n\n    @Test\n    void paidCheckoutAppendsSingleOutboxEventWithFullPayload() {\n        InMemoryCheckoutStore store = storeWithOrder();\n        ProgrammablePaymentGateway gateway = new ProgrammablePaymentGateway();\n        gateway.willReturn(\"order-100\", new ChargeOutcome.Paid(\"ch-900\"));\n        CheckoutOutboxService service = new CheckoutOutboxService(gateway, store);\n        CheckoutResult result = service.checkout(\"order-100\");\n        assertThat(result.status())\n            .as(\"paid checkout reports paid status\")\n            .isEqualTo(OrderStatus.PAID);\n        List<OutboxEvent> events = store.outboxEvents();\n        assertThat(events)\n            .as(\"paid checkout appends exactly one outbox event\")\n            .hasSize(1);\n        OutboxEvent event = events.get(0);\n        assertThat(event.eventId())\n            .as(\"event id derives from deterministic idempotency key\")\n            .isEqualTo(\"evt:tenant-a:order-100\");\n        assertThat(event.eventType())\n            .as(\"event type is checkout.paid\")\n            .isEqualTo(\"checkout.paid\");\n        assertThat(event.orderId())\n            .as(\"payload carries order id\")\n            .isEqualTo(\"order-100\");\n        assertThat(event.tenantId())\n            .as(\"payload carries tenant id\")\n            .isEqualTo(\"tenant-a\");\n        assertThat(event.amountCents())\n            .as(\"payload carries order amount\")\n            .isEqualTo(5_000L);\n        assertThat(event.currency())\n            .as(\"payload carries currency\")\n            .isEqualTo(\"EUR\");\n        assertThat(event.idempotencyKey())\n            .as(\"payload carries deterministic idempotency key\")\n            .isEqualTo(\"tenant-a:order-100\");\n        assertThat(event.chargeId())\n            .as(\"payload carries gateway charge id\")\n            .isEqualTo(\"ch-900\");\n    }\n\n    @Test\n    void replayOnPaidPerformsSingleChargeAndSingleEvent() {\n        InMemoryCheckoutStore store = storeWithOrder();\n        ProgrammablePaymentGateway gateway = new ProgrammablePaymentGateway();\n        gateway.willReturn(\"order-100\", new ChargeOutcome.Paid(\"ch-900\"));\n        CheckoutOutboxService service = new CheckoutOutboxService(gateway, store);\n        CheckoutResult first = service.checkout(\"order-100\");\n        CheckoutResult replay = service.checkout(\"order-100\");\n        assertThat(first.status())\n            .as(\"first checkout is paid\")\n            .isEqualTo(OrderStatus.PAID);\n        assertThat(replay.status())\n            .as(\"replay returns paid status\")\n            .isEqualTo(OrderStatus.PAID);\n        assertThat(store.outboxEvents())\n            .as(\"replay appends no duplicate outbox event\")\n            .hasSize(1);\n        assertThat(gateway.invocations())\n            .as(\"replay does not charge gateway again\")\n            .hasSize(1);\n        assertThat(gateway.settledChargeCount())\n            .as(\"gateway settled exactly one charge\")\n            .isEqualTo(1);\n    }\n\n    @Test\n    void derivesDeterministicIdempotencyKeyAcrossRetries() {\n        InMemoryCheckoutStore store = storeWithOrder();\n        ProgrammablePaymentGateway gateway = new ProgrammablePaymentGateway();\n        gateway.willReturn(\n            \"order-100\",\n            new ChargeOutcome.Timeout(),\n            new ChargeOutcome.Paid(\"ch-901\"));\n        CheckoutOutboxService service = new CheckoutOutboxService(gateway, store);\n        service.checkout(\"order-100\");\n        CheckoutResult second = service.checkout(\"order-100\");\n        assertThat(gateway.invocations())\n            .as(\"both gateway attempts are recorded\")\n            .hasSize(2);\n        String firstKey = gateway.invocations().get(0).idempotencyKey();\n        String secondKey = gateway.invocations().get(1).idempotencyKey();\n        assertThat(firstKey)\n            .as(\"first attempt uses deterministic idempotency key\")\n            .isEqualTo(\"tenant-a:order-100\");\n        assertThat(secondKey)\n            .as(\"retry reuses same deterministic idempotency key\")\n            .isEqualTo(firstKey);\n        assertThat(second.status())\n            .as(\"second attempt completes payment\")\n            .isEqualTo(OrderStatus.PAID);\n    }\n\n    @Test\n    void rejectsUnknownOrderWithTypedException() {\n        InMemoryCheckoutStore store = new InMemoryCheckoutStore();\n        CheckoutOutboxService service = new CheckoutOutboxService(new ProgrammablePaymentGateway(), store);\n        assertThrows(\n            OrderNotFoundException.class,\n            () -> service.checkout(\"missing-order\"),\n            \"unknown order must raise OrderNotFoundException\");\n    }\n}\n\nfinal class InMemoryCheckoutStore implements CheckoutStore {\n    private final Map<String, CheckoutOrder> orders = new LinkedHashMap<>();\n    private final List<OutboxEvent> events = new ArrayList<>();\n    private final Deque<Snapshot> snapshots = new ArrayDeque<>();\n\n    void seed(CheckoutOrder order) {\n        orders.put(order.orderId(), order);\n    }\n\n    @Override\n    public Optional<CheckoutOrder> findOrder(String orderId) {\n        return Optional.ofNullable(orders.get(orderId));\n    }\n\n    @Override\n    public void saveOrder(CheckoutOrder order) {\n        orders.put(order.orderId(), order);\n    }\n\n    @Override\n    public void appendOutbox(OutboxEvent event) {\n        events.add(event);\n    }\n\n    @Override\n    public List<OutboxEvent> outboxEvents() {\n        return List.copyOf(events);\n    }\n\n    @Override\n    public <T> T inTransaction(Supplier<T> work) {\n        snapshots.push(new Snapshot(new LinkedHashMap<>(orders), new ArrayList<>(events)));\n        try {\n            T result = work.get();\n            snapshots.pop();\n            return result;\n        } catch (RuntimeException failure) {\n            Snapshot snapshot = snapshots.pop();\n            orders.clear();\n            orders.putAll(snapshot.orders());\n            events.clear();\n            events.addAll(snapshot.events());\n            throw failure;\n        }\n    }\n\n    private record Snapshot(Map<String, CheckoutOrder> orders, List<OutboxEvent> events) {\n    }\n}\n\nfinal class ProgrammablePaymentGateway implements PaymentGateway {\n    private final Map<String, Deque<ChargeOutcome>> scripted = new HashMap<>();\n    private final List<ChargeInvocation> invocations = new ArrayList<>();\n    private final Map<String, ChargeOutcome.Paid> settledByKey = new HashMap<>();\n\n    void willReturn(String orderId, ChargeOutcome... outcomes) {\n        scripted.put(orderId, new ArrayDeque<>(List.of(outcomes)));\n    }\n\n    List<ChargeInvocation> invocations() {\n        return List.copyOf(invocations);\n    }\n\n    int settledChargeCount() {\n        return settledByKey.size();\n    }\n\n    @Override\n    public ChargeOutcome charge(String idempotencyKey, String orderId, long amountCents, String currency) {\n        invocations.add(new ChargeInvocation(idempotencyKey, orderId, amountCents, currency));\n        ChargeOutcome.Paid prior = settledByKey.get(idempotencyKey);\n        if (prior != null) {\n            return prior;\n        }\n        Deque<ChargeOutcome> queue = scripted.get(orderId);\n        ChargeOutcome next = (queue == null || queue.isEmpty())\n            ? new ChargeOutcome.Paid(\"ch-default-\" + orderId)\n            : queue.removeFirst();\n        if (next instanceof ChargeOutcome.Paid paid) {\n            settledByKey.put(idempotencyKey, paid);\n        }\n        return next;\n    }\n\n    record ChargeInvocation(String idempotencyKey, String orderId, long amountCents, String currency) {\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "sociable_fakes_fixtures",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  },
+  {
+    "id": "kata_test_underwriting_graph_builders",
+    "slug": "kata-test-underwriting-graph-builders",
+    "title": "KATA-TEST-57: Underwriting Decision Graph with Immutable Builders and Domain Assert",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-57",
+    "curriculumOrder": 57,
+    "badge": "🛡️ Underwriting Graph",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS records, sealed interface, JUnit 5, AssertJ, Test Data Builder, DecisionAssert domain helper",
+    "timeLimitMinutes": 60,
+    "shortDescription": "Тестирование глубокого графа UnderwritingDecisionEngine через композируемые билдеры и доменный DecisionAssert: сохранение всех причин отказа, приоритет Decline над Refer, граница окна убытков 36 месяцев, surcharge HIGH на premium и deductible, возрастная надбавка от базовой премии.",
+    "instructionsMarkdown": "### Инженерная задача\n\nВ пакете `com.enterprise.underwriting.risk` реализован движок андеррайтинга страховых заявок **UnderwritingDecisionEngine** с глубоким графом иммутабельных Java 21 `record` и `sealed interface`.\n\nКонтракт production-кода:\n- `Money(long cents)`, `Applicant(fullName, age)`, `PropertyAsset(floodZone, replacementValueCents)`, `CoverageRequest(coverageAmountCents)`, `ClaimHistory(incidentDate, amountCents)`, `PolicyApplication(applicant, asset, coverage, claims)` - иммутабельные `record` с валидацией.\n- `UnderwritingDecision` - `sealed interface` с `Approved(annualPremium, deductible, band)`, `ReferredToManualReview(Set<ReferralReason>)`, `Declined(Set<DeclineReason>)`.\n- Правила: `FloodZoneRule` (зона затопления - отказ `FLOOD_ZONE`); `ClaimsFrequencyRule` (2 и более убытка в окне 36 месяцев включительно, считая от `evaluationDate`, - отказ `EXCESSIVE_CLAIMS`; убытки старше 37 месяцев не учитываются); `AgeRiskRule` (возраст < 25 - надбавка 15%, >= 60 - 10%; возраст > 75 - `MANUAL_REVIEW_REQUESTED`); `PremiumCalculator`.\n- `UnderwritingDecisionEngine.evaluate(application, evaluationDate)`:\n  1. Собирает ВСЕ причины отказа (`FLOOD_ZONE`, `EXCESSIVE_CLAIMS`) и все причины ручного ревью (`MANUAL_REVIEW_REQUESTED` при возрасте > 75, `COVERAGE_ABOVE_LIMIT` при coverageAmount > 500000).\n  2. Жёсткий `Declined` имеет приоритет над `ReferredToManualReview`.\n  3. Band по возрасту: >= 65 - `HIGH` (35%), >= 50 - `ELEVATED` (20%), >= 25 - `PREFERRED` (0%), иначе `STANDARD` (10%).\n  4. `coverageBase = min(coverageAmount, replacementValue * 80%)`; базовая премия 4% от coverageBase; возрастная надбавка считается от базовой премии; затем применяется надбавка band к премии и к базовой франшизе 30000 центов.\n\n### Ваша цель\n\nВ `UnderwritingDecisionEngineTest.java` напишите JUnit 5 + AssertJ тесты с композируемым иммутабельным **Test Data Builder** (`PolicyApplicationBuilder` с нейтрально-валидными дефолтами) и доменным **DecisionAssert** (совместная проверка premium, deductible, band для Approved; полного набора reasons для Declined). Все даты задавайте явно относительно переданного `evaluationDate`, без системных часов.\n\nПокройте поведения:\n- `Declined` сохраняет все причины (flood + excessive claims);\n- жёсткий `Decline` превосходит `Refer`;\n- граница окна убытков ровно 36 месяцев включительно и исключение 37 месяцев;\n- surcharge `HIGH` применяется и к premium, и к deductible;\n- возрастная надбавка считается от базовой премии, а не от coverageAmount (сравнение профилей);\n- band-профили, referral по покрытию, типизированная ошибка валидации.\n\n**Требования к качеству (semantic_v2):**\n- Каждое утверждение AssertJ маркируйте описательным `.as(...)`.\n- `assertThrows` используйте с конкретным типом исключения, сообщением и односоставным lambda; не используйте широкие `RuntimeException`/`Exception`/`Throwable`.\n- Не используйте `Thread.sleep`, `try/catch` внутри `@Test`, циклы/ветвления вокруг assert.\n- Golden убивает все 5 мутантов явно (score 100, 0 warnings, 0 scanner ERROR); starter проходит baseline, но < 80.\n\n### Ограничения\n\n- Java 21 LTS, без preview-флагов; чистый JDK 21 + JUnit 5 + AssertJ, без новых зависимостей.\n- Production-файлы не изменяйте.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/Money.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic record Money(long cents) {\n    public Money {\n        if (cents < 0) {\n            throw new IllegalArgumentException(\"cents must be non-negative\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/RiskBand.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic enum RiskBand {\n    PREFERRED(0),\n    STANDARD(10),\n    ELEVATED(20),\n    HIGH(35);\n\n    private final int surchargePercent;\n\n    RiskBand(int surchargePercent) {\n        this.surchargePercent = surchargePercent;\n    }\n\n    public int surchargePercent() {\n        return surchargePercent;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/Applicant.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic record Applicant(String fullName, int age) {\n    public Applicant {\n        if (fullName == null || fullName.isBlank()) {\n            throw new IllegalArgumentException(\"fullName is required\");\n        }\n        if (age < 18 || age > 100) {\n            throw new IllegalArgumentException(\"age must be between 18 and 100\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/PropertyAsset.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic record PropertyAsset(boolean floodZone, long replacementValueCents) {\n    public PropertyAsset {\n        if (replacementValueCents <= 0) {\n            throw new IllegalArgumentException(\"replacementValueCents must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/CoverageRequest.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic record CoverageRequest(long coverageAmountCents) {\n    public CoverageRequest {\n        if (coverageAmountCents <= 0) {\n            throw new IllegalArgumentException(\"coverageAmountCents must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/ClaimHistory.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.time.LocalDate;\n\npublic record ClaimHistory(LocalDate incidentDate, long amountCents) {\n    public ClaimHistory {\n        if (incidentDate == null) {\n            throw new IllegalArgumentException(\"incidentDate is required\");\n        }\n        if (amountCents <= 0) {\n            throw new IllegalArgumentException(\"amountCents must be positive\");\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/PolicyApplication.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.util.List;\nimport java.util.Objects;\n\npublic record PolicyApplication(\n    Applicant applicant,\n    PropertyAsset asset,\n    CoverageRequest coverage,\n    List<ClaimHistory> claims\n) {\n    public PolicyApplication {\n        Objects.requireNonNull(applicant, \"applicant\");\n        Objects.requireNonNull(asset, \"asset\");\n        Objects.requireNonNull(coverage, \"coverage\");\n        claims = List.copyOf(Objects.requireNonNull(claims, \"claims\"));\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/DeclineReason.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic enum DeclineReason {\n    FLOOD_ZONE,\n    EXCESSIVE_CLAIMS\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/ReferralReason.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic enum ReferralReason {\n    MANUAL_REVIEW_REQUESTED,\n    COVERAGE_ABOVE_LIMIT\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/UnderwritingDecision.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.util.Set;\n\npublic sealed interface UnderwritingDecision\n    permits UnderwritingDecision.Approved,\n            UnderwritingDecision.ReferredToManualReview,\n            UnderwritingDecision.Declined {\n\n    record Approved(Money annualPremium, Money deductible, RiskBand band) implements UnderwritingDecision {\n        public Approved {\n            if (annualPremium == null || deductible == null || band == null) {\n                throw new IllegalArgumentException(\"approved fields are required\");\n            }\n        }\n    }\n\n    record ReferredToManualReview(Set<ReferralReason> reasons) implements UnderwritingDecision {\n        public ReferredToManualReview {\n            reasons = Set.copyOf(reasons);\n            if (reasons.isEmpty()) {\n                throw new IllegalArgumentException(\"referral reasons are required\");\n            }\n        }\n    }\n\n    record Declined(Set<DeclineReason> reasons) implements UnderwritingDecision {\n        public Declined {\n            reasons = Set.copyOf(reasons);\n            if (reasons.isEmpty()) {\n                throw new IllegalArgumentException(\"decline reasons are required\");\n            }\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/AgeRiskRule.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.util.Optional;\n\npublic final class AgeRiskRule {\n    public int premiumLoadPercent(Applicant applicant) {\n        if (applicant.age() < 25) {\n            return 15;\n        }\n        if (applicant.age() >= 60) {\n            return 10;\n        }\n        return 0;\n    }\n\n    public Optional<ReferralReason> referral(Applicant applicant) {\n        if (applicant.age() > 75) {\n            return Optional.of(ReferralReason.MANUAL_REVIEW_REQUESTED);\n        }\n        return Optional.empty();\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/FloodZoneRule.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic final class FloodZoneRule {\n    public boolean isDecline(PropertyAsset asset) {\n        return asset.floodZone();\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/ClaimsFrequencyRule.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.time.LocalDate;\nimport java.util.List;\n\npublic final class ClaimsFrequencyRule {\n    private static final int WINDOW_MONTHS = 36;\n    private static final int EXCESSIVE_CLAIM_COUNT = 2;\n\n    public boolean isExcessive(List<ClaimHistory> claims, LocalDate evaluationDate) {\n        LocalDate windowStart = evaluationDate.minusMonths(WINDOW_MONTHS);\n        long recentClaims = claims.stream()\n            .filter(claim -> !claim.incidentDate().isBefore(windowStart))\n            .filter(claim -> !claim.incidentDate().isAfter(evaluationDate))\n            .count();\n        return recentClaims >= EXCESSIVE_CLAIM_COUNT;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/PremiumCalculator.java",
+        "content": "package com.enterprise.underwriting.risk;\n\npublic final class PremiumCalculator {\n    private static final long BASE_PREMIUM_RATE_PERCENT = 4L;\n    private static final long MAX_INSURABLE_PERCENT = 80L;\n    private static final long BASE_DEDUCTIBLE_CENTS = 30_000L;\n\n    private final AgeRiskRule ageRiskRule;\n\n    public PremiumCalculator(AgeRiskRule ageRiskRule) {\n        this.ageRiskRule = ageRiskRule;\n    }\n\n    public Money annualPremium(PolicyApplication app, RiskBand band) {\n        long basePremium = coverageBaseCents(app) * BASE_PREMIUM_RATE_PERCENT / 100L;\n        long ageLoad = basePremium * ageRiskRule.premiumLoadPercent(app.applicant()) / 100L;\n        long subtotal = basePremium + ageLoad;\n        return new Money(subtotal * (100L + band.surchargePercent()) / 100L);\n    }\n\n    public Money deductible(RiskBand band) {\n        return new Money(BASE_DEDUCTIBLE_CENTS * (100L + band.surchargePercent()) / 100L);\n    }\n\n    public long coverageBaseCents(PolicyApplication app) {\n        long maxInsurable = app.asset().replacementValueCents() * MAX_INSURABLE_PERCENT / 100L;\n        return Math.min(app.coverage().coverageAmountCents(), maxInsurable);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/underwriting/risk/UnderwritingDecisionEngine.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.time.LocalDate;\nimport java.util.LinkedHashSet;\nimport java.util.Objects;\nimport java.util.Optional;\nimport java.util.Set;\n\npublic final class UnderwritingDecisionEngine {\n    private static final long COVERAGE_REFERRAL_LIMIT_CENTS = 500_000L;\n\n    private final AgeRiskRule ageRiskRule;\n    private final FloodZoneRule floodZoneRule;\n    private final ClaimsFrequencyRule claimsFrequencyRule;\n    private final PremiumCalculator premiumCalculator;\n\n    public UnderwritingDecisionEngine() {\n        this.ageRiskRule = new AgeRiskRule();\n        this.floodZoneRule = new FloodZoneRule();\n        this.claimsFrequencyRule = new ClaimsFrequencyRule();\n        this.premiumCalculator = new PremiumCalculator(ageRiskRule);\n    }\n\n    public UnderwritingDecision evaluate(PolicyApplication application, LocalDate evaluationDate) {\n        Objects.requireNonNull(application, \"application\");\n        Objects.requireNonNull(evaluationDate, \"evaluationDate\");\n        Set<DeclineReason> declineReasons = new LinkedHashSet<>();\n        if (floodZoneRule.isDecline(application.asset())) {\n            declineReasons.add(DeclineReason.FLOOD_ZONE);\n        }\n        if (claimsFrequencyRule.isExcessive(application.claims(), evaluationDate)) {\n            declineReasons.add(DeclineReason.EXCESSIVE_CLAIMS);\n        }\n        Set<ReferralReason> referralReasons = new LinkedHashSet<>();\n        Optional<ReferralReason> ageReferral = ageRiskRule.referral(application.applicant());\n        ageReferral.ifPresent(referralReasons::add);\n        if (application.coverage().coverageAmountCents() > COVERAGE_REFERRAL_LIMIT_CENTS) {\n            referralReasons.add(ReferralReason.COVERAGE_ABOVE_LIMIT);\n        }\n        if (!declineReasons.isEmpty()) {\n            return new UnderwritingDecision.Declined(declineReasons);\n        }\n        if (!referralReasons.isEmpty()) {\n            return new UnderwritingDecision.ReferredToManualReview(referralReasons);\n        }\n        RiskBand band = bandFor(application);\n        return new UnderwritingDecision.Approved(\n            premiumCalculator.annualPremium(application, band),\n            premiumCalculator.deductible(band),\n            band);\n    }\n\n    private RiskBand bandFor(PolicyApplication application) {\n        int age = application.applicant().age();\n        if (age >= 65) {\n            return RiskBand.HIGH;\n        }\n        if (age >= 50) {\n            return RiskBand.ELEVATED;\n        }\n        if (age >= 25) {\n            return RiskBand.PREFERRED;\n        }\n        return RiskBand.STANDARD;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/underwriting/risk/UnderwritingDecisionEngineTest.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.time.LocalDate;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass UnderwritingDecisionEngineTest {\n\n    @Test\n    void neutralApplicationBuildsApprovedWithPreferredBand() {\n        PolicyApplication application = new PolicyApplication(\n            new Applicant(\"Starter\", 35),\n            new PropertyAsset(false, 100_000L),\n            new CoverageRequest(100_000L),\n            List.of());\n        UnderwritingDecision decision = new UnderwritingDecisionEngine()\n            .evaluate(application, LocalDate.of(2026, 6, 15));\n        assertThat(decision)\n            .as(\"neutral application is approved\")\n            .isInstanceOf(UnderwritingDecision.Approved.class);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_ude_01_early_return_loses_decline_reasons",
+        "name": "Early return on first decline reason drops remaining reasons",
+        "description": "Returns as soon as FLOOD_ZONE is detected, so when excessive claims also apply Declined.reasons() retains only the first violation.",
+        "mutatorType": "EarlyReturnLosesReasonsMutator",
+        "file": "src/main/java/com/enterprise/underwriting/risk/UnderwritingDecisionEngine.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "DECLINE_REASONS_TRUNCATED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [],
+          "added": [
+            "            return new UnderwritingDecision.Declined(declineReasons);"
+          ],
+          "baseSha": "94a6f404829a2eb9"
+        }
+      },
+      {
+        "id": "mutant_ude_02_refer_overrides_decline",
+        "name": "Referral evaluated before hard decline",
+        "description": "Checks referralReasons before declineReasons so a combined decline and referral factor returns ReferredToManualReview instead of Declined.",
+        "mutatorType": "PriorityInversionMutator",
+        "file": "src/main/java/com/enterprise/underwriting/risk/UnderwritingDecisionEngine.java",
+        "line": 40,
+        "riprStage": "RIPR_2",
+        "faultClass": "REFER_OVERRIDES_DECLINE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "        if (!declineReasons.isEmpty()) {",
+            "            return new UnderwritingDecision.Declined(declineReasons);",
+            "        }",
+            "        if (!referralReasons.isEmpty()) {",
+            "            return new UnderwritingDecision.ReferredToManualReview(referralReasons);"
+          ],
+          "added": [
+            "        if (!referralReasons.isEmpty()) {",
+            "            return new UnderwritingDecision.ReferredToManualReview(referralReasons);",
+            "        }",
+            "        if (!declineReasons.isEmpty()) {",
+            "            return new UnderwritingDecision.Declined(declineReasons);"
+          ],
+          "baseSha": "94a6f404829a2eb9"
+        }
+      },
+      {
+        "id": "mutant_ude_03_claim_window_strict_boundary",
+        "name": "Claim window excludes the exact 36-month boundary",
+        "description": "Uses strict isAfter(windowStart) instead of inclusive not-before check, dropping claims that occurred exactly 36 months before evaluation.",
+        "mutatorType": "BoundaryShiftMutator",
+        "file": "src/main/java/com/enterprise/underwriting/risk/ClaimsFrequencyRule.java",
+        "line": 13,
+        "riprStage": "RIPR_2",
+        "faultClass": "CLAIM_WINDOW_BOUNDARY_STRICT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 12,
+          "removed": [
+            "            .filter(claim -> !claim.incidentDate().isBefore(windowStart))"
+          ],
+          "added": [
+            "            .filter(claim -> claim.incidentDate().isAfter(windowStart))"
+          ],
+          "baseSha": "f304907a3fae6dc8"
+        }
+      },
+      {
+        "id": "mutant_ude_04_high_band_deductible_surcharge_skipped",
+        "name": "HIGH risk band surcharge skipped on deductible",
+        "description": "Returns the base deductible unchanged for RiskBand.HIGH while annual premium still carries the surcharge.",
+        "mutatorType": "BandSurchargeOnDeductibleMutator",
+        "file": "src/main/java/com/enterprise/underwriting/risk/PremiumCalculator.java",
+        "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "HIGH_BAND_DEDUCTIBLE_NOT_SURCHARGED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 21,
+          "removed": [],
+          "added": [
+            "        if (band == RiskBand.HIGH) {",
+            "            return new Money(BASE_DEDUCTIBLE_CENTS);",
+            "        }"
+          ],
+          "baseSha": "215696d83816415d"
+        }
+      },
+      {
+        "id": "mutant_ude_05_age_load_uses_coverage_amount",
+        "name": "Age load multiplies coverage amount instead of base premium",
+        "description": "Computes the age coefficient against the requested coverage amount rather than the calculated base premium.",
+        "mutatorType": "AgeCoefficientBaseMutator",
+        "file": "src/main/java/com/enterprise/underwriting/risk/PremiumCalculator.java",
+        "line": 16,
+        "riprStage": "RIPR_2",
+        "faultClass": "AGE_LOAD_WRONG_BASE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 15,
+          "removed": [
+            "        long ageLoad = basePremium * ageRiskRule.premiumLoadPercent(app.applicant()) / 100L;"
+          ],
+          "added": [
+            "        long ageLoad = app.coverage().coverageAmountCents() * ageRiskRule.premiumLoadPercent(app.applicant()) / 100L;"
+          ],
+          "baseSha": "215696d83816415d"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/underwriting/risk/UnderwritingDecisionEngineTest.java",
+        "content": "package com.enterprise.underwriting.risk;\n\nimport java.time.LocalDate;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass UnderwritingDecisionEngineTest {\n\n    private static final LocalDate EVALUATION_DATE = LocalDate.of(2026, 6, 15);\n\n    @Test\n    void declineRetainsFloodAndExcessiveClaimsReasons() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withAsset(new PropertyAsset(true, 100_000L))\n            .withClaims(List.of(\n                new ClaimHistory(EVALUATION_DATE.minusMonths(6), 5_000L),\n                new ClaimHistory(EVALUATION_DATE.minusMonths(2), 7_000L)))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        DecisionAssert.assertDeclined(\n            decision,\n            DeclineReason.FLOOD_ZONE,\n            DeclineReason.EXCESSIVE_CLAIMS);\n    }\n\n    @Test\n    void hardDeclineOutranksReferralReason() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withApplicant(new Applicant(\"Senior Applicant\", 76))\n            .withAsset(new PropertyAsset(true, 100_000L))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        DecisionAssert.assertDeclined(decision, DeclineReason.FLOOD_ZONE);\n    }\n\n    @Test\n    void claimWindowIncludesExactlyThirtySixMonthBoundary() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withClaims(List.of(\n                new ClaimHistory(EVALUATION_DATE.minusMonths(36), 4_000L),\n                new ClaimHistory(EVALUATION_DATE.minusMonths(36), 6_000L)))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        DecisionAssert.assertDeclined(decision, DeclineReason.EXCESSIVE_CLAIMS);\n    }\n\n    @Test\n    void claimWindowExcludesThirtySevenMonthClaims() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withClaims(List.of(\n                new ClaimHistory(EVALUATION_DATE.minusMonths(37), 4_000L),\n                new ClaimHistory(EVALUATION_DATE.minusMonths(37), 6_000L)))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        assertThat(decision)\n            .as(\"claims older than the 36-month window do not decline\")\n            .isInstanceOf(UnderwritingDecision.Approved.class);\n    }\n\n    @Test\n    void highRiskBandSurchargeAppliesToDeductibleAndPremium() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withApplicant(new Applicant(\"High Risk Applicant\", 68))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        DecisionAssert.assertApproved(decision, 4_752L, 40_500L, RiskBand.HIGH);\n    }\n\n    @Test\n    void ageLoadUsesBasePremiumInsteadOfCoverageAmount() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withApplicant(new Applicant(\"Young Applicant\", 20))\n            .withCoverage(new CoverageRequest(200_000L))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        DecisionAssert.assertApproved(decision, 4_048L, 33_000L, RiskBand.STANDARD);\n    }\n\n    @Test\n    void elevatedAndPreferredBandsFollowAgeProfile() {\n        PolicyApplication preferred = PolicyApplicationBuilder.aPolicyApplication().build();\n        UnderwritingDecision preferredDecision = new UnderwritingDecisionEngine()\n            .evaluate(preferred, EVALUATION_DATE);\n        DecisionAssert.assertApproved(preferredDecision, 3_200L, 30_000L, RiskBand.PREFERRED);\n        PolicyApplication elevated = PolicyApplicationBuilder.aPolicyApplication()\n            .withApplicant(new Applicant(\"Mid Career Applicant\", 55))\n            .build();\n        UnderwritingDecision elevatedDecision = new UnderwritingDecisionEngine()\n            .evaluate(elevated, EVALUATION_DATE);\n        DecisionAssert.assertApproved(elevatedDecision, 3_840L, 36_000L, RiskBand.ELEVATED);\n    }\n\n    @Test\n    void coverageAboveLimitRefersToManualReview() {\n        PolicyApplication application = PolicyApplicationBuilder.aPolicyApplication()\n            .withCoverage(new CoverageRequest(600_000L))\n            .build();\n        UnderwritingDecision decision = new UnderwritingDecisionEngine().evaluate(application, EVALUATION_DATE);\n        assertThat(decision)\n            .as(\"coverage above referral limit is referred\")\n            .isInstanceOf(UnderwritingDecision.ReferredToManualReview.class);\n        UnderwritingDecision.ReferredToManualReview referred =\n            (UnderwritingDecision.ReferredToManualReview) decision;\n        assertThat(referred.reasons())\n            .as(\"referral reason records coverage limit breach\")\n            .hasSize(1)\n            .containsExactly(ReferralReason.COVERAGE_ABOVE_LIMIT);\n    }\n\n    @Test\n    void rejectsInvalidApplicantAgeWithTypedException() {\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> new Applicant(\"Too Young\", 17),\n            \"applicant age below 18 must be rejected\");\n    }\n}\nfinal class PolicyApplicationBuilder {\n    private Applicant applicant = new Applicant(\"Neutral Applicant\", 35);\n    private PropertyAsset asset = new PropertyAsset(false, 100_000L);\n    private CoverageRequest coverage = new CoverageRequest(100_000L);\n    private List<ClaimHistory> claims = List.of();\n\n    static PolicyApplicationBuilder aPolicyApplication() {\n        return new PolicyApplicationBuilder();\n    }\n\n    PolicyApplicationBuilder withApplicant(Applicant value) {\n        this.applicant = value;\n        return this;\n    }\n\n    PolicyApplicationBuilder withAsset(PropertyAsset value) {\n        this.asset = value;\n        return this;\n    }\n\n    PolicyApplicationBuilder withCoverage(CoverageRequest value) {\n        this.coverage = value;\n        return this;\n    }\n\n    PolicyApplicationBuilder withClaims(List<ClaimHistory> value) {\n        this.claims = List.copyOf(value);\n        return this;\n    }\n\n    PolicyApplication build() {\n        return new PolicyApplication(applicant, asset, coverage, claims);\n    }\n}\n\nfinal class DecisionAssert {\n    private DecisionAssert() {\n    }\n\n    static void assertApproved(\n        UnderwritingDecision decision,\n        long annualPremiumCents,\n        long deductibleCents,\n        RiskBand band\n    ) {\n        assertThat(decision)\n            .as(\"decision is approved\")\n            .isInstanceOf(UnderwritingDecision.Approved.class);\n        UnderwritingDecision.Approved approved = (UnderwritingDecision.Approved) decision;\n        assertThat(approved.annualPremium().cents())\n            .as(\"approved annual premium matches calculator\")\n            .isEqualTo(annualPremiumCents);\n        assertThat(approved.deductible().cents())\n            .as(\"approved deductible matches risk band\")\n            .isEqualTo(deductibleCents);\n        assertThat(approved.band())\n            .as(\"approved risk band matches profile\")\n            .isEqualTo(band);\n    }\n\n    static void assertDeclined(UnderwritingDecision decision, DeclineReason... expected) {\n        assertThat(decision)\n            .as(\"decision is declined\")\n            .isInstanceOf(UnderwritingDecision.Declined.class);\n        UnderwritingDecision.Declined declined = (UnderwritingDecision.Declined) decision;\n        assertThat(declined.reasons())\n            .as(\"decline retains every reason\")\n            .containsExactlyInAnyOrder(expected);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "sociable_fakes_fixtures",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]
