@@ -3,7 +3,7 @@ package com.tngtech.archunit.core.domain;
 import java.util.*;
 
 public class JavaClasses implements Iterable<JavaClass> {
-    private final Map<String, JavaClass> classMap = new HashMap<>();
+    private final Map<String, JavaClass> classMap = new TreeMap<>();
 
     public JavaClasses(Collection<JavaClass> classes) {
         for (JavaClass c : classes) {

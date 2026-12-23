@@ -2,7 +2,11 @@ package com.tngtech.archunit.core.importer;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 public class ClassFileImporter {
     /**
@@ -15,19 +19,53 @@ public class ClassFileImporter {
         new InheritableThreadLocal<>() {
             @Override
             protected Map<String, JavaClass> initialValue() {
-                return new HashMap<>();
+                return new LinkedHashMap<>();
             }
 
             @Override
             protected Map<String, JavaClass> childValue(Map<String, JavaClass> parent) {
-                return parent != null ? new HashMap<>(parent) : new HashMap<>();
+                return parent != null ? new LinkedHashMap<>(parent) : new LinkedHashMap<>();
             }
         };
 
+    /**
+     * Source-compatible registration entry point. The class file bytes are read
+     * from the defining classloader and parsed; the source text is retained only
+     * for API compatibility and is never consulted by ArchUnit rules.
+     */
     public static void registerClass(Class<?> clazz, String sourceCode) {
+        if (clazz == null) {
+            throw new ClassFileAnalysisException("Cannot register null class");
+        }
         JavaClass jc = new JavaClass(clazz);
         jc.setSourceCode(sourceCode);
-        REGISTERED_CLASSES.get().put(clazz.getName(), jc);
+        REGISTERED_CLASSES.get().put(jc.getName(), jc);
+    }
+
+    public static void registerClassBytes(String className, byte[] bytes) {
+        ClassLoader callerLoader = null;
+        try {
+            callerLoader = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(frames -> frames.skip(1).findFirst()
+                    .map(frame -> frame.getDeclaringClass().getClassLoader())
+                    .orElse(null));
+        } catch (RuntimeException ignored) {
+            // Fall back to the context classloader below.
+        }
+        if (callerLoader == null) {
+            callerLoader = Thread.currentThread().getContextClassLoader();
+        }
+        registerClassBytes(className, bytes, callerLoader);
+    }
+
+    public static void registerClassBytes(String className, byte[] bytes, ClassLoader classLoader) {
+        ParsedClass parsed = ClassFileParser.parse(bytes);
+        if (className != null && !className.equals(parsed.getName())) {
+            throw new ClassFileAnalysisException("Registered class name " + className
+                + " does not match class-file name " + parsed.getName());
+        }
+        JavaClass jc = new JavaClass(parsed, classLoader);
+        REGISTERED_CLASSES.get().put(jc.getName(), jc);
     }
 
     public static void clear() {
@@ -36,8 +74,10 @@ public class ClassFileImporter {
 
     public JavaClasses importPackages(String... packages) {
         Map<String, JavaClass> registered = REGISTERED_CLASSES.get();
+        List<JavaClass> candidates = new ArrayList<>(registered.values());
+        candidates.sort(Comparator.comparing(JavaClass::getName));
         List<JavaClass> matched = new ArrayList<>();
-        for (JavaClass jc : registered.values()) {
+        for (JavaClass jc : candidates) {
             for (String pkg : packages) {
                 if (jc.getPackageName().startsWith(pkg)) {
                     matched.add(jc);

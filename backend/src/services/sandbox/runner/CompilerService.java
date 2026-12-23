@@ -311,11 +311,9 @@ public class CompilerService {
 
         SandboxClassLoader.MemoryClassLoader classLoader = new SandboxClassLoader.MemoryClassLoader(byteCodes);
         com.tngtech.archunit.core.importer.ClassFileImporter.clear();
-        for (String cName : byteCodes.keySet()) {
-            try {
-                Class<?> cls = classLoader.loadClass(cName);
-                com.tngtech.archunit.core.importer.ClassFileImporter.registerClass(cls, effectiveSources.get(cName));
-            } catch (Throwable ignored) {}
+        for (Map.Entry<String, byte[]> byteCodeEntry : byteCodes.entrySet()) {
+            com.tngtech.archunit.core.importer.ClassFileImporter.registerClassBytes(
+                byteCodeEntry.getKey(), byteCodeEntry.getValue(), classLoader);
         }
 
         long testStart = System.currentTimeMillis();

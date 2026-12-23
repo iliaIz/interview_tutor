@@ -1,6 +1,8 @@
 package com.tngtech.archunit.lang.syntax;
 
 import com.tngtech.archunit.core.domain.*;
+import com.tngtech.archunit.core.importer.DescriptorTypes;
+import com.tngtech.archunit.core.importer.ParsedClass;
 import com.tngtech.archunit.lang.*;
 import java.lang.annotation.Annotation;
 import java.util.*;
@@ -22,9 +24,12 @@ public class ArchRuleDefinition {
 
     // --- Classes Conjunction ---
     public static class ClassesShouldConjunction implements ArchRule {
+        private enum Stage { FILTER, SHOULD, DEPENDENCY }
+
         private final boolean positive;
         private final List<Predicate<JavaClass>> filters = new ArrayList<>();
         private final List<Predicate<JavaClass>> violations = new ArrayList<>();
+        private Stage stage = Stage.FILTER;
         private String becauseReason;
         private String description;
 
@@ -32,13 +37,35 @@ public class ArchRuleDefinition {
             this.positive = positive;
         }
 
-        public ClassesShouldConjunction that() { return this; }
-        public ClassesShouldConjunction should() { return this; }
-        public ClassesShouldConjunction orShould() { return this; }
+        public ClassesShouldConjunction that() {
+            this.stage = Stage.FILTER;
+            return this;
+        }
+
+        public ClassesShouldConjunction should() {
+            this.stage = Stage.SHOULD;
+            return this;
+        }
+
+        public ClassesShouldConjunction orShould() {
+            this.stage = Stage.SHOULD;
+            return this;
+        }
 
         public ClassesShouldConjunction resideInAPackage(String packageIdentifier) {
             String clean = packageIdentifier.replace("..", "").replace(".", "");
-            filters.add(c -> c.getPackageName().contains(clean));
+            if (stage == Stage.DEPENDENCY) {
+                violations.add(c -> {
+                    for (String dependency : c.getDirectDependencyNames()) {
+                        if (packageOf(dependency).replace(".", "").contains(clean)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+            } else {
+                filters.add(c -> c.getPackageName().replace(".", "").contains(clean));
+            }
             return this;
         }
 
@@ -48,35 +75,43 @@ public class ArchRuleDefinition {
         }
 
         public ClassesShouldConjunction dependOnClassesThat() {
+            this.stage = Stage.DEPENDENCY;
             return this;
         }
 
         public ClassesShouldConjunction haveFullyQualifiedName(String name) {
-            violations.add(c -> {
-                for (String dep : c.getDirectDependencyNames()) {
-                    if (dep.equals(name)) return true;
-                }
-                String src = c.getSourceCode();
-                String simple = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : name;
-                return src.contains("import " + name + ";") || src.contains("new " + simple + "(") || src.contains("new " + name + "(") || src.contains(name + " ");
-            });
+            violations.add(c -> c.getDirectDependencyNames().contains(name));
             return this;
         }
 
         public ClassesShouldConjunction callMethod(Class<?> target, String methodName, Class<?>... params) {
+            String ownerName = target.getName();
+            Class<?>[] expectedParams = params != null ? params : new Class<?>[0];
             violations.add(c -> {
-                String pattern1 = target.getSimpleName() + "." + methodName;
-                String pattern2 = target.getName() + "." + methodName;
-                return c.getSourceCode().contains(pattern1) || c.getSourceCode().contains(pattern2);
+                for (ParsedClass.MethodCall call : c.getAllMethodCalls()) {
+                    if (call.owner().equals(ownerName)
+                        && call.name().equals(methodName)
+                        && DescriptorTypes.parametersMatch(call.descriptor(), expectedParams)) {
+                        return true;
+                    }
+                }
+                return false;
             });
             return this;
         }
 
         public ClassesShouldConjunction callConstructor(Class<?> target, Class<?>... params) {
+            String ownerName = target.getName();
+            Class<?>[] expectedParams = params != null ? params : new Class<?>[0];
             violations.add(c -> {
-                String pattern1 = "new " + target.getSimpleName() + "(";
-                String pattern2 = "new " + target.getName() + "(";
-                return c.getSourceCode().contains(pattern1) || c.getSourceCode().contains(pattern2);
+                for (ParsedClass.MethodCall call : c.getAllMethodCalls()) {
+                    if (call.owner().equals(ownerName)
+                        && "<init>".equals(call.name())
+                        && DescriptorTypes.parametersMatch(call.descriptor(), expectedParams)) {
+                        return true;
+                    }
+                }
+                return false;
             });
             return this;
         }
@@ -85,7 +120,7 @@ public class ArchRuleDefinition {
             violations.add(c -> {
                 ConditionEvents events = new ConditionEvents();
                 condition.check(c, events);
-                return events.containViolations();
+                return !events.containViolations();
             });
             return this;
         }
@@ -98,6 +133,20 @@ public class ArchRuleDefinition {
         public ClassesShouldConjunction as(String description) {
             this.description = description;
             return this;
+        }
+
+        private static String packageOf(String className) {
+            int dot = className.lastIndexOf('.');
+            return dot > 0 ? className.substring(0, dot) : "";
+        }
+
+        private AssertionError violation(JavaClass jc) {
+            String message = "Architecture violation in <" + jc.getName() + ">: "
+                + (becauseReason != null ? becauseReason : "Rule violated");
+            if (description != null) {
+                message += " [" + description + "]";
+            }
+            return new AssertionError(message);
         }
 
         @Override
@@ -116,14 +165,9 @@ public class ArchRuleDefinition {
                 if (!matchesFilter) continue;
 
                 for (Predicate<JavaClass> v : violations) {
-                    if (v.test(jc)) {
-                        if (!positive) {
-                            // noClasses violated!
-                            throw new AssertionError("Architecture violation in <" + jc.getName() + ">: " + (becauseReason != null ? becauseReason : "Rule violated"));
-                        }
-                    } else if (positive) {
-                        // classes().should() violated
-                        throw new AssertionError("Architecture violation in <" + jc.getName() + ">: " + (becauseReason != null ? becauseReason : "Rule violated"));
+                    boolean matched = v.test(jc);
+                    if ((!positive && matched) || (positive && !matched)) {
+                        throw violation(jc);
                     }
                 }
             }
@@ -138,9 +182,17 @@ public class ArchRuleDefinition {
         private String becauseReason;
         private String description;
 
-        public MethodsShouldConjunction that() { return this; }
-        public MethodsShouldConjunction should() { return this; }
-        public MethodsShouldConjunction or() { return this; }
+        public MethodsShouldConjunction that() {
+            return this;
+        }
+
+        public MethodsShouldConjunction should() {
+            return this;
+        }
+
+        public MethodsShouldConjunction or() {
+            return this;
+        }
 
         public MethodsShouldConjunction areAnnotatedWith(Class<? extends Annotation> annotationType) {
             filters.add(m -> m.isAnnotatedWith(annotationType));
@@ -171,9 +223,8 @@ public class ArchRuleDefinition {
         public void check(JavaClasses classes) {
             for (JavaClass jc : classes) {
                 for (JavaMethod jm : jc.getMethods()) {
-                    boolean matchesFilter = false;
-                    if (filters.isEmpty()) matchesFilter = true;
-                    else {
+                    boolean matchesFilter = filters.isEmpty();
+                    if (!matchesFilter) {
                         for (Predicate<JavaMethod> f : filters) {
                             if (f.test(jm)) {
                                 matchesFilter = true;
@@ -184,7 +235,9 @@ public class ArchRuleDefinition {
                     if (!matchesFilter) continue;
 
                     if (checkPublic && !jm.getModifiers().contains(JavaModifier.PUBLIC)) {
-                        throw new AssertionError("Method <" + jm.getFullName() + "> must be public: " + (becauseReason != null ? becauseReason : "Rule violated"));
+                        throw new AssertionError("Method <" + jm.getFullName() + "> must be public: "
+                            + (becauseReason != null ? becauseReason : "Rule violated")
+                            + (description != null ? " [" + description + "]" : ""));
                     }
 
                     for (ArchCondition<JavaMethod> cond : conditions) {
