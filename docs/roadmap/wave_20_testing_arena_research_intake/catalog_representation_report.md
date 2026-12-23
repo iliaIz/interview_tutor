@@ -194,3 +194,55 @@ What remains unresolved (to be settled by the follow-up ADR/spec):
 - Command (remote CI only; requires prior `npm --prefix backend run build`): `npm --prefix backend run test:practice:mutation-representation`.
 - CI: `.github/workflows/ai-verify.yml`, step **Measure Mutant Representation (Spec 73 P6c / T10)** after **Run Mutation Golden Gate**, consuming `GOLDEN_GATE_WALL_MS` exported by the wrapped golden-gate step.
 - Latest verified run: `ai-verify.yml` run `50619903224` on commit `16ce8db02430f188ea0122bb104a9cbcbb29b6d7` (`success`); log line `REPRESENTATION_MEASUREMENT_JSON=...` holds the machine-readable summary used for the tables above.
+
+---
+
+## 8. T24 (#316) Cutover Proof Gate & Break-Even Authoring Tooling (Spec 77 §4.6)
+
+This section records the T24 implementation and proof-gate evidence. T24 does **not** rewrite `json/mutation_challenges/*.json`; all catalog manifests stayed untouched (SHA-256 before/after equal, and `git diff -- json/mutation_challenges` empty). The gate proves that a strict per-mutant break-even migration is safe and ready for T25.
+
+### 8.1 Methodology and real seams
+
+- **Catalog inputs:** `ChallengeCatalogLoader.loadMutationChallenges()` plus committed `json/mutation_challenges/*.json` shards: 8 shards / 42 katas / 162 mutants, 84 real `JvmMutationEngine` payload shapes (42 starter + 42 golden).
+- **Lossless proofs:** actual on-disk representation and planned chosen representation are decoded with the real TypeScript `validateMutantRepresentation` / `reconstructMutantContent`; every manifest file referenced by `referenceSolutionFiles` and mutants is verified present in `workspaceFiles`.
+- **Strict per-mutant break-even rule:** `chosen = patch` iff `JSON.stringify(compactMutant)` bytes `<` `JSON.stringify(fullMutant)` bytes, otherwise `full`. Deterministic, literal per-mutant comparison — no shard-level exemption or hardcoded special case.
+- **Negative controls:** per-mutant union/shape validation, lossless candidate decode, base drift, corrupted `baseSha`, tampered non-empty `removed` context, out-of-range patches, malformed format/codec variants, plus TS/Java decoder parity through the real resident daemon using the 17 shared fixture vectors.
+- **Scanner/AST/compiler-grade equivalence:** real `TestQualityScanner`, `AstSecurityScanner`, and `JavaStaticAnalysisEngine.verify({ enforceTestQuality: true })` on all 42 golden baselines and both full vs reconstructed source for each of 162 mutants; exact JSON equality, zero compiler-grade `ERROR`, status `OK`. One security-blocked mutant (`kata_test_archunit_enterprise_api_governance/mutant_gov_manual_thread`) is identical on both sides (both unsafe/blocked).
+- **Golden-gate equivalence:** `verify_mutation_golden_gate.js` compares all 42 results to `fixtures/mutation_evaluation_baseline.json` (`fcdc269`), writes a summary via `MUTATION_GOLDEN_GATE_SUMMARY_PATH`, and the representation gate validates that handoff plus `GOLDEN_GATE_WALL_MS`. CI wires both env vars across the golden-gate and representation steps.
+- **Latency:** prepared-base sweep matching T10 methodology (hash each distinct base file once per kata per sweep, patch apply for patch-chosen mutants, identity for full fallback; 30 warmup + 300 iterations, median) enforced `<= 0.5 ms` per full 162-mutant sweep. A real decoder sweep is also recorded for visibility.
+- **Migration helper:** `buildPatch`, `toCompactMutant`, `toFullEquivalent`, `migrateMutant`, `planCatalogMigration`, `writeMigratedShards`; proof-gate guards exercise strict-rule synthetic patch/full choice, determinism, refusal on failed/unresolved gate, temp-dir-only writes with exact readback and lossless decode. No real manifest is modified.
+
+### 8.2 Raw measurements (Linux 2-core GitHub runner, commit `e8b58c1`, run `51312320989` attempt 2)
+
+| Shard | Katas | Mutants | Full bytes | Chosen bytes | Saved % | Patch / Full | `roundTripExact` |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `01_l0_primitives.json` | 6 | 12 | 40,927 | 37,910 | 7.40% | 12 / 0 | true |
+| `02_l1_reverse.json` | 6 | 6 | 28,812 | 28,555 | 0.90% | 4 / 2 | true |
+| `03_l3_legacy_seams.json` | 5 | 22 | 110,524 | 61,470 | 44.40% | 21 / 1 | true |
+| `04_l3_junit5_boundaries.json` | 5 | 25 | 110,085 | 70,376 | 36.10% | 20 / 5 | true |
+| `05_l3_mockito_verification.json` | 5 | 24 | 85,751 | 62,711 | 26.90% | 19 / 5 | true |
+| `06_l3_state_machines.json` | 5 | 23 | 137,965 | 71,776 | 48.00% | 23 / 0 | true |
+| `07_l3_concurrency_loom.json` | 5 | 25 | 97,034 | 77,457 | 20.20% | 16 / 9 | true |
+| `08_l3_archunit_webmvc_jackson.json` | 5 | 25 | 118,572 | 91,962 | 22.40% | 20 / 5 | true |
+| **Total** | **42** | **162** | **729,670** | **502,217** | **31.17%** | **135 / 27** | **8/8** |
+
+- Raw shards: `729,670 -> 502,217 B` (`-227,453 B`, `-31.17%`); chosen mutant section `337,857 -> 93,762 B` (`-244,095 B`) vs all-patch candidate `113,411 B`; actual baseline remains `162 full / 0 patch`.
+- Engine payloads (84): `1,043,980 -> 555,790 B` (`-488,190 B`, `-46.76%`); average `12,428.3 -> 6,616.5 B`; max `38,347 -> 14,851 B`; mutants section `676,122 -> 187,932 B`; starter `498,769 -> 254,674 B`, golden `545,211 -> 301,116 B`; mutants section non-growing `true`, payload break-even violations `0`.
+- Parse/load: shard `JSON.parse` total `0.821 -> 0.636 ms`; loader median `3.512 ms`; 84 payload parses `1.123 -> 0.894 ms`.
+- Apply latency: prepared sweep median **`0.3225 ms`** (`1.99 us/mutant`, max kata `21.05 us`, target `<= 0.5 ms`, met `true`; T10 baseline `0.3563 ms`); real decoder sweep `0.685 ms` (`4.23 us/mutant`); full no-op read `0.006 ms`.
+- Golden gate: wall **`32,962 ms`** (`summaryTotalLatencyMs=32,747`), baseline equivalence **`42/42`** matched, expected/actual pass sets identical.
+- Lossless/catalog proofs: workspace files checked `90`, missing `0`; actual lossless `162/162`; planned chosen lossless `162/162`; full units `162/162`; strict break-even rule matched `162/162`; `noPatchLarger=162/162`.
+- Negative controls: union `12/12` rejected; candidates `162` (all lossless); drift `162/162`; corrupted `baseSha` `162/162`; tampered context `149/149`; range `162/162`; format `486/486`; shared TS/Java vectors `17/17` parity.
+- Scanner/AST: baseline katas `42` (warnings `48`); mutants `162`; scanner equal `162`, security equal `162`, static equal `162`; status `OK` `162`; compiler errors `0`; warnings `224/224`; security-blocked equivalent `1`.
+- Tooling guards: strict synthetic patch `true`, strict synthetic full `true`, deterministic `true`, guarded refusal `true`, unresolved-plan refusal `true`, readback exact `true`, readback lossless `true`; catalog hashes preserved `true`.
+- Result: `ALL PROOFS PASSED`, exit 0.
+
+### 8.3 Honest ticket-vs-empirical note on `02_l1_reverse.json`
+
+The T24 ticket text anticipated that `02_l1_reverse.json` stays full. That expectation matches the T10 uniform all-patch measurement where the shard grew `+210 B` overall. Under the literal **per-mutant** strict break-even rule, the empirical plan on the untouched baseline chooses `patch` for 4 of 6 mutants (`rev_02_boundary -80 B`, `rev_03_vat_rate -44 B`, `rev_04_skip_set -376 B`, `rev_05_skip_audit -190 B`) and `full` for 2 (`rev_01_corrupt_status +55 B`, `rev_06_cyclic_import +85 B`), shrinking the shard `28,812 -> 28,555 B` (`-257 B`). The gate reports this openly: it asserts the on-disk T24 baseline is still `6/6 full` (untouched) and records the strict-rule plan `4 patch / 2 full`; it does not add a fake shard exemption to force all-full. This discrepancy is documented for T25 cutover review.
+
+### 8.4 Verification & CI provenance
+
+- Remote `ai-verify.yml` run `51312320989` on branch `feat/wave-20-specs-74-79`, commit `e8b58c18e41531d772ff544afbcce619be879169`: attempt 1 passed T24 representation gate (same metrics; `0.3225 ms`, all proofs passed) but failed later in unrelated `test_jfr_pinning_monitor.js` (`Expected JFR jdk.VirtualThreadPinned >= 1, got 0`, timing flake); failed job rerun (attempt 2) is **GREEN**. T24 did not modify the JFR test or runner.
+- Local workstation verification (supplementary): golden gate `42/42` wall `32,356 ms`; representation gate isolated `ALL PROOFS PASSED` (`0.4842 / 0.4901 ms <= 0.5 ms`); `test:practice:scanner`, `test:mutation:stubs`, `test:practice:mutation-challenges`, `test:practice:mutation-baselines`, `test_mutant_patch_codec.js`, `test_verify_local.js`, `verify-hygiene` green.
+- Manifest integrity: catalog SHA-256 before/after gate equal; `git diff -- json/mutation_challenges` empty; no catalog rewrite in T24 (deferred to T25).
