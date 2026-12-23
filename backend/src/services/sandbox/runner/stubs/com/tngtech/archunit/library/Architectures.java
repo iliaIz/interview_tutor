@@ -1,25 +1,93 @@
 package com.tngtech.archunit.library;
 
 import com.tngtech.archunit.base.PackageMatcher;
-import com.tngtech.archunit.core.domain.*;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.lang.ArchRule;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+/** Predefined architecture rules implemented with bytecode dependency evidence. */
 public class Architectures {
 
     public static LayeredArchitecture layeredArchitecture() {
         return new LayeredArchitecture();
     }
 
+    public static OnionArchitecture onionArchitecture() {
+        return new OnionArchitecture();
+    }
+
+    static String evidenceFor(JavaClass jc, String dependency) {
+        List<String> calls = new ArrayList<>();
+        for (JavaMethodCall call : jc.getMethodCallsFromSelf()) {
+            if (dependency.equals(call.getTargetOwnerName())) {
+                calls.add(call.describe());
+            }
+        }
+        Collections.sort(calls);
+        if (!calls.isEmpty()) {
+            return " via " + calls.get(0);
+        }
+        return "";
+    }
+
+    static void throwIfAny(String header, List<String> violations, String because, String description) {
+        if (violations.isEmpty()) return;
+        List<String> sorted = new ArrayList<>(violations);
+        Collections.sort(sorted);
+        StringBuilder message = new StringBuilder(header)
+            .append(because != null ? " because " + because : "")
+            .append(description != null ? " [" + description + "]" : "")
+            .append(": ").append(sorted.size()).append(" violation(s)");
+        for (String violation : sorted) {
+            message.append("\n  - ").append(violation);
+        }
+        throw new AssertionError(message.toString());
+    }
+
+    static String packageOf(String className) {
+        int dot = className.lastIndexOf('.');
+        return dot > 0 ? className.substring(0, dot) : "";
+    }
+
     public static class LayeredArchitecture implements ArchRule {
         private final Map<String, String> layers = new LinkedHashMap<>();
         private final Map<String, Set<String>> allowedAccessors = new HashMap<>();
+        private final Map<String, Set<String>> allowedTargets = new HashMap<>();
         private final Set<String> mayNotBeAccessedLayers = new HashSet<>();
+        private final Set<String> mayNotAccessLayers = new HashSet<>();
+        private final List<PackageMatcher> dependencyPackageFilters = new ArrayList<>();
+        private boolean considerAllDependencies = true;
         private String becauseReason;
         private String description;
         private String currentLayerForAccess;
 
         public LayeredArchitecture consideringAllDependencies() {
+            this.considerAllDependencies = true;
+            return this;
+        }
+
+        public LayeredArchitecture consideringOnlyDependenciesInLayers() {
+            this.considerAllDependencies = false;
+            return this;
+        }
+
+        public LayeredArchitecture consideringOnlyDependenciesInAnyPackage(String... packageIdentifiers) {
+            this.considerAllDependencies = false;
+            if (packageIdentifiers != null) {
+                for (String id : packageIdentifiers) {
+                    dependencyPackageFilters.add(PackageMatcher.of(id));
+                }
+            }
             return this;
         }
 
@@ -56,8 +124,25 @@ public class Architectures {
 
         public LayeredArchitecture mayOnlyBeAccessedByLayers(String... layerNames) {
             if (currentLayerForAccess != null) {
-                allowedAccessors.computeIfAbsent(currentLayerForAccess, k -> new HashSet<>())
-                    .addAll(Arrays.asList(layerNames));
+                Set<String> allowed = allowedAccessors.computeIfAbsent(
+                    currentLayerForAccess, k -> new HashSet<>());
+                if (layerNames != null) allowed.addAll(Arrays.asList(layerNames));
+            }
+            return this;
+        }
+
+        public LayeredArchitecture mayNotAccessAnyLayer() {
+            if (currentLayerForAccess != null) {
+                mayNotAccessLayers.add(currentLayerForAccess);
+            }
+            return this;
+        }
+
+        public LayeredArchitecture mayOnlyAccessLayers(String... layerNames) {
+            if (currentLayerForAccess != null) {
+                Set<String> allowed = allowedTargets.computeIfAbsent(
+                    currentLayerForAccess, k -> new HashSet<>());
+                if (layerNames != null) allowed.addAll(Arrays.asList(layerNames));
             }
             return this;
         }
@@ -67,8 +152,8 @@ public class Architectures {
             return this;
         }
 
-        public LayeredArchitecture as(String description) {
-            this.description = description;
+        public LayeredArchitecture as(String sentence) {
+            this.description = sentence;
             return this;
         }
 
@@ -78,31 +163,46 @@ public class Architectures {
             for (Map.Entry<String, String> entry : layers.entrySet()) {
                 matchers.put(entry.getKey(), PackageMatcher.of(entry.getValue()));
             }
-
+            List<String> violations = new ArrayList<>();
             for (JavaClass jc : classes) {
                 String sourceLayer = layerOf(matchers, jc.getPackageName());
                 if (sourceLayer == null) continue;
-
                 for (String dependency : jc.getDirectDependencyNames()) {
-                    String targetLayer = layerOf(matchers, packageOf(dependency));
+                    String depPackage = packageOf(dependency);
+                    if (!considerAllDependencies && !dependencyPackageAllowed(depPackage)) {
+                        continue;
+                    }
+                    String targetLayer = layerOf(matchers, depPackage);
                     if (targetLayer == null || targetLayer.equals(sourceLayer)) continue;
 
-                    if (mayNotBeAccessedLayers.contains(targetLayer)) {
-                        throw violation(sourceLayer, targetLayer, jc.getName(), dependency);
+                    boolean forbidden = mayNotBeAccessedLayers.contains(targetLayer);
+                    Set<String> allowedSources = allowedAccessors.get(targetLayer);
+                    if (allowedSources != null && !allowedSources.contains(sourceLayer)) {
+                        forbidden = true;
                     }
-                    Set<String> allowed = allowedAccessors.get(targetLayer);
-                    if (allowed != null && !allowed.contains(sourceLayer)) {
-                        throw violation(sourceLayer, targetLayer, jc.getName(), dependency);
+                    if (mayNotAccessLayers.contains(sourceLayer)) {
+                        forbidden = true;
+                    }
+                    Set<String> allowedTargetsForSource = allowedTargets.get(sourceLayer);
+                    if (allowedTargetsForSource != null && !allowedTargetsForSource.contains(targetLayer)) {
+                        forbidden = true;
+                    }
+                    if (forbidden) {
+                        violations.add("Layer " + sourceLayer + " class <" + jc.getName()
+                            + "> accesses layer " + targetLayer + " class <" + dependency + ">"
+                            + evidenceFor(jc, dependency));
                     }
                 }
             }
+            throwIfAny("Architecture violation", violations, becauseReason, description);
         }
 
-        private AssertionError violation(String sourceLayer, String targetLayer, String sourceClass, String dependency) {
-            return new AssertionError("Architecture violation: " + sourceLayer + " <" + sourceClass
-                + "> accesses " + targetLayer + " <" + dependency + ">"
-                + (becauseReason != null ? " (" + becauseReason + ")" : "")
-                + (description != null ? " [" + description + "]" : ""));
+        private boolean dependencyPackageAllowed(String depPackage) {
+            if (dependencyPackageFilters.isEmpty()) return true;
+            for (PackageMatcher matcher : dependencyPackageFilters) {
+                if (matcher.matches(depPackage)) return true;
+            }
+            return false;
         }
 
         private static String layerOf(Map<String, PackageMatcher> matchers, String packageName) {
@@ -112,11 +212,6 @@ public class Architectures {
                 }
             }
             return null;
-        }
-
-        private static String packageOf(String className) {
-            int dot = className.lastIndexOf('.');
-            return dot > 0 ? className.substring(0, dot) : "";
         }
     }
 }

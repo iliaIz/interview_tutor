@@ -5,9 +5,6 @@ import com.tngtech.archunit.core.importer.DescriptorTypes;
 import com.tngtech.archunit.core.importer.ParsedClass;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
@@ -45,24 +42,27 @@ public class JavaField {
     }
 
     public Set<JavaModifier> getModifiers() {
-        Set<JavaModifier> mods = new HashSet<>();
-        int flags = field.getAccessFlags();
-        if (Modifier.isPublic(flags)) mods.add(JavaModifier.PUBLIC);
-        if (Modifier.isProtected(flags)) mods.add(JavaModifier.PROTECTED);
-        if (Modifier.isPrivate(flags)) mods.add(JavaModifier.PRIVATE);
-        if (Modifier.isStatic(flags)) mods.add(JavaModifier.STATIC);
-        if (Modifier.isFinal(flags)) mods.add(JavaModifier.FINAL);
-        if (Modifier.isTransient(flags)) mods.add(JavaModifier.TRANSIENT);
-        if (Modifier.isVolatile(flags)) mods.add(JavaModifier.VOLATILE);
-        return Collections.unmodifiableSet(mods);
+        return ModifierFlags.forField(field.getAccessFlags());
+    }
+
+    public boolean isSynthetic() {
+        return getModifiers().contains(JavaModifier.SYNTHETIC);
     }
 
     public Set<String> getDirectDependencyNames() {
         return field.getReferencedClassNames();
     }
 
+    public Set<String> getAnnotationNames() {
+        return field.getAnnotationNames();
+    }
+
+    public boolean isAnnotatedWith(String annotationName) {
+        return annotationName != null && field.getAnnotationNames().contains(annotationName);
+    }
+
     public boolean isAnnotatedWith(Class<? extends Annotation> annotationType) {
-        return field.getAnnotationNames().contains(annotationType.getName());
+        return annotationType != null && isAnnotatedWith(annotationType.getName());
     }
 
     public <A extends Annotation> Optional<A> tryGetAnnotationOfType(Class<A> annotationType) {

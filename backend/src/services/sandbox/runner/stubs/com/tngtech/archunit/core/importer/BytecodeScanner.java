@@ -1,6 +1,7 @@
 package com.tngtech.archunit.core.importer;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -17,7 +18,8 @@ final class BytecodeScanner {
         String context,
         Set<String> referencedClassNames,
         Set<ParsedClass.MethodCall> methodCalls,
-        Set<ParsedClass.FieldAccess> fieldAccesses
+        Set<ParsedClass.FieldAccess> fieldAccesses,
+        Map<Integer, Integer> lineNumbers
     ) {
         int pc = 0;
         while (pc < code.length) {
@@ -39,13 +41,15 @@ final class BytecodeScanner {
                 case 0xb2, 0xb3, 0xb4, 0xb5 -> {
                     int index = operandU2(code, pc, at);
                     ConstantPool.MemberRef ref = cp.memberRef(index, at);
-                    fieldAccesses.add(new ParsedClass.FieldAccess(ref.owner(), ref.name(), ref.descriptor()));
+                    fieldAccesses.add(new ParsedClass.FieldAccess(
+                        ref.owner(), ref.name(), ref.descriptor(), lineAt(lineNumbers, pc)));
                     addMemberReference(referencedClassNames, ref);
                 }
                 case 0xb6, 0xb7, 0xb8, 0xb9 -> {
                     int index = operandU2(code, pc, at);
                     ConstantPool.MemberRef ref = cp.memberRef(index, at);
-                    methodCalls.add(new ParsedClass.MethodCall(ref.owner(), ref.name(), ref.descriptor()));
+                    methodCalls.add(new ParsedClass.MethodCall(
+                        ref.owner(), ref.name(), ref.descriptor(), lineAt(lineNumbers, pc)));
                     addMemberReference(referencedClassNames, ref);
                 }
                 case 0xba -> {
@@ -67,6 +71,23 @@ final class BytecodeScanner {
             int next = instructionEnd(code, pc, opcode, at);
             pc = next;
         }
+    }
+
+    /** Line number = greatest LineNumberTable start_pc not greater than the call pc. */
+    private static int lineAt(Map<Integer, Integer> lineNumbers, int pc) {
+        if (lineNumbers == null || lineNumbers.isEmpty()) {
+            return 0;
+        }
+        int bestPc = -1;
+        int bestLine = 0;
+        for (Map.Entry<Integer, Integer> entry : lineNumbers.entrySet()) {
+            int startPc = entry.getKey();
+            if (startPc <= pc && startPc > bestPc) {
+                bestPc = startPc;
+                bestLine = entry.getValue();
+            }
+        }
+        return bestLine;
     }
 
     private static void addMemberReference(Set<String> referencedClassNames, ConstantPool.MemberRef ref) {

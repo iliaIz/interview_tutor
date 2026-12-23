@@ -8,6 +8,8 @@ const { runAssertJStubFidelitySuite } = require('./mutation_stub_fidelity_assert
 const { runAssertJSoftAssertionsFidelitySuite } = require('./mutation_stub_fidelity_assertj_soft');
 const { runJUnitAnnotationsFidelitySuite } = require('./mutation_stub_fidelity_junit');
 const { runArchUnitBytecodeFidelitySuite } = require('./mutation_stub_fidelity_archunit');
+const { runArchUnitAdvancedFidelitySuite } = require('./mutation_stub_fidelity_archunit_advanced');
+const { runArchUnitArchitectureFidelitySuite } = require('./mutation_stub_fidelity_archunit_architecture');
 
 /**
  * JVM stub fidelity suite (Spec 66 T4 / #248).
@@ -364,6 +366,8 @@ public class MockMvcAdviceResilienceTest {
   await runAssertJSoftAssertionsFidelitySuite(harness);
   await runJUnitAnnotationsFidelitySuite();
   await runArchUnitBytecodeFidelitySuite(harness);
+  await runArchUnitAdvancedFidelitySuite(harness);
+  await runArchUnitArchitectureFidelitySuite(harness);
 }
 
 module.exports = { runStubFidelitySuite };

@@ -12,8 +12,17 @@ import java.util.Set;
  * consulted.
  */
 public final class ParsedClass {
-    public record MethodCall(String owner, String name, String descriptor) {}
-    public record FieldAccess(String owner, String name, String descriptor) {}
+    public record MethodCall(String owner, String name, String descriptor, int lineNumber) {
+        public MethodCall(String owner, String name, String descriptor) {
+            this(owner, name, descriptor, 0);
+        }
+    }
+
+    public record FieldAccess(String owner, String name, String descriptor, int lineNumber) {
+        public FieldAccess(String owner, String name, String descriptor) {
+            this(owner, name, descriptor, 0);
+        }
+    }
 
     public static final class ParsedField {
         private final String name;

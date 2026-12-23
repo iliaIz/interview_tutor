@@ -1,12 +1,13 @@
 package com.tngtech.archunit.core.domain;
 
 import com.tngtech.archunit.core.importer.ClassFileAnalysisException;
+import com.tngtech.archunit.core.importer.DescriptorTypes;
 import com.tngtech.archunit.core.importer.ParsedClass;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -18,51 +19,53 @@ public class JavaMethod {
     private final ParsedClass.ParsedMethod parsed;
     private final Method legacyMethod;
     private final JavaClass owner;
+    private final String referenceName;
+    private final String referenceDescriptor;
 
     public JavaMethod(ParsedClass.ParsedMethod parsed, JavaClass owner) {
         this.parsed = parsed;
         this.legacyMethod = null;
         this.owner = owner;
+        this.referenceName = null;
+        this.referenceDescriptor = null;
     }
 
     public JavaMethod(Method method, JavaClass owner) {
         this.parsed = null;
         this.legacyMethod = method;
         this.owner = owner;
+        this.referenceName = null;
+        this.referenceDescriptor = null;
+    }
+
+    /** Lightweight call-target reference (may point at a class outside the import). */
+    public JavaMethod(String name, String descriptor, JavaClass owner) {
+        this.parsed = null;
+        this.legacyMethod = null;
+        this.owner = owner;
+        this.referenceName = name;
+        this.referenceDescriptor = descriptor;
     }
 
     public String getName() {
-        return parsed != null ? parsed.getName() : legacyMethod.getName();
+        if (parsed != null) return parsed.getName();
+        if (legacyMethod != null) return legacyMethod.getName();
+        return referenceName;
     }
 
     public String getDescriptor() {
         if (parsed != null) {
             return parsed.getDescriptor();
         }
-        StringBuilder descriptor = new StringBuilder("(");
-        for (Class<?> parameter : legacyMethod.getParameterTypes()) {
-            descriptor.append(descriptorFor(parameter));
+        if (legacyMethod != null) {
+            StringBuilder descriptor = new StringBuilder("(");
+            for (Class<?> parameter : legacyMethod.getParameterTypes()) {
+                descriptor.append(JavaReflectionModel.descriptorFor(parameter));
+            }
+            descriptor.append(')').append(JavaReflectionModel.descriptorFor(legacyMethod.getReturnType()));
+            return descriptor.toString();
         }
-        descriptor.append(')').append(descriptorFor(legacyMethod.getReturnType()));
-        return descriptor.toString();
-    }
-
-    private static String descriptorFor(Class<?> type) {
-        if (type.isPrimitive()) {
-            if (type == byte.class) return "B";
-            if (type == char.class) return "C";
-            if (type == double.class) return "D";
-            if (type == float.class) return "F";
-            if (type == int.class) return "I";
-            if (type == long.class) return "J";
-            if (type == short.class) return "S";
-            if (type == boolean.class) return "Z";
-            if (type == void.class) return "V";
-        }
-        if (type.isArray()) {
-            return type.getName().replace('.', '/');
-        }
-        return "L" + type.getName().replace('.', '/') + ";";
+        return referenceDescriptor;
     }
 
     public String getFullName() {
@@ -74,27 +77,90 @@ public class JavaMethod {
     }
 
     public Set<JavaModifier> getModifiers() {
-        Set<JavaModifier> mods = new HashSet<>();
-        int flags = parsed != null ? parsed.getAccessFlags() : legacyMethod.getModifiers();
-        if (Modifier.isPublic(flags)) mods.add(JavaModifier.PUBLIC);
-        if (Modifier.isProtected(flags)) mods.add(JavaModifier.PROTECTED);
-        if (Modifier.isPrivate(flags)) mods.add(JavaModifier.PRIVATE);
-        if (Modifier.isStatic(flags)) mods.add(JavaModifier.STATIC);
-        if (Modifier.isFinal(flags)) mods.add(JavaModifier.FINAL);
-        if (Modifier.isAbstract(flags)) mods.add(JavaModifier.ABSTRACT);
-        if (Modifier.isSynchronized(flags)) mods.add(JavaModifier.SYNCHRONIZED);
-        if (Modifier.isNative(flags)) mods.add(JavaModifier.NATIVE);
-        return Collections.unmodifiableSet(mods);
+        if (parsed != null) {
+            return ModifierFlags.forMethod(parsed.getAccessFlags());
+        }
+        if (legacyMethod != null) {
+            return ModifierFlags.forMethod(legacyMethod.getModifiers());
+        }
+        return Collections.emptySet();
+    }
+
+    public boolean isSynthetic() {
+        String name = getName();
+        return getModifiers().contains(JavaModifier.SYNTHETIC)
+            || (name != null && (name.startsWith("lambda$") || name.startsWith("access$")
+                || name.startsWith("$deserializeLambda$")));
+    }
+
+    public boolean isBridge() {
+        return getModifiers().contains(JavaModifier.BRIDGE);
+    }
+
+    public boolean isAccessor() {
+        String name = getName();
+        return name != null && (name.startsWith("access$") || name.startsWith("lambda$")
+            || name.startsWith("$deserializeLambda$"));
+    }
+
+    public Set<String> getAnnotationNames() {
+        if (parsed != null) {
+            return parsed.getAnnotationNames();
+        }
+        if (legacyMethod != null) {
+            return JavaReflectionModel.annotationNames(legacyMethod.getDeclaredAnnotations());
+        }
+        return Collections.emptySet();
+    }
+
+    public boolean isAnnotatedWith(String annotationName) {
+        return annotationName != null && getAnnotationNames().contains(annotationName);
     }
 
     public boolean isAnnotatedWith(Class<? extends Annotation> annotationType) {
-        if (parsed != null) {
-            return parsed.getAnnotationNames().contains(annotationType.getName());
+        if (annotationType == null) return false;
+        if (parsed != null || legacyMethod != null) {
+            return isAnnotatedWith(annotationType.getName());
         }
-        return legacyMethod.isAnnotationPresent(annotationType);
+        return false;
+    }
+
+    public List<String> getParameterTypeNames() {
+        String descriptor = getDescriptor();
+        if (descriptor == null || !descriptor.startsWith("(")) {
+            return Collections.emptyList();
+        }
+        List<String> names = new ArrayList<>();
+        for (String param : DescriptorTypes.parameterDescriptors(descriptor)) {
+            names.add(DescriptorTypes.classNameFromDescriptor(param));
+        }
+        return Collections.unmodifiableList(names);
+    }
+
+    public List<Class<?>> getParameterTypes() {
+        String descriptor = getDescriptor();
+        if (descriptor == null || !descriptor.startsWith("(")) {
+            return Collections.emptyList();
+        }
+        ClassLoader loader = owner != null ? owner.getClassLoader() : null;
+        if (loader == null) {
+            loader = Thread.currentThread().getContextClassLoader();
+        }
+        try {
+            Class<?>[] types = DescriptorTypes.resolveParameterTypes(descriptor, loader);
+            List<Class<?>> out = new ArrayList<>();
+            Collections.addAll(out, types);
+            return Collections.unmodifiableList(out);
+        } catch (ClassNotFoundException e) {
+            throw new ClassFileAnalysisException(
+                "Unable to resolve parameter types for " + getFullName() + ": " + e.getMessage(), e);
+        }
     }
 
     public <A extends Annotation> Optional<A> tryGetAnnotationOfType(Class<A> annotationType) {
+        if (parsed == null && legacyMethod == null) {
+            return Optional.empty();
+        }
         return Optional.ofNullable(getReflectedMethod().getAnnotation(annotationType));
     }
 
@@ -109,7 +175,15 @@ public class JavaMethod {
     }
 
     public Set<String> getThrownExceptionNames() {
-        return parsed != null ? parsed.getThrownExceptionNames() : Collections.emptySet();
+        if (parsed != null) return parsed.getThrownExceptionNames();
+        if (legacyMethod != null) {
+            Set<String> names = new java.util.LinkedHashSet<>();
+            for (Class<?> exception : legacyMethod.getExceptionTypes()) {
+                names.add(exception.getName());
+            }
+            return Collections.unmodifiableSet(names);
+        }
+        return Collections.emptySet();
     }
 
     public Set<ParsedClass.MethodCall> getMethodCalls() {

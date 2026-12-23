@@ -1,8 +1,10 @@
 package com.tngtech.archunit.core.importer;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -102,6 +104,7 @@ public final class ClassFileParser {
         final Set<String> referenced = new LinkedHashSet<>();
         final Set<ParsedClass.MethodCall> methodCalls = new LinkedHashSet<>();
         final Set<ParsedClass.FieldAccess> fieldAccesses = new LinkedHashSet<>();
+        final Map<Integer, Integer> lineNumbers = new LinkedHashMap<>();
     }
 
     private static ConstantPool readConstantPool(ClassFileReader reader) {
@@ -177,6 +180,10 @@ public final class ClassFileParser {
                     parseExceptions(attr, cp, scan.thrown);
                     requireFullyConsumed(attr, context, name);
                 }
+                case "LineNumberTable" -> {
+                    parseLineNumbers(attr, scan.lineNumbers);
+                    requireFullyConsumed(attr, context, name);
+                }
                 case "ConstantValue" -> {
                     int index = attr.u2();
                     scan.referenced.addAll(cp.constantRefClassNames(index, context + ".ConstantValue"));
@@ -207,6 +214,15 @@ public final class ClassFileParser {
         int count = attr.u2();
         for (int i = 0; i < count; i++) {
             out.add(cp.className(attr.u2(), "Exceptions.throwable"));
+        }
+    }
+
+    private static void parseLineNumbers(ClassFileReader attr, Map<Integer, Integer> out) {
+        int count = attr.u2();
+        for (int i = 0; i < count; i++) {
+            int startPc = attr.u2();
+            int line = attr.u2();
+            out.put(startPc, line);
         }
     }
 
@@ -264,7 +280,6 @@ public final class ClassFileParser {
             throw new ClassFileAnalysisException(context + ": invalid Code length " + codeLength);
         }
         byte[] code = attr.bytes((int) codeLength);
-        BytecodeScanner.scan(code, cp, context, scan.referenced, scan.methodCalls, scan.fieldAccesses);
         int exceptionTableLength = attr.u2();
         for (int i = 0; i < exceptionTableLength; i++) {
             attr.u2(); // start_pc
@@ -275,6 +290,10 @@ public final class ClassFileParser {
                 scan.referenced.add(cp.className(catchType, context + ".catch_type"));
             }
         }
+        // Nested Code attributes (LineNumberTable, LocalVariableTable, ...) must be
+        // parsed before scanning so bytecode calls can be attributed to source lines.
         readAttributes(attr, cp, context + ".code", scan, false);
+        BytecodeScanner.scan(code, cp, context, scan.referenced, scan.methodCalls,
+            scan.fieldAccesses, scan.lineNumbers);
     }
 }

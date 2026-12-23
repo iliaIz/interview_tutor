@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
  * Translates ArchUnit package identifiers into regular expressions.
  * Supports the canonical placeholders: ".." (any number of packages),
  * "(*)" (exactly one package part) and "(..)" (one or more package parts).
+ * Leading, trailing and middle ".." all match zero or more package segments.
  */
 public final class PackageMatcher {
 
@@ -43,8 +44,9 @@ public final class PackageMatcher {
 
     private static String translate(String identifier) {
         StringBuilder regex = new StringBuilder();
+        int len = identifier.length();
         int i = 0;
-        while (i < identifier.length()) {
+        while (i < len) {
             if (identifier.startsWith("(*)", i)) {
                 regex.append("([^.]+)");
                 i += 3;
@@ -52,7 +54,17 @@ public final class PackageMatcher {
                 regex.append("((?:[^.]+)(?:\\.[^.]+)*)");
                 i += 4;
             } else if (identifier.startsWith("..", i)) {
-                regex.append("(?:\\.[^.]+)*");
+                boolean leading = i == 0;
+                boolean trailing = i + 2 == len;
+                if (leading && trailing) {
+                    regex.append("(?:[^.]+(?:\\.[^.]+)*)?");
+                } else if (leading) {
+                    regex.append("(?:[^.]+\\.)*");
+                } else if (trailing) {
+                    regex.append("(?:\\.[^.]+)*");
+                } else {
+                    regex.append("(?:\\.[^.]+)*\\.");
+                }
                 i += 2;
             } else if (identifier.charAt(i) == '.') {
                 regex.append("\\.");
