@@ -73,28 +73,65 @@
         "name": "NegateSessionCheckMutator",
         "file": "src/main/java/com/assessment/legacy/TripService.java",
         "line": 9,
-        "mutatedContent": "package com.assessment.legacy;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic class TripService {\n    public List<Trip> getTripsByUser(User user) {\n        User loggedUser = getLoggedUser();\n        boolean isFriend = false;\n        if (loggedUser == null) {\n            for (User friend : user.getFriends()) {\n                if (friend.equals(loggedUser)) {\n                    isFriend = true;\n                    break;\n                }\n            }\n            if (isFriend) {\n                return findTrips(user);\n            }\n            return new ArrayList<>();\n        } else {\n            throw new CollaboratorCallException(\"User not logged in\");\n        }\n    }\n\n    protected User getLoggedUser() {\n        return UserSession.getInstance().getLoggedUser();\n    }\n\n    protected List<Trip> findTrips(User user) {\n        return TripDAO.findTripsByUser(user);\n    }\n}"
+        "patch": {
+          "start": 8,
+          "removed": [
+            "        if (loggedUser != null) {"
+          ],
+          "added": [
+            "        if (loggedUser == null) {"
+          ],
+          "baseSha": "68682d07771903df"
+        }
       },
       {
         "id": "mutant_trip_02_friend_loop",
         "name": "FriendLoopBreakMutator",
         "file": "src/main/java/com/assessment/legacy/TripService.java",
         "line": 11,
-        "mutatedContent": "package com.assessment.legacy;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic class TripService {\n    public List<Trip> getTripsByUser(User user) {\n        User loggedUser = getLoggedUser();\n        boolean isFriend = false;\n        if (loggedUser != null) {\n            for (User friend : user.getFriends()) {\n                if (false) {\n                    isFriend = true;\n                    break;\n                }\n            }\n            if (isFriend) {\n                return findTrips(user);\n            }\n            return new ArrayList<>();\n        } else {\n            throw new CollaboratorCallException(\"User not logged in\");\n        }\n    }\n\n    protected User getLoggedUser() {\n        return UserSession.getInstance().getLoggedUser();\n    }\n\n    protected List<Trip> findTrips(User user) {\n        return TripDAO.findTripsByUser(user);\n    }\n}"
+        "patch": {
+          "start": 10,
+          "removed": [
+            "                if (friend.equals(loggedUser)) {"
+          ],
+          "added": [
+            "                if (false) {"
+          ],
+          "baseSha": "68682d07771903df"
+        }
       },
       {
         "id": "mutant_trip_03_return_empty",
         "name": "ReturnEmptyOnFriendMutator",
         "file": "src/main/java/com/assessment/legacy/TripService.java",
         "line": 17,
-        "mutatedContent": "package com.assessment.legacy;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic class TripService {\n    public List<Trip> getTripsByUser(User user) {\n        User loggedUser = getLoggedUser();\n        boolean isFriend = false;\n        if (loggedUser != null) {\n            for (User friend : user.getFriends()) {\n                if (friend.equals(loggedUser)) {\n                    isFriend = true;\n                    break;\n                }\n            }\n            if (isFriend) {\n                return new ArrayList<>();\n            }\n            return new ArrayList<>();\n        } else {\n            throw new CollaboratorCallException(\"User not logged in\");\n        }\n    }\n\n    protected User getLoggedUser() {\n        return UserSession.getInstance().getLoggedUser();\n    }\n\n    protected List<Trip> findTrips(User user) {\n        return TripDAO.findTripsByUser(user);\n    }\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "                return findTrips(user);"
+          ],
+          "added": [
+            "                return new ArrayList<>();"
+          ],
+          "baseSha": "68682d07771903df"
+        }
       },
       {
         "id": "mutant_trip_04_dao_omission",
         "name": "VoidDaoCallMutator",
         "file": "src/main/java/com/assessment/legacy/TripService.java",
         "line": 17,
-        "mutatedContent": "package com.assessment.legacy;\nimport java.util.ArrayList;\nimport java.util.List;\n\npublic class TripService {\n    public List<Trip> getTripsByUser(User user) {\n        User loggedUser = getLoggedUser();\n        boolean isFriend = false;\n        if (loggedUser != null) {\n            for (User friend : user.getFriends()) {\n                if (friend.equals(loggedUser)) {\n                    isFriend = true;\n                    break;\n                }\n            }\n            if (isFriend) {\n                findTrips(user);\n                return new ArrayList<>();\n            }\n            return new ArrayList<>();\n        } else {\n            throw new CollaboratorCallException(\"User not logged in\");\n        }\n    }\n\n    protected User getLoggedUser() {\n        return UserSession.getInstance().getLoggedUser();\n    }\n\n    protected List<Trip> findTrips(User user) {\n        return TripDAO.findTripsByUser(user);\n    }\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "                return findTrips(user);"
+          ],
+          "added": [
+            "                findTrips(user);",
+            "                return new ArrayList<>();"
+          ],
+          "baseSha": "68682d07771903df"
+        }
       },
       {
         "id": "mutant_trip_05_always_throw",
@@ -155,28 +192,64 @@
         "name": "QualityOver50Mutator",
         "file": "src/main/java/com/assessment/gildedrose/GildedRose.java",
         "line": 20,
-        "mutatedContent": "package com.assessment.gildedrose;\n\npublic class GildedRose {\n    public Item[] items;\n\n    public GildedRose(Item[] items) {\n        this.items = items;\n    }\n\n    public void updateQuality() {\n        for (Item item : items) {\n            if (!item.name.equals(\"Aged Brie\")\n                    && !item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                if (item.quality > 0) {\n                    if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                        item.quality = item.quality - 1;\n                    }\n                }\n            } else {\n                if (item.quality < 100) {\n                    item.quality = item.quality + 1;\n                    if (item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.sellIn < 11 && item.quality < 50) item.quality = item.quality + 1;\n                        if (item.sellIn < 6 && item.quality < 50) item.quality = item.quality + 1;\n                    }\n                }\n            }\n\n            if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                item.sellIn = item.sellIn - 1;\n            }\n\n            if (item.sellIn < 0) {\n                if (!item.name.equals(\"Aged Brie\")) {\n                    if (!item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.quality > 0 && !item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                            item.quality = item.quality - 1;\n                        }\n                    } else {\n                        item.quality = 0;\n                    }\n                } else {\n                    if (item.quality < 50) {\n                        item.quality = item.quality + 1;\n                    }\n                }\n            }\n        }\n    }\n}"
+        "patch": {
+          "start": 19,
+          "removed": [
+            "                if (item.quality < 50) {"
+          ],
+          "added": [
+            "                if (item.quality < 100) {"
+          ],
+          "baseSha": "701402ab86d93069"
+        }
       },
       {
         "id": "mutant_gr_02_sulfuras_degrade",
         "name": "SulfurasDegradeMutator",
         "file": "src/main/java/com/assessment/gildedrose/GildedRose.java",
         "line": 15,
-        "mutatedContent": "package com.assessment.gildedrose;\n\npublic class GildedRose {\n    public Item[] items;\n\n    public GildedRose(Item[] items) {\n        this.items = items;\n    }\n\n    public void updateQuality() {\n        for (Item item : items) {\n            if (!item.name.equals(\"Aged Brie\")\n                    && !item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                if (item.quality > 0) {\n                    if (true) {\n                        item.quality = item.quality - 1;\n                    }\n                }\n            } else {\n                if (item.quality < 50) {\n                    item.quality = item.quality + 1;\n                    if (item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.sellIn < 11 && item.quality < 50) item.quality = item.quality + 1;\n                        if (item.sellIn < 6 && item.quality < 50) item.quality = item.quality + 1;\n                    }\n                }\n            }\n\n            if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                item.sellIn = item.sellIn - 1;\n            }\n\n            if (item.sellIn < 0) {\n                if (!item.name.equals(\"Aged Brie\")) {\n                    if (!item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.quality > 0 && !item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                            item.quality = item.quality - 1;\n                        }\n                    } else {\n                        item.quality = 0;\n                    }\n                } else {\n                    if (item.quality < 50) {\n                        item.quality = item.quality + 1;\n                    }\n                }\n            }\n        }\n    }\n}"
+        "patch": {
+          "start": 14,
+          "removed": [
+            "                    if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {"
+          ],
+          "added": [
+            "                    if (true) {"
+          ],
+          "baseSha": "701402ab86d93069"
+        }
       },
       {
         "id": "mutant_gr_03_backstage_zero_omission",
         "name": "BackstageZeroOmissionMutator",
         "file": "src/main/java/com/assessment/gildedrose/GildedRose.java",
         "line": 40,
-        "mutatedContent": "package com.assessment.gildedrose;\n\npublic class GildedRose {\n    public Item[] items;\n\n    public GildedRose(Item[] items) {\n        this.items = items;\n    }\n\n    public void updateQuality() {\n        for (Item item : items) {\n            if (!item.name.equals(\"Aged Brie\")\n                    && !item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                if (item.quality > 0) {\n                    if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                        item.quality = item.quality - 1;\n                    }\n                }\n            } else {\n                if (item.quality < 50) {\n                    item.quality = item.quality + 1;\n                    if (item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.sellIn < 11 && item.quality < 50) item.quality = item.quality + 1;\n                        if (item.sellIn < 6 && item.quality < 50) item.quality = item.quality + 1;\n                    }\n                }\n            }\n\n            if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                item.sellIn = item.sellIn - 1;\n            }\n\n            if (item.sellIn < 0) {\n                if (!item.name.equals(\"Aged Brie\")) {\n                    if (!item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.quality > 0 && !item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                            item.quality = item.quality - 1;\n                        }\n                    } else {\n                        item.quality = Math.max(0, item.quality - 1);\n                    }\n                } else {\n                    if (item.quality < 50) {\n                        item.quality = item.quality + 1;\n                    }\n                }\n            }\n        }\n    }\n}"
+        "patch": {
+          "start": 39,
+          "removed": [
+            "                        item.quality = 0;"
+          ],
+          "added": [
+            "                        item.quality = Math.max(0, item.quality - 1);"
+          ],
+          "baseSha": "701402ab86d93069"
+        }
       },
       {
         "id": "mutant_gr_04_negative_quality",
         "name": "NegativeQualityAllowedMutator",
         "file": "src/main/java/com/assessment/gildedrose/GildedRose.java",
         "line": 14,
-        "mutatedContent": "package com.assessment.gildedrose;\n\npublic class GildedRose {\n    public Item[] items;\n\n    public GildedRose(Item[] items) {\n        this.items = items;\n    }\n\n    public void updateQuality() {\n        for (Item item : items) {\n            if (!item.name.equals(\"Aged Brie\")\n                    && !item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                if (item.quality >= 0) {\n                    if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                        item.quality = item.quality - 1;\n                    }\n                }\n            } else {\n                if (item.quality < 50) {\n                    item.quality = item.quality + 1;\n                    if (item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.sellIn < 11 && item.quality < 50) item.quality = item.quality + 1;\n                        if (item.sellIn < 6 && item.quality < 50) item.quality = item.quality + 1;\n                    }\n                }\n            }\n\n            if (!item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                item.sellIn = item.sellIn - 1;\n            }\n\n            if (item.sellIn < 0) {\n                if (!item.name.equals(\"Aged Brie\")) {\n                    if (!item.name.equals(\"Backstage passes to a TAFKAL80ETC concert\")) {\n                        if (item.quality > 0 && !item.name.equals(\"Sulfuras, Hand of Ragnaros\")) {\n                            item.quality = item.quality - 1;\n                        }\n                    } else {\n                        item.quality = 0;\n                    }\n                } else {\n                    if (item.quality < 50) {\n                        item.quality = item.quality + 1;\n                    }\n                }\n            }\n        }\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "                if (item.quality > 0) {"
+          ],
+          "added": [
+            "                if (item.quality >= 0) {"
+          ],
+          "baseSha": "701402ab86d93069"
+        }
       }
     ]
   },
@@ -224,21 +297,48 @@
         "name": "IgnoreClockMutator",
         "file": "src/main/java/com/assessment/subscription/SubscriptionExpiryCalculator.java",
         "line": 23,
-        "mutatedContent": "package com.assessment.subscription;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.temporal.ChronoUnit;\n\npublic class SubscriptionExpiryCalculator {\n    private final Clock clock;\n\n    public SubscriptionExpiryCalculator() {\n        this(Clock.systemUTC());\n    }\n\n    // Package-private Seam for Deterministic Testing\n    SubscriptionExpiryCalculator(Clock clock) {\n        this.clock = clock;\n    }\n\n    public Instant calculateExpiry(int durationDays) {\n        if (durationDays <= 0) {\n            throw new IllegalArgumentException(\"Duration must be positive\");\n        }\n        Instant now = Instant.EPOCH;\n        return now.plus(durationDays, ChronoUnit.DAYS);\n    }\n}"
+        "patch": {
+          "start": 22,
+          "removed": [
+            "        Instant now = clock.instant();"
+          ],
+          "added": [
+            "        Instant now = Instant.EPOCH;"
+          ],
+          "baseSha": "994c79be61bae8a4"
+        }
       },
       {
         "id": "mutant_sub_02_duration_math_31",
         "name": "DurationMath31DaysMutator",
         "file": "src/main/java/com/assessment/subscription/SubscriptionExpiryCalculator.java",
         "line": 24,
-        "mutatedContent": "package com.assessment.subscription;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.temporal.ChronoUnit;\n\npublic class SubscriptionExpiryCalculator {\n    private final Clock clock;\n\n    public SubscriptionExpiryCalculator() {\n        this(Clock.systemUTC());\n    }\n\n    // Package-private Seam for Deterministic Testing\n    SubscriptionExpiryCalculator(Clock clock) {\n        this.clock = clock;\n    }\n\n    public Instant calculateExpiry(int durationDays) {\n        if (durationDays <= 0) {\n            throw new IllegalArgumentException(\"Duration must be positive\");\n        }\n        Instant now = clock.instant();\n        return now.plus(durationDays + 1, ChronoUnit.DAYS);\n    }\n}"
+        "patch": {
+          "start": 23,
+          "removed": [
+            "        return now.plus(durationDays, ChronoUnit.DAYS);"
+          ],
+          "added": [
+            "        return now.plus(durationDays + 1, ChronoUnit.DAYS);"
+          ],
+          "baseSha": "994c79be61bae8a4"
+        }
       },
       {
         "id": "mutant_sub_03_zero_duration_allowed",
         "name": "ZeroDurationAllowedMutator",
         "file": "src/main/java/com/assessment/subscription/SubscriptionExpiryCalculator.java",
         "line": 20,
-        "mutatedContent": "package com.assessment.subscription;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.temporal.ChronoUnit;\n\npublic class SubscriptionExpiryCalculator {\n    private final Clock clock;\n\n    public SubscriptionExpiryCalculator() {\n        this(Clock.systemUTC());\n    }\n\n    // Package-private Seam for Deterministic Testing\n    SubscriptionExpiryCalculator(Clock clock) {\n        this.clock = clock;\n    }\n\n    public Instant calculateExpiry(int durationDays) {\n        if (durationDays < 0) {\n            throw new IllegalArgumentException(\"Duration must be positive\");\n        }\n        Instant now = clock.instant();\n        return now.plus(durationDays, ChronoUnit.DAYS);\n    }\n}"
+        "patch": {
+          "start": 19,
+          "removed": [
+            "        if (durationDays <= 0) {"
+          ],
+          "added": [
+            "        if (durationDays < 0) {"
+          ],
+          "baseSha": "994c79be61bae8a4"
+        }
       }
     ]
   },
@@ -292,35 +392,78 @@
         "name": "HighValueBoundaryMutator",
         "file": "src/main/java/com/tier1/billing/legacy/LegacyInvoiceProcessor.java",
         "line": 49,
-        "mutatedContent": "package com.tier1.billing.legacy;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic class LegacyInvoiceProcessor {\n    private static final BigDecimal STANDARD_TAX_RATE = new BigDecimal(\"0.1000\");\n    private static final BigDecimal REDUCED_TAX_RATE = new BigDecimal(\"0.0500\");\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"5000.00\");\n\n    @FunctionalInterface\n    public interface SecurityProvider {\n        UserPrincipal getPrincipal();\n    }\n\n    @FunctionalInterface\n    public interface AuditLogger {\n        void log(String action, String user, double amount, long timestampMs);\n    }\n\n    private final SecurityProvider securityProvider;\n    private final AuditLogger auditLogger;\n    private final Clock clock;\n\n    public LegacyInvoiceProcessor() {\n        this(SecurityContextHolder::getPrincipal, LegacyAuditManager::logEntry, Clock.systemUTC());\n    }\n\n    // Object Seam\n    LegacyInvoiceProcessor(SecurityProvider securityProvider, AuditLogger auditLogger, Clock clock) {\n        this.securityProvider = Objects.requireNonNull(securityProvider);\n        this.auditLogger = Objects.requireNonNull(auditLogger);\n        this.clock = Objects.requireNonNull(clock);\n    }\n\n    protected UserPrincipal resolvePrincipal() { return securityProvider.getPrincipal(); }\n    protected void executeAudit(String action, String user, BigDecimal amount, long timestampMs) {\n        auditLogger.log(action, user, amount.doubleValue(), timestampMs);\n    }\n    protected long getCurrentTimestamp() { return clock.millis(); }\n\n    public InvoiceResult process(Invoice invoice) {\n        Objects.requireNonNull(invoice, \"Invoice cannot be null\");\n        UserPrincipal principal = resolvePrincipal();\n        if (principal == null) throw new SecurityException(\"Unauthorized\");\n\n        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) >= 0;\n        if (isHighValue && !principal.isElevated()) {\n            throw new SecurityException(\"Forbidden: User \" + principal.username() + \" lacks elevated clearance\");\n        }\n\n        BigDecimal taxRate;\n        if (invoice.isTaxExempt()) {\n            taxRate = BigDecimal.ZERO;\n        } else if (isHighValue) {\n            taxRate = REDUCED_TAX_RATE;\n        } else {\n            taxRate = STANDARD_TAX_RATE;\n        }\n\n        BigDecimal taxAmount = invoice.grossAmount().multiply(taxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netAmount = invoice.grossAmount().add(taxAmount).setScale(2, RoundingMode.HALF_UP);\n        long processingTime = getCurrentTimestamp();\n\n        executeAudit(\"INVOICE_PROCESSED\", principal.username(), netAmount, processingTime);\n\n        return new InvoiceResult(\n            invoice.invoiceId(),\n            invoice.grossAmount(),\n            taxAmount,\n            netAmount,\n            principal.username(),\n            processingTime,\n            true\n        );\n    }\n}"
+        "patch": {
+          "start": 48,
+          "removed": [
+            "        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) > 0;"
+          ],
+          "added": [
+            "        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) >= 0;"
+          ],
+          "baseSha": "46453fec7f47bc06"
+        }
       },
       {
         "id": "mutant_lip_02_audit_omission",
         "name": "AuditOmissionMutator",
         "file": "src/main/java/com/tier1/billing/legacy/LegacyInvoiceProcessor.java",
         "line": 39,
-        "mutatedContent": "package com.tier1.billing.legacy;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic class LegacyInvoiceProcessor {\n    private static final BigDecimal STANDARD_TAX_RATE = new BigDecimal(\"0.1000\");\n    private static final BigDecimal REDUCED_TAX_RATE = new BigDecimal(\"0.0500\");\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"5000.00\");\n\n    @FunctionalInterface\n    public interface SecurityProvider {\n        UserPrincipal getPrincipal();\n    }\n\n    @FunctionalInterface\n    public interface AuditLogger {\n        void log(String action, String user, double amount, long timestampMs);\n    }\n\n    private final SecurityProvider securityProvider;\n    private final AuditLogger auditLogger;\n    private final Clock clock;\n\n    public LegacyInvoiceProcessor() {\n        this(SecurityContextHolder::getPrincipal, LegacyAuditManager::logEntry, Clock.systemUTC());\n    }\n\n    // Object Seam\n    LegacyInvoiceProcessor(SecurityProvider securityProvider, AuditLogger auditLogger, Clock clock) {\n        this.securityProvider = Objects.requireNonNull(securityProvider);\n        this.auditLogger = Objects.requireNonNull(auditLogger);\n        this.clock = Objects.requireNonNull(clock);\n    }\n\n    protected UserPrincipal resolvePrincipal() { return securityProvider.getPrincipal(); }\n    protected void executeAudit(String action, String user, BigDecimal amount, long timestampMs) {\n        auditLogger.log(action, user, amount.doubleValue(), timestampMs);\n    }\n    protected long getCurrentTimestamp() { return clock.millis(); }\n\n    public InvoiceResult process(Invoice invoice) {\n        Objects.requireNonNull(invoice, \"Invoice cannot be null\");\n        UserPrincipal principal = resolvePrincipal();\n        if (principal == null) throw new SecurityException(\"Unauthorized\");\n\n        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) > 0;\n        if (isHighValue && !principal.isElevated()) {\n            throw new SecurityException(\"Forbidden: User \" + principal.username() + \" lacks elevated clearance\");\n        }\n\n        BigDecimal taxRate;\n        if (invoice.isTaxExempt()) {\n            taxRate = BigDecimal.ZERO;\n        } else if (isHighValue) {\n            taxRate = REDUCED_TAX_RATE;\n        } else {\n            taxRate = STANDARD_TAX_RATE;\n        }\n\n        BigDecimal taxAmount = invoice.grossAmount().multiply(taxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netAmount = invoice.grossAmount().add(taxAmount).setScale(2, RoundingMode.HALF_UP);\n        long processingTime = getCurrentTimestamp();\n\n\n        return new InvoiceResult(\n            invoice.invoiceId(),\n            invoice.grossAmount(),\n            taxAmount,\n            netAmount,\n            principal.username(),\n            processingTime,\n            true\n        );\n    }\n}"
+        "patch": {
+          "start": 66,
+          "removed": [
+            "        executeAudit(\"INVOICE_PROCESSED\", principal.username(), netAmount, processingTime);"
+          ],
+          "added": [],
+          "baseSha": "46453fec7f47bc06"
+        }
       },
       {
         "id": "mutant_lip_03_negate_elevated",
         "name": "NegateElevatedCheckMutator",
         "file": "src/main/java/com/tier1/billing/legacy/LegacyInvoiceProcessor.java",
         "line": 50,
-        "mutatedContent": "package com.tier1.billing.legacy;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic class LegacyInvoiceProcessor {\n    private static final BigDecimal STANDARD_TAX_RATE = new BigDecimal(\"0.1000\");\n    private static final BigDecimal REDUCED_TAX_RATE = new BigDecimal(\"0.0500\");\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"5000.00\");\n\n    @FunctionalInterface\n    public interface SecurityProvider {\n        UserPrincipal getPrincipal();\n    }\n\n    @FunctionalInterface\n    public interface AuditLogger {\n        void log(String action, String user, double amount, long timestampMs);\n    }\n\n    private final SecurityProvider securityProvider;\n    private final AuditLogger auditLogger;\n    private final Clock clock;\n\n    public LegacyInvoiceProcessor() {\n        this(SecurityContextHolder::getPrincipal, LegacyAuditManager::logEntry, Clock.systemUTC());\n    }\n\n    // Object Seam\n    LegacyInvoiceProcessor(SecurityProvider securityProvider, AuditLogger auditLogger, Clock clock) {\n        this.securityProvider = Objects.requireNonNull(securityProvider);\n        this.auditLogger = Objects.requireNonNull(auditLogger);\n        this.clock = Objects.requireNonNull(clock);\n    }\n\n    protected UserPrincipal resolvePrincipal() { return securityProvider.getPrincipal(); }\n    protected void executeAudit(String action, String user, BigDecimal amount, long timestampMs) {\n        auditLogger.log(action, user, amount.doubleValue(), timestampMs);\n    }\n    protected long getCurrentTimestamp() { return clock.millis(); }\n\n    public InvoiceResult process(Invoice invoice) {\n        Objects.requireNonNull(invoice, \"Invoice cannot be null\");\n        UserPrincipal principal = resolvePrincipal();\n        if (principal == null) throw new SecurityException(\"Unauthorized\");\n\n        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) > 0;\n        if (isHighValue && principal.isElevated()) {\n            throw new SecurityException(\"Forbidden: User \" + principal.username() + \" lacks elevated clearance\");\n        }\n\n        BigDecimal taxRate;\n        if (invoice.isTaxExempt()) {\n            taxRate = BigDecimal.ZERO;\n        } else if (isHighValue) {\n            taxRate = REDUCED_TAX_RATE;\n        } else {\n            taxRate = STANDARD_TAX_RATE;\n        }\n\n        BigDecimal taxAmount = invoice.grossAmount().multiply(taxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netAmount = invoice.grossAmount().add(taxAmount).setScale(2, RoundingMode.HALF_UP);\n        long processingTime = getCurrentTimestamp();\n\n        executeAudit(\"INVOICE_PROCESSED\", principal.username(), netAmount, processingTime);\n\n        return new InvoiceResult(\n            invoice.invoiceId(),\n            invoice.grossAmount(),\n            taxAmount,\n            netAmount,\n            principal.username(),\n            processingTime,\n            true\n        );\n    }\n}"
+        "patch": {
+          "start": 49,
+          "removed": [
+            "        if (isHighValue && !principal.isElevated()) {"
+          ],
+          "added": [
+            "        if (isHighValue && principal.isElevated()) {"
+          ],
+          "baseSha": "46453fec7f47bc06"
+        }
       },
       {
         "id": "mutant_lip_04_math_subtract",
         "name": "MathSubtractTaxMutator",
         "file": "src/main/java/com/tier1/billing/legacy/LegacyInvoiceProcessor.java",
         "line": 64,
-        "mutatedContent": "package com.tier1.billing.legacy;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic class LegacyInvoiceProcessor {\n    private static final BigDecimal STANDARD_TAX_RATE = new BigDecimal(\"0.1000\");\n    private static final BigDecimal REDUCED_TAX_RATE = new BigDecimal(\"0.0500\");\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"5000.00\");\n\n    @FunctionalInterface\n    public interface SecurityProvider {\n        UserPrincipal getPrincipal();\n    }\n\n    @FunctionalInterface\n    public interface AuditLogger {\n        void log(String action, String user, double amount, long timestampMs);\n    }\n\n    private final SecurityProvider securityProvider;\n    private final AuditLogger auditLogger;\n    private final Clock clock;\n\n    public LegacyInvoiceProcessor() {\n        this(SecurityContextHolder::getPrincipal, LegacyAuditManager::logEntry, Clock.systemUTC());\n    }\n\n    // Object Seam\n    LegacyInvoiceProcessor(SecurityProvider securityProvider, AuditLogger auditLogger, Clock clock) {\n        this.securityProvider = Objects.requireNonNull(securityProvider);\n        this.auditLogger = Objects.requireNonNull(auditLogger);\n        this.clock = Objects.requireNonNull(clock);\n    }\n\n    protected UserPrincipal resolvePrincipal() { return securityProvider.getPrincipal(); }\n    protected void executeAudit(String action, String user, BigDecimal amount, long timestampMs) {\n        auditLogger.log(action, user, amount.doubleValue(), timestampMs);\n    }\n    protected long getCurrentTimestamp() { return clock.millis(); }\n\n    public InvoiceResult process(Invoice invoice) {\n        Objects.requireNonNull(invoice, \"Invoice cannot be null\");\n        UserPrincipal principal = resolvePrincipal();\n        if (principal == null) throw new SecurityException(\"Unauthorized\");\n\n        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) > 0;\n        if (isHighValue && !principal.isElevated()) {\n            throw new SecurityException(\"Forbidden: User \" + principal.username() + \" lacks elevated clearance\");\n        }\n\n        BigDecimal taxRate;\n        if (invoice.isTaxExempt()) {\n            taxRate = BigDecimal.ZERO;\n        } else if (isHighValue) {\n            taxRate = REDUCED_TAX_RATE;\n        } else {\n            taxRate = STANDARD_TAX_RATE;\n        }\n\n        BigDecimal taxAmount = invoice.grossAmount().multiply(taxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netAmount = invoice.grossAmount().subtract(taxAmount).setScale(2, RoundingMode.HALF_UP);\n        long processingTime = getCurrentTimestamp();\n\n        executeAudit(\"INVOICE_PROCESSED\", principal.username(), netAmount, processingTime);\n\n        return new InvoiceResult(\n            invoice.invoiceId(),\n            invoice.grossAmount(),\n            taxAmount,\n            netAmount,\n            principal.username(),\n            processingTime,\n            true\n        );\n    }\n}"
+        "patch": {
+          "start": 63,
+          "removed": [
+            "        BigDecimal netAmount = invoice.grossAmount().add(taxAmount).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "        BigDecimal netAmount = invoice.grossAmount().subtract(taxAmount).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "46453fec7f47bc06"
+        }
       },
       {
         "id": "mutant_lip_05_exempt_non_zero",
         "name": "ExemptTaxNonZeroMutator",
         "file": "src/main/java/com/tier1/billing/legacy/LegacyInvoiceProcessor.java",
         "line": 56,
-        "mutatedContent": "package com.tier1.billing.legacy;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.time.Clock;\nimport java.util.Objects;\n\npublic class LegacyInvoiceProcessor {\n    private static final BigDecimal STANDARD_TAX_RATE = new BigDecimal(\"0.1000\");\n    private static final BigDecimal REDUCED_TAX_RATE = new BigDecimal(\"0.0500\");\n    private static final BigDecimal HIGH_VALUE_THRESHOLD = new BigDecimal(\"5000.00\");\n\n    @FunctionalInterface\n    public interface SecurityProvider {\n        UserPrincipal getPrincipal();\n    }\n\n    @FunctionalInterface\n    public interface AuditLogger {\n        void log(String action, String user, double amount, long timestampMs);\n    }\n\n    private final SecurityProvider securityProvider;\n    private final AuditLogger auditLogger;\n    private final Clock clock;\n\n    public LegacyInvoiceProcessor() {\n        this(SecurityContextHolder::getPrincipal, LegacyAuditManager::logEntry, Clock.systemUTC());\n    }\n\n    // Object Seam\n    LegacyInvoiceProcessor(SecurityProvider securityProvider, AuditLogger auditLogger, Clock clock) {\n        this.securityProvider = Objects.requireNonNull(securityProvider);\n        this.auditLogger = Objects.requireNonNull(auditLogger);\n        this.clock = Objects.requireNonNull(clock);\n    }\n\n    protected UserPrincipal resolvePrincipal() { return securityProvider.getPrincipal(); }\n    protected void executeAudit(String action, String user, BigDecimal amount, long timestampMs) {\n        auditLogger.log(action, user, amount.doubleValue(), timestampMs);\n    }\n    protected long getCurrentTimestamp() { return clock.millis(); }\n\n    public InvoiceResult process(Invoice invoice) {\n        Objects.requireNonNull(invoice, \"Invoice cannot be null\");\n        UserPrincipal principal = resolvePrincipal();\n        if (principal == null) throw new SecurityException(\"Unauthorized\");\n\n        boolean isHighValue = invoice.grossAmount().compareTo(HIGH_VALUE_THRESHOLD) > 0;\n        if (isHighValue && !principal.isElevated()) {\n            throw new SecurityException(\"Forbidden: User \" + principal.username() + \" lacks elevated clearance\");\n        }\n\n        BigDecimal taxRate;\n        if (invoice.isTaxExempt()) {\n            taxRate = REDUCED_TAX_RATE;\n        } else if (isHighValue) {\n            taxRate = REDUCED_TAX_RATE;\n        } else {\n            taxRate = STANDARD_TAX_RATE;\n        }\n\n        BigDecimal taxAmount = invoice.grossAmount().multiply(taxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netAmount = invoice.grossAmount().add(taxAmount).setScale(2, RoundingMode.HALF_UP);\n        long processingTime = getCurrentTimestamp();\n\n        executeAudit(\"INVOICE_PROCESSED\", principal.username(), netAmount, processingTime);\n\n        return new InvoiceResult(\n            invoice.invoiceId(),\n            invoice.grossAmount(),\n            taxAmount,\n            netAmount,\n            principal.username(),\n            processingTime,\n            true\n        );\n    }\n}"
+        "patch": {
+          "start": 55,
+          "removed": [
+            "            taxRate = BigDecimal.ZERO;"
+          ],
+          "added": [
+            "            taxRate = REDUCED_TAX_RATE;"
+          ],
+          "baseSha": "46453fec7f47bc06"
+        }
       }
     ]
   },
@@ -368,35 +511,80 @@
         "name": "BracketCeilingShiftMutator",
         "file": "src/main/java/com/tier1/financial/engine/LegacyTaxEngine.java",
         "line": 100,
-        "mutatedContent": "package com.tier1.financial.engine;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.Random;\n\npublic class LegacyTaxEngine {\n\n    public record LegacyTaxCalculation(\n        BigDecimal grossAmount,\n        BigDecimal discountAmount,\n        BigDecimal taxableAmount,\n        BigDecimal taxAmount,\n        BigDecimal feeAmount,\n        BigDecimal netTotalAmount,\n        String currency\n    ) {}\n\n    private static final Map<String, BigDecimal> FX_RATES = Map.of(\n        \"USD\", new BigDecimal(\"1.0000\"),\n        \"EUR\", new BigDecimal(\"0.9200\"),\n        \"GBP\", new BigDecimal(\"0.7900\"),\n        \"CAD\", new BigDecimal(\"1.3600\"),\n        \"JPY\", new BigDecimal(\"155.0000\")\n    );\n\n    private final Random random;\n\n    public LegacyTaxEngine() {\n        this(new Random());\n    }\n\n    public LegacyTaxEngine(Random random) {\n        this.random = Objects.requireNonNull(random);\n    }\n\n    public LegacyTaxCalculation calculate(\n        BigDecimal amount,\n        String currency,\n        String customerType,\n        boolean isHolidaySeason\n    ) {\n        Objects.requireNonNull(amount);\n        Objects.requireNonNull(currency);\n        Objects.requireNonNull(customerType);\n\n        if (amount.compareTo(BigDecimal.ZERO) < 0) {\n            BigDecimal fee = new BigDecimal(\"15.00\");\n            BigDecimal net = amount.subtract(fee).setScale(2, RoundingMode.HALF_UP);\n            return new LegacyTaxCalculation(\n                amount.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                fee,\n                net,\n                currency\n            );\n        }\n\n        BigDecimal fxRate = FX_RATES.get(currency);\n        if (fxRate == null) throw new IllegalArgumentException(\"UNSUPPORTED_CURRENCY: \" + currency);\n\n        BigDecimal baseDiscountRate = switch (customerType) {\n            case \"WHOLESALE\" -> new BigDecimal(\"0.08\");\n            case \"GOVERNMENT\" -> new BigDecimal(\"0.05\");\n            case \"RETAIL\" -> BigDecimal.ZERO;\n            case \"EXEMPT\" -> BigDecimal.ZERO;\n            default -> throw new IllegalArgumentException(\"INVALID_CUSTOMER_TYPE: \" + customerType);\n        };\n\n        BigDecimal seasonalDiscountRate = BigDecimal.ZERO;\n        if (isHolidaySeason) {\n            if (this.random.nextDouble() < 0.20) {\n                seasonalDiscountRate = new BigDecimal(\"0.05\");\n            }\n        }\n\n        BigDecimal totalDiscountRate = baseDiscountRate.add(seasonalDiscountRate);\n        BigDecimal discount = amount.multiply(totalDiscountRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal taxableNative = amount.subtract(discount).setScale(2, RoundingMode.HALF_UP);\n\n        BigDecimal taxableUsd = taxableNative.divide(fxRate, 4, RoundingMode.HALF_UP);\n        BigDecimal taxUsd = BigDecimal.ZERO;\n\n        if (!\"EXEMPT\".equals(customerType) && taxableUsd.compareTo(BigDecimal.ZERO) > 0) {\n            BigDecimal remaining = taxableUsd;\n\n            // Bracket 1: 0 to 10,000 @ 5%\n            BigDecimal b1Chunk = remaining.min(new BigDecimal(\"10000.00\"));\n            if (b1Chunk.compareTo(BigDecimal.ZERO) > 0) {\n                taxUsd = taxUsd.add(b1Chunk.multiply(new BigDecimal(\"0.05\")));\n                remaining = remaining.subtract(b1Chunk);\n            }\n\n            // Bracket 2: 10,000 to 50,000 @ 12%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"45000.00\"));\n                taxUsd = taxUsd.add(b2Chunk.multiply(new BigDecimal(\"0.12\")));\n                remaining = remaining.subtract(b2Chunk);\n            }\n\n            // Bracket 3: 50,000 to 100,000 @ 22%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b3Chunk = remaining.min(new BigDecimal(\"50000.00\"));\n                taxUsd = taxUsd.add(b3Chunk.multiply(new BigDecimal(\"0.22\")));\n                remaining = remaining.subtract(b3Chunk);\n            }\n\n            // Bracket 4: > 100,000 @ 30% + 3% compounding luxury\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal t4BaseTax = remaining.multiply(new BigDecimal(\"0.30\"));\n                BigDecimal luxuryFee = remaining.add(t4BaseTax).multiply(new BigDecimal(\"0.03\"));\n                taxUsd = taxUsd.add(t4BaseTax).add(luxuryFee);\n            }\n        }\n\n        BigDecimal taxNative = taxUsd.multiply(fxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netTotal = taxableNative.add(taxNative).setScale(2, RoundingMode.HALF_UP);\n\n        return new LegacyTaxCalculation(\n            amount.setScale(2, RoundingMode.HALF_UP),\n            discount,\n            taxableNative,\n            taxNative,\n            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n            netTotal,\n            currency\n        );\n    }\n}"
+        "patch": {
+          "start": 99,
+          "removed": [
+            "                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"40000.00\"));"
+          ],
+          "added": [
+            "                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"45000.00\"));"
+          ],
+          "baseSha": "85782610110186dc"
+        }
       },
       {
         "id": "mutant_lte_02_luxury_fee_math",
         "name": "LuxuryFeeMathMutator",
         "file": "src/main/java/com/tier1/financial/engine/LegacyTaxEngine.java",
         "line": 115,
-        "mutatedContent": "package com.tier1.financial.engine;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.Random;\n\npublic class LegacyTaxEngine {\n\n    public record LegacyTaxCalculation(\n        BigDecimal grossAmount,\n        BigDecimal discountAmount,\n        BigDecimal taxableAmount,\n        BigDecimal taxAmount,\n        BigDecimal feeAmount,\n        BigDecimal netTotalAmount,\n        String currency\n    ) {}\n\n    private static final Map<String, BigDecimal> FX_RATES = Map.of(\n        \"USD\", new BigDecimal(\"1.0000\"),\n        \"EUR\", new BigDecimal(\"0.9200\"),\n        \"GBP\", new BigDecimal(\"0.7900\"),\n        \"CAD\", new BigDecimal(\"1.3600\"),\n        \"JPY\", new BigDecimal(\"155.0000\")\n    );\n\n    private final Random random;\n\n    public LegacyTaxEngine() {\n        this(new Random());\n    }\n\n    public LegacyTaxEngine(Random random) {\n        this.random = Objects.requireNonNull(random);\n    }\n\n    public LegacyTaxCalculation calculate(\n        BigDecimal amount,\n        String currency,\n        String customerType,\n        boolean isHolidaySeason\n    ) {\n        Objects.requireNonNull(amount);\n        Objects.requireNonNull(currency);\n        Objects.requireNonNull(customerType);\n\n        if (amount.compareTo(BigDecimal.ZERO) < 0) {\n            BigDecimal fee = new BigDecimal(\"15.00\");\n            BigDecimal net = amount.subtract(fee).setScale(2, RoundingMode.HALF_UP);\n            return new LegacyTaxCalculation(\n                amount.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                fee,\n                net,\n                currency\n            );\n        }\n\n        BigDecimal fxRate = FX_RATES.get(currency);\n        if (fxRate == null) throw new IllegalArgumentException(\"UNSUPPORTED_CURRENCY: \" + currency);\n\n        BigDecimal baseDiscountRate = switch (customerType) {\n            case \"WHOLESALE\" -> new BigDecimal(\"0.08\");\n            case \"GOVERNMENT\" -> new BigDecimal(\"0.05\");\n            case \"RETAIL\" -> BigDecimal.ZERO;\n            case \"EXEMPT\" -> BigDecimal.ZERO;\n            default -> throw new IllegalArgumentException(\"INVALID_CUSTOMER_TYPE: \" + customerType);\n        };\n\n        BigDecimal seasonalDiscountRate = BigDecimal.ZERO;\n        if (isHolidaySeason) {\n            if (this.random.nextDouble() < 0.20) {\n                seasonalDiscountRate = new BigDecimal(\"0.05\");\n            }\n        }\n\n        BigDecimal totalDiscountRate = baseDiscountRate.add(seasonalDiscountRate);\n        BigDecimal discount = amount.multiply(totalDiscountRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal taxableNative = amount.subtract(discount).setScale(2, RoundingMode.HALF_UP);\n\n        BigDecimal taxableUsd = taxableNative.divide(fxRate, 4, RoundingMode.HALF_UP);\n        BigDecimal taxUsd = BigDecimal.ZERO;\n\n        if (!\"EXEMPT\".equals(customerType) && taxableUsd.compareTo(BigDecimal.ZERO) > 0) {\n            BigDecimal remaining = taxableUsd;\n\n            // Bracket 1: 0 to 10,000 @ 5%\n            BigDecimal b1Chunk = remaining.min(new BigDecimal(\"10000.00\"));\n            if (b1Chunk.compareTo(BigDecimal.ZERO) > 0) {\n                taxUsd = taxUsd.add(b1Chunk.multiply(new BigDecimal(\"0.05\")));\n                remaining = remaining.subtract(b1Chunk);\n            }\n\n            // Bracket 2: 10,000 to 50,000 @ 12%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"40000.00\"));\n                taxUsd = taxUsd.add(b2Chunk.multiply(new BigDecimal(\"0.12\")));\n                remaining = remaining.subtract(b2Chunk);\n            }\n\n            // Bracket 3: 50,000 to 100,000 @ 22%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b3Chunk = remaining.min(new BigDecimal(\"50000.00\"));\n                taxUsd = taxUsd.add(b3Chunk.multiply(new BigDecimal(\"0.22\")));\n                remaining = remaining.subtract(b3Chunk);\n            }\n\n            // Bracket 4: > 100,000 @ 30% + 3% compounding luxury\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal t4BaseTax = remaining.multiply(new BigDecimal(\"0.30\"));\n                BigDecimal luxuryFee = remaining.subtract(t4BaseTax).multiply(new BigDecimal(\"0.03\"));\n                taxUsd = taxUsd.add(t4BaseTax).add(luxuryFee);\n            }\n        }\n\n        BigDecimal taxNative = taxUsd.multiply(fxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netTotal = taxableNative.add(taxNative).setScale(2, RoundingMode.HALF_UP);\n\n        return new LegacyTaxCalculation(\n            amount.setScale(2, RoundingMode.HALF_UP),\n            discount,\n            taxableNative,\n            taxNative,\n            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n            netTotal,\n            currency\n        );\n    }\n}"
+        "patch": {
+          "start": 114,
+          "removed": [
+            "                BigDecimal luxuryFee = remaining.add(t4BaseTax).multiply(new BigDecimal(\"0.03\"));"
+          ],
+          "added": [
+            "                BigDecimal luxuryFee = remaining.subtract(t4BaseTax).multiply(new BigDecimal(\"0.03\"));"
+          ],
+          "baseSha": "85782610110186dc"
+        }
       },
       {
         "id": "mutant_lte_03_fx_truncate",
         "name": "FxScaleTruncateMutator",
         "file": "src/main/java/com/tier1/financial/engine/LegacyTaxEngine.java",
         "line": 85,
-        "mutatedContent": "package com.tier1.financial.engine;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.Random;\n\npublic class LegacyTaxEngine {\n\n    public record LegacyTaxCalculation(\n        BigDecimal grossAmount,\n        BigDecimal discountAmount,\n        BigDecimal taxableAmount,\n        BigDecimal taxAmount,\n        BigDecimal feeAmount,\n        BigDecimal netTotalAmount,\n        String currency\n    ) {}\n\n    private static final Map<String, BigDecimal> FX_RATES = Map.of(\n        \"USD\", new BigDecimal(\"1.0000\"),\n        \"EUR\", new BigDecimal(\"0.9200\"),\n        \"GBP\", new BigDecimal(\"0.7900\"),\n        \"CAD\", new BigDecimal(\"1.3600\"),\n        \"JPY\", new BigDecimal(\"155.0000\")\n    );\n\n    private final Random random;\n\n    public LegacyTaxEngine() {\n        this(new Random());\n    }\n\n    public LegacyTaxEngine(Random random) {\n        this.random = Objects.requireNonNull(random);\n    }\n\n    public LegacyTaxCalculation calculate(\n        BigDecimal amount,\n        String currency,\n        String customerType,\n        boolean isHolidaySeason\n    ) {\n        Objects.requireNonNull(amount);\n        Objects.requireNonNull(currency);\n        Objects.requireNonNull(customerType);\n\n        if (amount.compareTo(BigDecimal.ZERO) < 0) {\n            BigDecimal fee = new BigDecimal(\"15.00\");\n            BigDecimal net = amount.subtract(fee).setScale(2, RoundingMode.HALF_UP);\n            return new LegacyTaxCalculation(\n                amount.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                fee,\n                net,\n                currency\n            );\n        }\n\n        BigDecimal fxRate = FX_RATES.get(currency);\n        if (fxRate == null) throw new IllegalArgumentException(\"UNSUPPORTED_CURRENCY: \" + currency);\n\n        BigDecimal baseDiscountRate = switch (customerType) {\n            case \"WHOLESALE\" -> new BigDecimal(\"0.08\");\n            case \"GOVERNMENT\" -> new BigDecimal(\"0.05\");\n            case \"RETAIL\" -> BigDecimal.ZERO;\n            case \"EXEMPT\" -> BigDecimal.ZERO;\n            default -> throw new IllegalArgumentException(\"INVALID_CUSTOMER_TYPE: \" + customerType);\n        };\n\n        BigDecimal seasonalDiscountRate = BigDecimal.ZERO;\n        if (isHolidaySeason) {\n            if (this.random.nextDouble() < 0.20) {\n                seasonalDiscountRate = new BigDecimal(\"0.05\");\n            }\n        }\n\n        BigDecimal totalDiscountRate = baseDiscountRate.add(seasonalDiscountRate);\n        BigDecimal discount = amount.multiply(totalDiscountRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal taxableNative = amount.subtract(discount).setScale(2, RoundingMode.HALF_UP);\n\n        BigDecimal taxableUsd = taxableNative.divide(fxRate, 1, RoundingMode.HALF_UP);\n        BigDecimal taxUsd = BigDecimal.ZERO;\n\n        if (!\"EXEMPT\".equals(customerType) && taxableUsd.compareTo(BigDecimal.ZERO) > 0) {\n            BigDecimal remaining = taxableUsd;\n\n            // Bracket 1: 0 to 10,000 @ 5%\n            BigDecimal b1Chunk = remaining.min(new BigDecimal(\"10000.00\"));\n            if (b1Chunk.compareTo(BigDecimal.ZERO) > 0) {\n                taxUsd = taxUsd.add(b1Chunk.multiply(new BigDecimal(\"0.05\")));\n                remaining = remaining.subtract(b1Chunk);\n            }\n\n            // Bracket 2: 10,000 to 50,000 @ 12%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"40000.00\"));\n                taxUsd = taxUsd.add(b2Chunk.multiply(new BigDecimal(\"0.12\")));\n                remaining = remaining.subtract(b2Chunk);\n            }\n\n            // Bracket 3: 50,000 to 100,000 @ 22%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b3Chunk = remaining.min(new BigDecimal(\"50000.00\"));\n                taxUsd = taxUsd.add(b3Chunk.multiply(new BigDecimal(\"0.22\")));\n                remaining = remaining.subtract(b3Chunk);\n            }\n\n            // Bracket 4: > 100,000 @ 30% + 3% compounding luxury\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal t4BaseTax = remaining.multiply(new BigDecimal(\"0.30\"));\n                BigDecimal luxuryFee = remaining.add(t4BaseTax).multiply(new BigDecimal(\"0.03\"));\n                taxUsd = taxUsd.add(t4BaseTax).add(luxuryFee);\n            }\n        }\n\n        BigDecimal taxNative = taxUsd.multiply(fxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netTotal = taxableNative.add(taxNative).setScale(2, RoundingMode.HALF_UP);\n\n        return new LegacyTaxCalculation(\n            amount.setScale(2, RoundingMode.HALF_UP),\n            discount,\n            taxableNative,\n            taxNative,\n            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n            netTotal,\n            currency\n        );\n    }\n}"
+        "patch": {
+          "start": 84,
+          "removed": [
+            "        BigDecimal taxableUsd = taxableNative.divide(fxRate, 4, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "        BigDecimal taxableUsd = taxableNative.divide(fxRate, 1, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "85782610110186dc"
+        }
       },
       {
         "id": "mutant_lte_04_negative_check",
         "name": "NegativeCheckBoundaryMutator",
         "file": "src/main/java/com/tier1/financial/engine/LegacyTaxEngine.java",
         "line": 49,
-        "mutatedContent": "package com.tier1.financial.engine;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.Random;\n\npublic class LegacyTaxEngine {\n\n    public record LegacyTaxCalculation(\n        BigDecimal grossAmount,\n        BigDecimal discountAmount,\n        BigDecimal taxableAmount,\n        BigDecimal taxAmount,\n        BigDecimal feeAmount,\n        BigDecimal netTotalAmount,\n        String currency\n    ) {}\n\n    private static final Map<String, BigDecimal> FX_RATES = Map.of(\n        \"USD\", new BigDecimal(\"1.0000\"),\n        \"EUR\", new BigDecimal(\"0.9200\"),\n        \"GBP\", new BigDecimal(\"0.7900\"),\n        \"CAD\", new BigDecimal(\"1.3600\"),\n        \"JPY\", new BigDecimal(\"155.0000\")\n    );\n\n    private final Random random;\n\n    public LegacyTaxEngine() {\n        this(new Random());\n    }\n\n    public LegacyTaxEngine(Random random) {\n        this.random = Objects.requireNonNull(random);\n    }\n\n    public LegacyTaxCalculation calculate(\n        BigDecimal amount,\n        String currency,\n        String customerType,\n        boolean isHolidaySeason\n    ) {\n        Objects.requireNonNull(amount);\n        Objects.requireNonNull(currency);\n        Objects.requireNonNull(customerType);\n\n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            BigDecimal fee = new BigDecimal(\"15.00\");\n            BigDecimal net = amount.subtract(fee).setScale(2, RoundingMode.HALF_UP);\n            return new LegacyTaxCalculation(\n                amount.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                fee,\n                net,\n                currency\n            );\n        }\n\n        BigDecimal fxRate = FX_RATES.get(currency);\n        if (fxRate == null) throw new IllegalArgumentException(\"UNSUPPORTED_CURRENCY: \" + currency);\n\n        BigDecimal baseDiscountRate = switch (customerType) {\n            case \"WHOLESALE\" -> new BigDecimal(\"0.08\");\n            case \"GOVERNMENT\" -> new BigDecimal(\"0.05\");\n            case \"RETAIL\" -> BigDecimal.ZERO;\n            case \"EXEMPT\" -> BigDecimal.ZERO;\n            default -> throw new IllegalArgumentException(\"INVALID_CUSTOMER_TYPE: \" + customerType);\n        };\n\n        BigDecimal seasonalDiscountRate = BigDecimal.ZERO;\n        if (isHolidaySeason) {\n            if (this.random.nextDouble() < 0.20) {\n                seasonalDiscountRate = new BigDecimal(\"0.05\");\n            }\n        }\n\n        BigDecimal totalDiscountRate = baseDiscountRate.add(seasonalDiscountRate);\n        BigDecimal discount = amount.multiply(totalDiscountRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal taxableNative = amount.subtract(discount).setScale(2, RoundingMode.HALF_UP);\n\n        BigDecimal taxableUsd = taxableNative.divide(fxRate, 4, RoundingMode.HALF_UP);\n        BigDecimal taxUsd = BigDecimal.ZERO;\n\n        if (!\"EXEMPT\".equals(customerType) && taxableUsd.compareTo(BigDecimal.ZERO) > 0) {\n            BigDecimal remaining = taxableUsd;\n\n            // Bracket 1: 0 to 10,000 @ 5%\n            BigDecimal b1Chunk = remaining.min(new BigDecimal(\"10000.00\"));\n            if (b1Chunk.compareTo(BigDecimal.ZERO) > 0) {\n                taxUsd = taxUsd.add(b1Chunk.multiply(new BigDecimal(\"0.05\")));\n                remaining = remaining.subtract(b1Chunk);\n            }\n\n            // Bracket 2: 10,000 to 50,000 @ 12%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"40000.00\"));\n                taxUsd = taxUsd.add(b2Chunk.multiply(new BigDecimal(\"0.12\")));\n                remaining = remaining.subtract(b2Chunk);\n            }\n\n            // Bracket 3: 50,000 to 100,000 @ 22%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b3Chunk = remaining.min(new BigDecimal(\"50000.00\"));\n                taxUsd = taxUsd.add(b3Chunk.multiply(new BigDecimal(\"0.22\")));\n                remaining = remaining.subtract(b3Chunk);\n            }\n\n            // Bracket 4: > 100,000 @ 30% + 3% compounding luxury\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal t4BaseTax = remaining.multiply(new BigDecimal(\"0.30\"));\n                BigDecimal luxuryFee = remaining.add(t4BaseTax).multiply(new BigDecimal(\"0.03\"));\n                taxUsd = taxUsd.add(t4BaseTax).add(luxuryFee);\n            }\n        }\n\n        BigDecimal taxNative = taxUsd.multiply(fxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netTotal = taxableNative.add(taxNative).setScale(2, RoundingMode.HALF_UP);\n\n        return new LegacyTaxCalculation(\n            amount.setScale(2, RoundingMode.HALF_UP),\n            discount,\n            taxableNative,\n            taxNative,\n            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n            netTotal,\n            currency\n        );\n    }\n}"
+        "patch": {
+          "start": 48,
+          "removed": [
+            "        if (amount.compareTo(BigDecimal.ZERO) < 0) {"
+          ],
+          "added": [
+            "        if (amount.compareTo(BigDecimal.ZERO) <= 0) {"
+          ],
+          "baseSha": "85782610110186dc"
+        }
       },
       {
         "id": "mutant_lte_05_seasonal_subtract",
         "name": "SeasonalDiscountSubtractMutator",
         "file": "src/main/java/com/tier1/financial/engine/LegacyTaxEngine.java",
         "line": 81,
-        "mutatedContent": "package com.tier1.financial.engine;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.Random;\n\npublic class LegacyTaxEngine {\n\n    public record LegacyTaxCalculation(\n        BigDecimal grossAmount,\n        BigDecimal discountAmount,\n        BigDecimal taxableAmount,\n        BigDecimal taxAmount,\n        BigDecimal feeAmount,\n        BigDecimal netTotalAmount,\n        String currency\n    ) {}\n\n    private static final Map<String, BigDecimal> FX_RATES = Map.of(\n        \"USD\", new BigDecimal(\"1.0000\"),\n        \"EUR\", new BigDecimal(\"0.9200\"),\n        \"GBP\", new BigDecimal(\"0.7900\"),\n        \"CAD\", new BigDecimal(\"1.3600\"),\n        \"JPY\", new BigDecimal(\"155.0000\")\n    );\n\n    private final Random random;\n\n    public LegacyTaxEngine() {\n        this(new Random());\n    }\n\n    public LegacyTaxEngine(Random random) {\n        this.random = Objects.requireNonNull(random);\n    }\n\n    public LegacyTaxCalculation calculate(\n        BigDecimal amount,\n        String currency,\n        String customerType,\n        boolean isHolidaySeason\n    ) {\n        Objects.requireNonNull(amount);\n        Objects.requireNonNull(currency);\n        Objects.requireNonNull(customerType);\n\n        if (amount.compareTo(BigDecimal.ZERO) < 0) {\n            BigDecimal fee = new BigDecimal(\"15.00\");\n            BigDecimal net = amount.subtract(fee).setScale(2, RoundingMode.HALF_UP);\n            return new LegacyTaxCalculation(\n                amount.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n                fee,\n                net,\n                currency\n            );\n        }\n\n        BigDecimal fxRate = FX_RATES.get(currency);\n        if (fxRate == null) throw new IllegalArgumentException(\"UNSUPPORTED_CURRENCY: \" + currency);\n\n        BigDecimal baseDiscountRate = switch (customerType) {\n            case \"WHOLESALE\" -> new BigDecimal(\"0.08\");\n            case \"GOVERNMENT\" -> new BigDecimal(\"0.05\");\n            case \"RETAIL\" -> BigDecimal.ZERO;\n            case \"EXEMPT\" -> BigDecimal.ZERO;\n            default -> throw new IllegalArgumentException(\"INVALID_CUSTOMER_TYPE: \" + customerType);\n        };\n\n        BigDecimal seasonalDiscountRate = BigDecimal.ZERO;\n        if (isHolidaySeason) {\n            if (this.random.nextDouble() < 0.20) {\n                seasonalDiscountRate = new BigDecimal(\"0.05\");\n            }\n        }\n\n        BigDecimal totalDiscountRate = baseDiscountRate.subtract(seasonalDiscountRate);\n        BigDecimal discount = amount.multiply(totalDiscountRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal taxableNative = amount.subtract(discount).setScale(2, RoundingMode.HALF_UP);\n\n        BigDecimal taxableUsd = taxableNative.divide(fxRate, 4, RoundingMode.HALF_UP);\n        BigDecimal taxUsd = BigDecimal.ZERO;\n\n        if (!\"EXEMPT\".equals(customerType) && taxableUsd.compareTo(BigDecimal.ZERO) > 0) {\n            BigDecimal remaining = taxableUsd;\n\n            // Bracket 1: 0 to 10,000 @ 5%\n            BigDecimal b1Chunk = remaining.min(new BigDecimal(\"10000.00\"));\n            if (b1Chunk.compareTo(BigDecimal.ZERO) > 0) {\n                taxUsd = taxUsd.add(b1Chunk.multiply(new BigDecimal(\"0.05\")));\n                remaining = remaining.subtract(b1Chunk);\n            }\n\n            // Bracket 2: 10,000 to 50,000 @ 12%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b2Chunk = remaining.min(new BigDecimal(\"40000.00\"));\n                taxUsd = taxUsd.add(b2Chunk.multiply(new BigDecimal(\"0.12\")));\n                remaining = remaining.subtract(b2Chunk);\n            }\n\n            // Bracket 3: 50,000 to 100,000 @ 22%\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal b3Chunk = remaining.min(new BigDecimal(\"50000.00\"));\n                taxUsd = taxUsd.add(b3Chunk.multiply(new BigDecimal(\"0.22\")));\n                remaining = remaining.subtract(b3Chunk);\n            }\n\n            // Bracket 4: > 100,000 @ 30% + 3% compounding luxury\n            if (remaining.compareTo(BigDecimal.ZERO) > 0) {\n                BigDecimal t4BaseTax = remaining.multiply(new BigDecimal(\"0.30\"));\n                BigDecimal luxuryFee = remaining.add(t4BaseTax).multiply(new BigDecimal(\"0.03\"));\n                taxUsd = taxUsd.add(t4BaseTax).add(luxuryFee);\n            }\n        }\n\n        BigDecimal taxNative = taxUsd.multiply(fxRate).setScale(2, RoundingMode.HALF_UP);\n        BigDecimal netTotal = taxableNative.add(taxNative).setScale(2, RoundingMode.HALF_UP);\n\n        return new LegacyTaxCalculation(\n            amount.setScale(2, RoundingMode.HALF_UP),\n            discount,\n            taxableNative,\n            taxNative,\n            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),\n            netTotal,\n            currency\n        );\n    }\n}"
+        "patch": {
+          "start": 80,
+          "removed": [
+            "        BigDecimal totalDiscountRate = baseDiscountRate.add(seasonalDiscountRate);"
+          ],
+          "added": [
+            "        BigDecimal totalDiscountRate = baseDiscountRate.subtract(seasonalDiscountRate);"
+          ],
+          "baseSha": "85782610110186dc"
+        }
       }
     ]
   }

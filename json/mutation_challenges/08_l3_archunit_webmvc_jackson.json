@@ -56,35 +56,141 @@
         "name": "ControllerDirectRepositoryCallMutator",
         "file": "src/main/java/com/enterprise/order/controller/OrderController.java",
         "line": 23,
-        "mutatedContent": "package com.enterprise.order.controller;\n\nimport com.enterprise.order.domain.Order;\nimport com.enterprise.order.service.OrderService;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\nimport java.math.BigDecimal;\nimport java.util.UUID;\n\n@RestController\n@RequestMapping(\"/api/v1/orders\")\npublic class OrderController {\n\n    private final OrderService orderService;\n    // MUTANT: web layer reaches directly into persistence, bypassing the service layer\n    private final com.enterprise.order.repository.OrderRepository orderRepository = null;\n\n    public OrderController(OrderService orderService) {\n        this.orderService = orderService;\n    }\n\n    @PostMapping\n    @ResponseStatus(HttpStatus.CREATED)\n    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {\n        Order order = orderService.createOrder(request.customerId(), request.amount());\n        return ResponseEntity.status(HttpStatus.CREATED)\n                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));\n    }\n\n    public Order bypassService(UUID id) {\n        // MUTANT: controller -> repository dependency\n        return orderRepository.findById(id).orElse(null);\n    }\n\n    @GetMapping(\"/{id}\")\n    public ResponseEntity<OrderResponse> getOrder(@PathVariable UUID id) {\n        Order order = orderService.getOrder(id);\n        return ResponseEntity.ok(\n                new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));\n    }\n\n    public record CreateOrderRequest(String customerId, BigDecimal amount) {}\n    public record OrderResponse(UUID orderId, String customerId, BigDecimal amount, String status) {}\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "",
+            "    public OrderController(OrderService orderService) {",
+            "        this.orderService = orderService;",
+            "    }",
+            "",
+            "    @PostMapping",
+            "    @ResponseStatus(HttpStatus.CREATED)",
+            "    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {",
+            "        Order order = orderService.createOrder(request.customerId(), request.amount());",
+            "        return ResponseEntity.status(HttpStatus.CREATED)",
+            "                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));"
+          ],
+          "added": [
+            "    // MUTANT: web layer reaches directly into persistence, bypassing the service layer",
+            "    private final com.enterprise.order.repository.OrderRepository orderRepository = null;",
+            "",
+            "    public OrderController(OrderService orderService) {",
+            "        this.orderService = orderService;",
+            "    }",
+            "",
+            "    @PostMapping",
+            "    @ResponseStatus(HttpStatus.CREATED)",
+            "    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {",
+            "        Order order = orderService.createOrder(request.customerId(), request.amount());",
+            "        return ResponseEntity.status(HttpStatus.CREATED)",
+            "                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));",
+            "    }",
+            "",
+            "    public Order bypassService(UUID id) {",
+            "        // MUTANT: controller -> repository dependency",
+            "        return orderRepository.findById(id).orElse(null);"
+          ],
+          "baseSha": "00971b3ba07cfaac"
+        }
       },
       {
         "id": "mutant_arch_layer_service_imports_controller",
         "name": "ServiceImportsControllerDtoMutator",
         "file": "src/main/java/com/enterprise/order/service/impl/OrderServiceImpl.java",
         "line": 8,
-        "mutatedContent": "package com.enterprise.order.service.impl;\n\nimport com.enterprise.order.domain.Order;\nimport com.enterprise.order.repository.OrderRepository;\nimport com.enterprise.order.service.OrderService;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Transactional;\n\nimport java.math.BigDecimal;\nimport java.util.UUID;\n\n@Service\npublic class OrderServiceImpl implements OrderService {\n\n    private final OrderRepository orderRepository;\n\n    public OrderServiceImpl(OrderRepository orderRepository) {\n        this.orderRepository = orderRepository;\n    }\n\n    @Override\n    @Transactional(rollbackFor = Exception.class)\n    public Order createOrder(String customerId, BigDecimal amount) {\n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Amount must be strictly positive\");\n        }\n        Order order = new Order(UUID.randomUUID(), customerId, amount, \"CREATED\");\n        return orderRepository.save(order);\n    }\n\n    @Override\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public Order getOrder(UUID orderId) {\n        return orderRepository.findById(orderId)\n                .orElseThrow(() -> new IllegalStateException(\"Order not found: \" + orderId));\n    }\n\n    // MUTANT: service layer depends on the transport controller DTO\n    public void handleTransportDto(com.enterprise.order.controller.OrderController.CreateOrderRequest request) {\n    }\n}"
+        "patch": {
+          "start": 36,
+          "removed": [],
+          "added": [
+            "",
+            "    // MUTANT: service layer depends on the transport controller DTO",
+            "    public void handleTransportDto(com.enterprise.order.controller.OrderController.CreateOrderRequest request) {",
+            "    }"
+          ],
+          "baseSha": "aeeb022768a64dd5"
+        }
       },
       {
         "id": "mutant_arch_layer_repo_imports_service",
         "name": "CircularPackageDependencyMutator",
         "file": "src/main/java/com/enterprise/order/repository/OrderRepository.java",
         "line": 5,
-        "mutatedContent": "package com.enterprise.order.repository;\n\nimport com.enterprise.order.domain.Order;\nimport java.util.Optional;\nimport java.util.UUID;\n\npublic interface OrderRepository {\n    Order save(Order order);\n    Optional<Order> findById(UUID orderId);\n    void deleteById(UUID orderId);\n\n    // MUTANT: repository references the service layer, creating a cyclical package dependency\n    default void triggerAudit(com.enterprise.order.service.OrderService orderService) {\n    }\n}"
+        "patch": {
+          "start": 10,
+          "removed": [],
+          "added": [
+            "",
+            "    // MUTANT: repository references the service layer, creating a cyclical package dependency",
+            "    default void triggerAudit(com.enterprise.order.service.OrderService orderService) {",
+            "    }"
+          ],
+          "baseSha": "62b0129e8c456a27"
+        }
       },
       {
         "id": "mutant_arch_layer_controller_catches_dao",
         "name": "ControllerCatchesDataAccessExceptionMutator",
         "file": "src/main/java/com/enterprise/order/controller/OrderController.java",
         "line": 30,
-        "mutatedContent": "package com.enterprise.order.controller;\n\nimport com.enterprise.order.domain.Order;\nimport com.enterprise.order.service.OrderService;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\nimport java.math.BigDecimal;\nimport java.util.UUID;\n\n@RestController\n@RequestMapping(\"/api/v1/orders\")\npublic class OrderController {\n\n    private final OrderService orderService;\n    private final com.enterprise.order.repository.OrderRepository orderRepository = null;\n\n    public OrderController(OrderService orderService) {\n        this.orderService = orderService;\n    }\n\n    @PostMapping\n    @ResponseStatus(HttpStatus.CREATED)\n    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {\n        Order order = orderService.createOrder(request.customerId(), request.amount());\n        return ResponseEntity.status(HttpStatus.CREATED)\n                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));\n    }\n\n    public ResponseEntity<OrderResponse> directQuery(UUID id) {\n        try {\n            Order order = orderRepository.findById(id).orElseThrow();\n            return ResponseEntity.ok(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));\n        } catch (RuntimeException ex) {\n            // MUTANT: controller catches persistence failures instead of delegating to the service layer\n            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();\n        }\n    }\n\n    @GetMapping(\"/{id}\")\n    public ResponseEntity<OrderResponse> getOrder(@PathVariable UUID id) {\n        Order order = orderService.getOrder(id);\n        return ResponseEntity.ok(\n                new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));\n    }\n\n    public record CreateOrderRequest(String customerId, BigDecimal amount) {}\n    public record OrderResponse(UUID orderId, String customerId, BigDecimal amount, String status) {}\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "",
+            "    public OrderController(OrderService orderService) {",
+            "        this.orderService = orderService;",
+            "    }",
+            "",
+            "    @PostMapping",
+            "    @ResponseStatus(HttpStatus.CREATED)",
+            "    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {",
+            "        Order order = orderService.createOrder(request.customerId(), request.amount());",
+            "        return ResponseEntity.status(HttpStatus.CREATED)",
+            "                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));"
+          ],
+          "added": [
+            "    private final com.enterprise.order.repository.OrderRepository orderRepository = null;",
+            "",
+            "    public OrderController(OrderService orderService) {",
+            "        this.orderService = orderService;",
+            "    }",
+            "",
+            "    @PostMapping",
+            "    @ResponseStatus(HttpStatus.CREATED)",
+            "    public ResponseEntity<OrderResponse> createOrder(@RequestBody CreateOrderRequest request) {",
+            "        Order order = orderService.createOrder(request.customerId(), request.amount());",
+            "        return ResponseEntity.status(HttpStatus.CREATED)",
+            "                .body(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));",
+            "    }",
+            "",
+            "    public ResponseEntity<OrderResponse> directQuery(UUID id) {",
+            "        try {",
+            "            Order order = orderRepository.findById(id).orElseThrow();",
+            "            return ResponseEntity.ok(new OrderResponse(order.getOrderId(), order.getCustomerId(), order.getTotalAmount(), order.getStatus()));",
+            "        } catch (RuntimeException ex) {",
+            "            // MUTANT: controller catches persistence failures instead of delegating to the service layer",
+            "            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();",
+            "        }"
+          ],
+          "baseSha": "00971b3ba07cfaac"
+        }
       },
       {
         "id": "mutant_arch_layer_circular_slice",
         "name": "SlicesCircularDependencyMutator",
         "file": "src/main/java/com/enterprise/order/domain/Order.java",
         "line": 6,
-        "mutatedContent": "package com.enterprise.order.domain;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\n\npublic final class Order {\n    private final UUID orderId;\n    private final String customerId;\n    private final BigDecimal totalAmount;\n    private final String status;\n\n    public Order(UUID orderId, String customerId, BigDecimal totalAmount, String status) {\n        this.orderId = Objects.requireNonNull(orderId, \"orderId must not be null\");\n        this.customerId = Objects.requireNonNull(customerId, \"customerId must not be null\");\n        this.totalAmount = Objects.requireNonNull(totalAmount, \"totalAmount must not be null\");\n        this.status = Objects.requireNonNull(status, \"status must not be null\");\n    }\n\n    public UUID getOrderId() { return orderId; }\n    public String getCustomerId() { return customerId; }\n    public BigDecimal getTotalAmount() { return totalAmount; }\n    public String getStatus() { return status; }\n\n    // MUTANT: domain entity depends on the service layer (inverted dependency)\n    public void attachService(com.enterprise.order.service.OrderService orderService) {\n    }\n}"
+        "patch": {
+          "start": 23,
+          "removed": [],
+          "added": [
+            "",
+            "    // MUTANT: domain entity depends on the service layer (inverted dependency)",
+            "    public void attachService(com.enterprise.order.service.OrderService orderService) {",
+            "    }"
+          ],
+          "baseSha": "8bb4a08892b0120c"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -138,35 +244,96 @@
         "name": "LegacyDateInjectionMutator",
         "file": "src/main/java/com/enterprise/governance/service/AuditingProcessingService.java",
         "line": 23,
-        "mutatedContent": "package com.enterprise.governance.service;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\nimport org.springframework.core.task.TaskExecutor;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class AuditingProcessingService {\n\n    private static final Logger log = LoggerFactory.getLogger(AuditingProcessingService.class);\n\n    private final Clock clock;\n    private final TaskExecutor taskExecutor;\n\n    public AuditingProcessingService(Clock clock, TaskExecutor taskExecutor) {\n        this.clock = Objects.requireNonNull(clock, \"clock must not be null\");\n        this.taskExecutor = Objects.requireNonNull(taskExecutor, \"taskExecutor must not be null\");\n    }\n\n    public Instant recordAuditTimestamp(String eventId) {\n        // MUTANT: legacy java.util.Date replaces the injected Clock\n        java.util.Date currentInstant = new java.util.Date();\n        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);\n        return currentInstant.toInstant();\n    }\n\n    public void dispatchAuditTask(Runnable auditTask) {\n        taskExecutor.execute(() -> {\n            try {\n                auditTask.run();\n            } catch (Exception ex) {\n                log.error(\"Asynchronous audit task failed execution\", ex);\n            }\n        });\n    }\n\n    public void handleCriticalFailure(String reason) {\n        log.error(\"Critical enterprise system failure: {}. Propagating domain termination event.\", reason);\n        throw new CriticalEnterpriseDomainException(reason);\n    }\n}"
+        "patch": {
+          "start": 24,
+          "removed": [
+            "        Instant currentInstant = clock.instant();",
+            "        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);",
+            "        return currentInstant;"
+          ],
+          "added": [
+            "        // MUTANT: legacy java.util.Date replaces the injected Clock",
+            "        java.util.Date currentInstant = new java.util.Date();",
+            "        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);",
+            "        return currentInstant.toInstant();"
+          ],
+          "baseSha": "6b049ef1404a44a9"
+        }
       },
       {
         "id": "mutant_gov_system_current_time",
         "name": "SystemCurrentTimeMillisMutator",
         "file": "src/main/java/com/enterprise/governance/service/AuditingProcessingService.java",
         "line": 24,
-        "mutatedContent": "package com.enterprise.governance.service;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\nimport org.springframework.core.task.TaskExecutor;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class AuditingProcessingService {\n\n    private static final Logger log = LoggerFactory.getLogger(AuditingProcessingService.class);\n\n    private final Clock clock;\n    private final TaskExecutor taskExecutor;\n\n    public AuditingProcessingService(Clock clock, TaskExecutor taskExecutor) {\n        this.clock = Objects.requireNonNull(clock, \"clock must not be null\");\n        this.taskExecutor = Objects.requireNonNull(taskExecutor, \"taskExecutor must not be null\");\n    }\n\n    public Instant recordAuditTimestamp(String eventId) {\n        // MUTANT: direct wall-clock access instead of the injected Clock\n        long epochMillis = System.currentTimeMillis();\n        Instant currentInstant = Instant.ofEpochMilli(epochMillis);\n        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);\n        return currentInstant;\n    }\n\n    public void dispatchAuditTask(Runnable auditTask) {\n        taskExecutor.execute(() -> {\n            try {\n                auditTask.run();\n            } catch (Exception ex) {\n                log.error(\"Asynchronous audit task failed execution\", ex);\n            }\n        });\n    }\n\n    public void handleCriticalFailure(String reason) {\n        log.error(\"Critical enterprise system failure: {}. Propagating domain termination event.\", reason);\n        throw new CriticalEnterpriseDomainException(reason);\n    }\n}"
+        "patch": {
+          "start": 24,
+          "removed": [
+            "        Instant currentInstant = clock.instant();"
+          ],
+          "added": [
+            "        // MUTANT: direct wall-clock access instead of the injected Clock",
+            "        long epochMillis = System.currentTimeMillis();",
+            "        Instant currentInstant = Instant.ofEpochMilli(epochMillis);"
+          ],
+          "baseSha": "6b049ef1404a44a9"
+        }
       },
       {
         "id": "mutant_gov_manual_thread",
         "name": "ManualThreadInstantiationMutator",
         "file": "src/main/java/com/enterprise/governance/service/AuditingProcessingService.java",
         "line": 30,
-        "mutatedContent": "package com.enterprise.governance.service;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\nimport org.springframework.core.task.TaskExecutor;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class AuditingProcessingService {\n\n    private static final Logger log = LoggerFactory.getLogger(AuditingProcessingService.class);\n\n    private final Clock clock;\n    private final TaskExecutor taskExecutor;\n\n    public AuditingProcessingService(Clock clock, TaskExecutor taskExecutor) {\n        this.clock = Objects.requireNonNull(clock, \"clock must not be null\");\n        this.taskExecutor = Objects.requireNonNull(taskExecutor, \"taskExecutor must not be null\");\n    }\n\n    public Instant recordAuditTimestamp(String eventId) {\n        Instant currentInstant = clock.instant();\n        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);\n        return currentInstant;\n    }\n\n    public void dispatchAuditTask(Runnable auditTask) {\n        // MUTANT: manual platform thread instead of the managed TaskExecutor\n        Thread.ofPlatform().name(\"audit-worker\").start(auditTask);\n    }\n\n    public void handleCriticalFailure(String reason) {\n        log.error(\"Critical enterprise system failure: {}. Propagating domain termination event.\", reason);\n        throw new CriticalEnterpriseDomainException(reason);\n    }\n}"
+        "patch": {
+          "start": 30,
+          "removed": [
+            "        taskExecutor.execute(() -> {",
+            "            try {",
+            "                auditTask.run();",
+            "            } catch (Exception ex) {",
+            "                log.error(\"Asynchronous audit task failed execution\", ex);",
+            "            }",
+            "        });"
+          ],
+          "added": [
+            "        // MUTANT: manual platform thread instead of the managed TaskExecutor",
+            "        Thread.ofPlatform().name(\"audit-worker\").start(auditTask);"
+          ],
+          "baseSha": "6b049ef1404a44a9"
+        }
       },
       {
         "id": "mutant_gov_system_exit",
         "name": "SystemExitInvocationMutator",
         "file": "src/main/java/com/enterprise/governance/service/AuditingProcessingService.java",
         "line": 39,
-        "mutatedContent": "package com.enterprise.governance.service;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\nimport org.springframework.core.task.TaskExecutor;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class AuditingProcessingService {\n\n    private static final Logger log = LoggerFactory.getLogger(AuditingProcessingService.class);\n\n    private final Clock clock;\n    private final TaskExecutor taskExecutor;\n\n    public AuditingProcessingService(Clock clock, TaskExecutor taskExecutor) {\n        this.clock = Objects.requireNonNull(clock, \"clock must not be null\");\n        this.taskExecutor = Objects.requireNonNull(taskExecutor, \"taskExecutor must not be null\");\n    }\n\n    public Instant recordAuditTimestamp(String eventId) {\n        Instant currentInstant = clock.instant();\n        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);\n        return currentInstant;\n    }\n\n    public void dispatchAuditTask(Runnable auditTask) {\n        taskExecutor.execute(() -> {\n            try {\n                auditTask.run();\n            } catch (Exception ex) {\n                log.error(\"Asynchronous audit task failed execution\", ex);\n            }\n        });\n    }\n\n    public void handleCriticalFailure(String reason) {\n        // MUTANT: kills the JVM without a graceful shutdown\n        Runtime.getRuntime().halt(1);\n    }\n}"
+        "patch": {
+          "start": 40,
+          "removed": [
+            "        log.error(\"Critical enterprise system failure: {}. Propagating domain termination event.\", reason);",
+            "        throw new CriticalEnterpriseDomainException(reason);"
+          ],
+          "added": [
+            "        // MUTANT: kills the JVM without a graceful shutdown",
+            "        Runtime.getRuntime().halt(1);"
+          ],
+          "baseSha": "6b049ef1404a44a9"
+        }
       },
       {
         "id": "mutant_gov_simple_date_format",
         "name": "SimpleDateFormatUsageMutator",
         "file": "src/main/java/com/enterprise/governance/service/AuditingProcessingService.java",
         "line": 15,
-        "mutatedContent": "package com.enterprise.governance.service;\n\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.util.Objects;\nimport org.slf4j.Logger;\nimport org.slf4j.LoggerFactory;\nimport org.springframework.core.task.TaskExecutor;\nimport org.springframework.stereotype.Service;\n\n@Service\npublic class AuditingProcessingService {\n\n    private static final Logger log = LoggerFactory.getLogger(AuditingProcessingService.class);\n\n    private final Clock clock;\n    private final TaskExecutor taskExecutor;\n\n    // MUTANT: thread-unsafe legacy date formatter\n    private static final java.text.SimpleDateFormat LEGACY_DATE_FORMAT = new java.text.SimpleDateFormat(\"yyyy-MM-dd\");\n\n    public AuditingProcessingService(Clock clock, TaskExecutor taskExecutor) {\n        this.clock = Objects.requireNonNull(clock, \"clock must not be null\");\n        this.taskExecutor = Objects.requireNonNull(taskExecutor, \"taskExecutor must not be null\");\n    }\n\n    public Instant recordAuditTimestamp(String eventId) {\n        Instant currentInstant = clock.instant();\n        log.info(\"Audit event registered: {} at {}\", eventId, currentInstant);\n        return currentInstant;\n    }\n\n    public void dispatchAuditTask(Runnable auditTask) {\n        taskExecutor.execute(() -> {\n            try {\n                auditTask.run();\n            } catch (Exception ex) {\n                log.error(\"Asynchronous audit task failed execution\", ex);\n            }\n        });\n    }\n\n    public void handleCriticalFailure(String reason) {\n        log.error(\"Critical enterprise system failure: {}. Propagating domain termination event.\", reason);\n        throw new CriticalEnterpriseDomainException(reason);\n    }\n}"
+        "patch": {
+          "start": 18,
+          "removed": [],
+          "added": [
+            "    // MUTANT: thread-unsafe legacy date formatter",
+            "    private static final java.text.SimpleDateFormat LEGACY_DATE_FORMAT = new java.text.SimpleDateFormat(\"yyyy-MM-dd\");",
+            ""
+          ],
+          "baseSha": "6b049ef1404a44a9"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -238,35 +405,84 @@
         "name": "OmitRollbackForAttributeMutator",
         "file": "src/main/java/com/enterprise/finance/service/FinancialLedgerService.java",
         "line": 19,
-        "mutatedContent": "package com.enterprise.finance.service;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\npublic class FinancialLedgerService {\n\n    private final AccountRepository accountRepository;\n\n    public FinancialLedgerService(AccountRepository accountRepository) {\n        this.accountRepository = Objects.requireNonNull(accountRepository, \"accountRepository must not be null\");\n    }\n\n    @Transactional(propagation = Propagation.REQUIRED)\n    public void transferFunds(UUID sourceAccountId, UUID targetAccountId, BigDecimal amount) \n            throws InsufficientFundsException, AccountSuspendedException {\n        \n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Transfer amount must be strictly positive\");\n        }\n\n        Account source = accountRepository.findById(sourceAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Source account not found\"));\n        Account target = accountRepository.findById(targetAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Target account not found\"));\n\n        if (!source.isActive()) {\n            throw new AccountSuspendedException(\"Source account is suspended: \" + sourceAccountId);\n        }\n\n        if (source.getBalance().compareTo(amount) < 0) {\n            throw new InsufficientFundsException(\"Insufficient balance for debit: \" + sourceAccountId);\n        }\n\n        source.debit(amount);\n        target.credit(amount);\n\n        accountRepository.save(source);\n        accountRepository.save(target);\n    }\n\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public BigDecimal calculateSettlementBalance(UUID accountId) {\n        return accountRepository.findById(accountId)\n                .map(Account::getBalance)\n                .orElse(BigDecimal.ZERO);\n    }\n}"
+        "patch": {
+          "start": 18,
+          "removed": [
+            "    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)"
+          ],
+          "added": [
+            "    @Transactional(propagation = Propagation.REQUIRED)"
+          ],
+          "baseSha": "c9312b06b6bcff0e"
+        }
       },
       {
         "id": "mutant_tx_private_transactional",
         "name": "PrivateTransactionalMethodMutator",
         "file": "src/main/java/com/enterprise/finance/service/FinancialLedgerService.java",
         "line": 48,
-        "mutatedContent": "package com.enterprise.finance.service;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\npublic class FinancialLedgerService {\n\n    private final AccountRepository accountRepository;\n\n    public FinancialLedgerService(AccountRepository accountRepository) {\n        this.accountRepository = Objects.requireNonNull(accountRepository, \"accountRepository must not be null\");\n    }\n\n    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)\n    public void transferFunds(UUID sourceAccountId, UUID targetAccountId, BigDecimal amount) \n            throws InsufficientFundsException, AccountSuspendedException {\n        \n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Transfer amount must be strictly positive\");\n        }\n\n        Account source = accountRepository.findById(sourceAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Source account not found\"));\n        Account target = accountRepository.findById(targetAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Target account not found\"));\n\n        if (!source.isActive()) {\n            throw new AccountSuspendedException(\"Source account is suspended: \" + sourceAccountId);\n        }\n\n        if (source.getBalance().compareTo(amount) < 0) {\n            throw new InsufficientFundsException(\"Insufficient balance for debit: \" + sourceAccountId);\n        }\n\n        source.debit(amount);\n        target.credit(amount);\n\n        accountRepository.save(source);\n        accountRepository.save(target);\n    }\n\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public BigDecimal calculateSettlementBalance(UUID accountId) {\n        return accountRepository.findById(accountId)\n                .map(Account::getBalance)\n                .orElse(BigDecimal.ZERO);\n    }\n\n    // MUTANT: private @Transactional is silently bypassed by the Spring AOP proxy\n    @Transactional(rollbackFor = Exception.class)\n    private void syncBalance(Account account) {\n        account.credit(java.math.BigDecimal.ONE);\n    }\n}"
+        "patch": {
+          "start": 52,
+          "removed": [],
+          "added": [
+            "",
+            "    // MUTANT: private @Transactional is silently bypassed by the Spring AOP proxy",
+            "    @Transactional(rollbackFor = Exception.class)",
+            "    private void syncBalance(Account account) {",
+            "        account.credit(java.math.BigDecimal.ONE);",
+            "    }"
+          ],
+          "baseSha": "c9312b06b6bcff0e"
+        }
       },
       {
         "id": "mutant_tx_protected_transactional",
         "name": "ProtectedTransactionalMethodMutator",
         "file": "src/main/java/com/enterprise/finance/service/FinancialLedgerService.java",
         "line": 49,
-        "mutatedContent": "package com.enterprise.finance.service;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\npublic class FinancialLedgerService {\n\n    private final AccountRepository accountRepository;\n\n    public FinancialLedgerService(AccountRepository accountRepository) {\n        this.accountRepository = Objects.requireNonNull(accountRepository, \"accountRepository must not be null\");\n    }\n\n    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)\n    public void transferFunds(UUID sourceAccountId, UUID targetAccountId, BigDecimal amount) \n            throws InsufficientFundsException, AccountSuspendedException {\n        \n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Transfer amount must be strictly positive\");\n        }\n\n        Account source = accountRepository.findById(sourceAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Source account not found\"));\n        Account target = accountRepository.findById(targetAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Target account not found\"));\n\n        if (!source.isActive()) {\n            throw new AccountSuspendedException(\"Source account is suspended: \" + sourceAccountId);\n        }\n\n        if (source.getBalance().compareTo(amount) < 0) {\n            throw new InsufficientFundsException(\"Insufficient balance for debit: \" + sourceAccountId);\n        }\n\n        source.debit(amount);\n        target.credit(amount);\n\n        accountRepository.save(source);\n        accountRepository.save(target);\n    }\n\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public BigDecimal calculateSettlementBalance(UUID accountId) {\n        return accountRepository.findById(accountId)\n                .map(Account::getBalance)\n                .orElse(BigDecimal.ZERO);\n    }\n\n    // MUTANT: protected @Transactional is not proxied by the standard CGLIB proxy\n    @Transactional(rollbackFor = Exception.class)\n    protected void auditEntry() {\n    }\n}"
+        "patch": {
+          "start": 52,
+          "removed": [],
+          "added": [
+            "",
+            "    // MUTANT: protected @Transactional is not proxied by the standard CGLIB proxy",
+            "    @Transactional(rollbackFor = Exception.class)",
+            "    protected void auditEntry() {",
+            "    }"
+          ],
+          "baseSha": "c9312b06b6bcff0e"
+        }
       },
       {
         "id": "mutant_tx_narrow_rollback_for",
         "name": "NarrowRollbackForRuntimeExceptionOnlyMutator",
         "file": "src/main/java/com/enterprise/finance/service/FinancialLedgerService.java",
         "line": 19,
-        "mutatedContent": "package com.enterprise.finance.service;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\npublic class FinancialLedgerService {\n\n    private final AccountRepository accountRepository;\n\n    public FinancialLedgerService(AccountRepository accountRepository) {\n        this.accountRepository = Objects.requireNonNull(accountRepository, \"accountRepository must not be null\");\n    }\n\n    @Transactional(rollbackFor = RuntimeException.class, propagation = Propagation.REQUIRED)\n    public void transferFunds(UUID sourceAccountId, UUID targetAccountId, BigDecimal amount) \n            throws InsufficientFundsException, AccountSuspendedException {\n        \n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Transfer amount must be strictly positive\");\n        }\n\n        Account source = accountRepository.findById(sourceAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Source account not found\"));\n        Account target = accountRepository.findById(targetAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Target account not found\"));\n\n        if (!source.isActive()) {\n            throw new AccountSuspendedException(\"Source account is suspended: \" + sourceAccountId);\n        }\n\n        if (source.getBalance().compareTo(amount) < 0) {\n            throw new InsufficientFundsException(\"Insufficient balance for debit: \" + sourceAccountId);\n        }\n\n        source.debit(amount);\n        target.credit(amount);\n\n        accountRepository.save(source);\n        accountRepository.save(target);\n    }\n\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public BigDecimal calculateSettlementBalance(UUID accountId) {\n        return accountRepository.findById(accountId)\n                .map(Account::getBalance)\n                .orElse(BigDecimal.ZERO);\n    }\n}"
+        "patch": {
+          "start": 18,
+          "removed": [
+            "    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)"
+          ],
+          "added": [
+            "    @Transactional(rollbackFor = RuntimeException.class, propagation = Propagation.REQUIRED)"
+          ],
+          "baseSha": "c9312b06b6bcff0e"
+        }
       },
       {
         "id": "mutant_tx_class_level_missing_rollback",
         "name": "ClassLevelMissingRollbackForMutator",
         "file": "src/main/java/com/enterprise/finance/service/FinancialLedgerService.java",
         "line": 13,
-        "mutatedContent": "package com.enterprise.finance.service;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.UUID;\nimport org.springframework.stereotype.Service;\nimport org.springframework.transaction.annotation.Propagation;\nimport org.springframework.transaction.annotation.Transactional;\n\n@Service\n// MUTANT: class-level transactional without rollbackFor\n@Transactional\npublic class FinancialLedgerService {\n\n    private final AccountRepository accountRepository;\n\n    public FinancialLedgerService(AccountRepository accountRepository) {\n        this.accountRepository = Objects.requireNonNull(accountRepository, \"accountRepository must not be null\");\n    }\n\n    @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRED)\n    public void transferFunds(UUID sourceAccountId, UUID targetAccountId, BigDecimal amount) \n            throws InsufficientFundsException, AccountSuspendedException {\n        \n        if (amount.compareTo(BigDecimal.ZERO) <= 0) {\n            throw new IllegalArgumentException(\"Transfer amount must be strictly positive\");\n        }\n\n        Account source = accountRepository.findById(sourceAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Source account not found\"));\n        Account target = accountRepository.findById(targetAccountId)\n                .orElseThrow(() -> new IllegalArgumentException(\"Target account not found\"));\n\n        if (!source.isActive()) {\n            throw new AccountSuspendedException(\"Source account is suspended: \" + sourceAccountId);\n        }\n\n        if (source.getBalance().compareTo(amount) < 0) {\n            throw new InsufficientFundsException(\"Insufficient balance for debit: \" + sourceAccountId);\n        }\n\n        source.debit(amount);\n        target.credit(amount);\n\n        accountRepository.save(source);\n        accountRepository.save(target);\n    }\n\n    @Transactional(readOnly = true, rollbackFor = Exception.class)\n    public BigDecimal calculateSettlementBalance(UUID accountId) {\n        return accountRepository.findById(accountId)\n                .map(Account::getBalance)\n                .orElse(BigDecimal.ZERO);\n    }\n}"
+        "patch": {
+          "start": 10,
+          "removed": [],
+          "added": [
+            "// MUTANT: class-level transactional without rollbackFor",
+            "@Transactional"
+          ],
+          "baseSha": "c9312b06b6bcff0e"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -350,35 +566,84 @@
         "name": "OmitValidAnnotationMutator",
         "file": "src/main/java/com/enterprise/web/controller/CustomerController.java",
         "line": 31,
-        "mutatedContent": "package com.enterprise.web.controller;\n\nimport com.enterprise.web.dto.CustomerRegistrationRequest;\nimport com.enterprise.web.dto.CustomerResponse;\nimport com.enterprise.web.service.CustomerService;\nimport jakarta.validation.Valid;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.MediaType;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\nimport java.net.URI;\nimport java.util.UUID;\n\n@RestController\n@RequestMapping(\"/api/v1/customers\")\npublic class CustomerController {\n\n    private final CustomerService customerService;\n\n    public CustomerController(CustomerService customerService) {\n        this.customerService = customerService;\n    }\n\n    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)\n    public ResponseEntity<CustomerResponse> register(@RequestBody CustomerRegistrationRequest request) {\n        CustomerResponse response = customerService.registerCustomer(request);\n        return ResponseEntity.created(URI.create(\"/api/v1/customers/\" + response.id())).body(response);\n    }\n\n    @GetMapping(value = \"/{id}\", produces = MediaType.APPLICATION_JSON_VALUE)\n    public ResponseEntity<CustomerResponse> getById(@PathVariable UUID id) {\n        return ResponseEntity.ok(customerService.getCustomerById(id));\n    }\n}"
+        "patch": {
+          "start": 25,
+          "removed": [
+            "    public ResponseEntity<CustomerResponse> register(@Valid @RequestBody CustomerRegistrationRequest request) {"
+          ],
+          "added": [
+            "    public ResponseEntity<CustomerResponse> register(@RequestBody CustomerRegistrationRequest request) {"
+          ],
+          "baseSha": "0902215fbc92d61b"
+        }
       },
       {
         "id": "mutant_webmvc_wrong_conflict_status",
         "name": "ConflictMappedToBadRequestMutator",
         "file": "src/main/java/com/enterprise/web/controller/GlobalProblemDetailsExceptionHandler.java",
         "line": 37,
-        "mutatedContent": "package com.enterprise.web.controller;\n\nimport com.enterprise.web.exception.ResourceConflictException;\nimport com.enterprise.web.exception.ResourceNotFoundException;\nimport org.springframework.http.HttpHeaders;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.HttpStatusCode;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.validation.FieldError;\nimport org.springframework.web.bind.MethodArgumentNotValidException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport org.springframework.web.context.request.WebRequest;\nimport org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;\n\nimport java.net.URI;\nimport java.time.Instant;\nimport java.util.HashMap;\nimport java.util.Map;\n\n@RestControllerAdvice\npublic class GlobalProblemDetailsExceptionHandler extends ResponseEntityExceptionHandler {\n\n    @ExceptionHandler(ResourceNotFoundException.class)\n    public ProblemDetail handleResourceNotFound(ResourceNotFoundException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());\n        problemDetail.setTitle(\"Resource Not Found\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/not-found\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @ExceptionHandler(ResourceConflictException.class)\n    public ProblemDetail handleResourceConflict(ResourceConflictException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());\n        problemDetail.setTitle(\"Resource Conflict\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/conflict\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @Override\n    protected ResponseEntity<Object> handleMethodArgumentNotValid(\n            MethodArgumentNotValidException ex,\n            HttpHeaders headers,\n            HttpStatusCode status,\n            WebRequest request) {\n\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, \"Request validation failed\");\n        problemDetail.setTitle(\"Bad Request\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/bad-request\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n\n        Map<String, String> invalidParams = new HashMap<>();\n        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {\n            invalidParams.put(fieldError.getField(), fieldError.getDefaultMessage());\n        }\n        problemDetail.setProperty(\"invalidParams\", invalidParams);\n\n        return ResponseEntity.status(status).headers(headers).body(problemDetail);\n    }\n}"
+        "patch": {
+          "start": 35,
+          "removed": [
+            "        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());"
+          ],
+          "added": [
+            "        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());"
+          ],
+          "baseSha": "2938eeb1b1f8ada2"
+        }
       },
       {
         "id": "mutant_webmvc_wrong_timestamp_field",
         "name": "ProblemDetailTimestampFieldMutator",
         "file": "src/main/java/com/enterprise/web/controller/GlobalProblemDetailsExceptionHandler.java",
         "line": 29,
-        "mutatedContent": "package com.enterprise.web.controller;\n\nimport com.enterprise.web.exception.ResourceConflictException;\nimport com.enterprise.web.exception.ResourceNotFoundException;\nimport org.springframework.http.HttpHeaders;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.HttpStatusCode;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.validation.FieldError;\nimport org.springframework.web.bind.MethodArgumentNotValidException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport org.springframework.web.context.request.WebRequest;\nimport org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;\n\nimport java.net.URI;\nimport java.time.Instant;\nimport java.util.HashMap;\nimport java.util.Map;\n\n@RestControllerAdvice\npublic class GlobalProblemDetailsExceptionHandler extends ResponseEntityExceptionHandler {\n\n    @ExceptionHandler(ResourceNotFoundException.class)\n    public ProblemDetail handleResourceNotFound(ResourceNotFoundException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());\n        problemDetail.setTitle(\"Resource Not Found\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/not-found\"));\n        // MUTANT: wrong RFC 7807 property name\n        problemDetail.setProperty(\"time\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @ExceptionHandler(ResourceConflictException.class)\n    public ProblemDetail handleResourceConflict(ResourceConflictException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());\n        problemDetail.setTitle(\"Resource Conflict\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/conflict\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @Override\n    protected ResponseEntity<Object> handleMethodArgumentNotValid(\n            MethodArgumentNotValidException ex,\n            HttpHeaders headers,\n            HttpStatusCode status,\n            WebRequest request) {\n\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, \"Request validation failed\");\n        problemDetail.setTitle(\"Bad Request\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/bad-request\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n\n        Map<String, String> invalidParams = new HashMap<>();\n        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {\n            invalidParams.put(fieldError.getField(), fieldError.getDefaultMessage());\n        }\n        problemDetail.setProperty(\"invalidParams\", invalidParams);\n\n        return ResponseEntity.status(status).headers(headers).body(problemDetail);\n    }\n}"
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        problemDetail.setProperty(\"timestamp\", Instant.now().toString());"
+          ],
+          "added": [
+            "        // MUTANT: wrong RFC 7807 property name",
+            "        problemDetail.setProperty(\"time\", Instant.now().toString());"
+          ],
+          "baseSha": "2938eeb1b1f8ada2"
+        }
       },
       {
         "id": "mutant_webmvc_missing_invalid_params",
         "name": "OmitInvalidParamsMapMutator",
         "file": "src/main/java/com/enterprise/web/controller/GlobalProblemDetailsExceptionHandler.java",
         "line": 49,
-        "mutatedContent": "package com.enterprise.web.controller;\n\nimport com.enterprise.web.exception.ResourceConflictException;\nimport com.enterprise.web.exception.ResourceNotFoundException;\nimport org.springframework.http.HttpHeaders;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.HttpStatusCode;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.validation.FieldError;\nimport org.springframework.web.bind.MethodArgumentNotValidException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport org.springframework.web.context.request.WebRequest;\nimport org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;\n\nimport java.net.URI;\nimport java.time.Instant;\nimport java.util.HashMap;\nimport java.util.Map;\n\n@RestControllerAdvice\npublic class GlobalProblemDetailsExceptionHandler extends ResponseEntityExceptionHandler {\n\n    @ExceptionHandler(ResourceNotFoundException.class)\n    public ProblemDetail handleResourceNotFound(ResourceNotFoundException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());\n        problemDetail.setTitle(\"Resource Not Found\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/not-found\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @ExceptionHandler(ResourceConflictException.class)\n    public ProblemDetail handleResourceConflict(ResourceConflictException ex) {\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());\n        problemDetail.setTitle(\"Resource Conflict\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/conflict\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n        return problemDetail;\n    }\n\n    @Override\n    protected ResponseEntity<Object> handleMethodArgumentNotValid(\n            MethodArgumentNotValidException ex,\n            HttpHeaders headers,\n            HttpStatusCode status,\n            WebRequest request) {\n\n        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, \"Request validation failed\");\n        problemDetail.setTitle(\"Bad Request\");\n        problemDetail.setType(URI.create(\"https://api.enterprise.com/errors/bad-request\"));\n        problemDetail.setProperty(\"timestamp\", Instant.now().toString());\n\n        return ResponseEntity.status(status).headers(headers).body(problemDetail);\n    }\n}"
+        "patch": {
+          "start": 54,
+          "removed": [
+            "        Map<String, String> invalidParams = new HashMap<>();",
+            "        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {",
+            "            invalidParams.put(fieldError.getField(), fieldError.getDefaultMessage());",
+            "        }",
+            "        problemDetail.setProperty(\"invalidParams\", invalidParams);",
+            ""
+          ],
+          "added": [],
+          "baseSha": "2938eeb1b1f8ada2"
+        }
       },
       {
         "id": "mutant_webmvc_status_code_override",
         "name": "CreatedStatusToOkMutator",
         "file": "src/main/java/com/enterprise/web/controller/CustomerController.java",
         "line": 33,
-        "mutatedContent": "package com.enterprise.web.controller;\n\nimport com.enterprise.web.dto.CustomerRegistrationRequest;\nimport com.enterprise.web.dto.CustomerResponse;\nimport com.enterprise.web.service.CustomerService;\nimport jakarta.validation.Valid;\nimport org.springframework.http.HttpStatus;\nimport org.springframework.http.MediaType;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.web.bind.annotation.*;\n\nimport java.net.URI;\nimport java.util.UUID;\n\n@RestController\n@RequestMapping(\"/api/v1/customers\")\npublic class CustomerController {\n\n    private final CustomerService customerService;\n\n    public CustomerController(CustomerService customerService) {\n        this.customerService = customerService;\n    }\n\n    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)\n    public ResponseEntity<CustomerResponse> register(@Valid @RequestBody CustomerRegistrationRequest request) {\n        CustomerResponse response = customerService.registerCustomer(request);\n        return ResponseEntity.ok(response);\n    }\n\n    @GetMapping(value = \"/{id}\", produces = MediaType.APPLICATION_JSON_VALUE)\n    public ResponseEntity<CustomerResponse> getById(@PathVariable UUID id) {\n        return ResponseEntity.ok(customerService.getCustomerById(id));\n    }\n}"
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        return ResponseEntity.created(URI.create(\"/api/v1/customers/\" + response.id())).body(response);"
+          ],
+          "added": [
+            "        return ResponseEntity.ok(response);"
+          ],
+          "baseSha": "0902215fbc92d61b"
+        }
       }
     ],
     "referenceSolutionFiles": [

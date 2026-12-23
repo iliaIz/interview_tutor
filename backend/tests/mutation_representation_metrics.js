@@ -57,7 +57,7 @@ function measureCatalogAndPayloads(katas, plan) {
   let totalChosenParseMs = 0;
   for (const shard of plan.shards) {
     const fullParseMs = medianMs(
-      () => JSON.parse(shard.originalRawText),
+      () => JSON.parse(shard.fullSerialized),
       PARSE_WARMUP,
       SHARD_PARSE_ITERATIONS
     );
@@ -245,9 +245,7 @@ function measureApplyLatency(katas, plan) {
   const readSamples = [];
   for (let i = 0; i < 100; i++) {
     const started = process.hrtime.bigint();
-    for (const kata of katas) {
-      for (const mutant of kata.mutants || []) sink += mutant.mutatedContent.length;
-    }
+    for (const entry of plan.entries) sink += entry.fullMutant.mutatedContent.length;
     readSamples.push(Number(process.hrtime.bigint() - started));
   }
   const readMedianNs = median(readSamples);

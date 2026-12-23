@@ -119,14 +119,33 @@
         "name": "UnmaskedPanLeakMutator",
         "file": "src/main/java/com/enterprise/orchestrator/event/PaymentNotificationOrchestrator.java",
         "line": 40,
-        "mutatedContent": "package com.enterprise.orchestrator.event;\n\nimport java.time.Instant;\nimport java.util.*;\nimport java.util.concurrent.CompletableFuture;\n\npublic class PaymentNotificationOrchestrator {\n\n    public interface EventPublisher {\n        CompletableFuture<Boolean> publish(EventEnvelope<NotificationPayload> envelope);\n    }\n\n    public record FinancialDetails(long amountInCents, String currency, String rawCardNumber, String cvv, String secretKey) {}\n    public record PaymentEvent(String paymentId, String recipientId, String tenantId, String correlationId, FinancialDetails financial) {}\n    public record MaskedSummary(long amountInCents, String currency, String maskedPan) {}\n    public record NotificationPayload(String paymentId, String recipientId, MaskedSummary summary) {}\n    public record EnvelopeMetadata(UUID eventId, Instant timestamp, String correlationId, Map<String, String> headers) {}\n    public record EventEnvelope<T>(EnvelopeMetadata metadata, T payload) {}\n\n    private final EventPublisher publisher;\n\n    public PaymentNotificationOrchestrator(EventPublisher publisher) {\n        this.publisher = Objects.requireNonNull(publisher);\n    }\n\n    public CompletableFuture<Boolean> orchestrate(PaymentEvent event) {\n        Objects.requireNonNull(event);\n        String corrId = (event.correlationId() != null && !event.correlationId().isBlank())\n                ? event.correlationId() : UUID.randomUUID().toString();\n\n        Map<String, String> headers = new HashMap<>();\n        headers.put(\"X-Correlation-ID\", corrId);\n        headers.put(\"traceparent\", \"00-\" + corrId.replace(\"-\", \"\") + \"-0000000000000001-01\");\n        headers.put(\"X-Tenant-ID\", event.tenantId());\n\n        EnvelopeMetadata meta = new EnvelopeMetadata(UUID.randomUUID(), Instant.now(), corrId, Collections.unmodifiableMap(headers));\n        NotificationPayload payload = new NotificationPayload(\n                event.paymentId(),\n                event.recipientId(),\n                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), event.financial().rawCardNumber())\n        );\n\n        return publisher.publish(new EventEnvelope<>(meta, payload));\n    }\n\n    private String maskCardNumber(String raw) {\n        if (raw == null || raw.length() < 10) return \"****\";\n        String clean = raw.replaceAll(\"\\\\s+\", \"\");\n        return \"****-****-****-\" + clean.substring(clean.length() - 4);\n    }\n}"
+        "patch": {
+          "start": 39,
+          "removed": [
+            "                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), maskCardNumber(event.financial().rawCardNumber()))"
+          ],
+          "added": [
+            "                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), event.financial().rawCardNumber())"
+          ],
+          "baseSha": "41a50316876dfbe3"
+        }
       },
       {
         "id": "mutant_pno_02_missing_fallback_uuid",
         "name": "MissingCorrelationIdFallbackMutator",
         "file": "src/main/java/com/enterprise/orchestrator/event/PaymentNotificationOrchestrator.java",
         "line": 28,
-        "mutatedContent": "package com.enterprise.orchestrator.event;\n\nimport java.time.Instant;\nimport java.util.*;\nimport java.util.concurrent.CompletableFuture;\n\npublic class PaymentNotificationOrchestrator {\n\n    public interface EventPublisher {\n        CompletableFuture<Boolean> publish(EventEnvelope<NotificationPayload> envelope);\n    }\n\n    public record FinancialDetails(long amountInCents, String currency, String rawCardNumber, String cvv, String secretKey) {}\n    public record PaymentEvent(String paymentId, String recipientId, String tenantId, String correlationId, FinancialDetails financial) {}\n    public record MaskedSummary(long amountInCents, String currency, String maskedPan) {}\n    public record NotificationPayload(String paymentId, String recipientId, MaskedSummary summary) {}\n    public record EnvelopeMetadata(UUID eventId, Instant timestamp, String correlationId, Map<String, String> headers) {}\n    public record EventEnvelope<T>(EnvelopeMetadata metadata, T payload) {}\n\n    private final EventPublisher publisher;\n\n    public PaymentNotificationOrchestrator(EventPublisher publisher) {\n        this.publisher = Objects.requireNonNull(publisher);\n    }\n\n    public CompletableFuture<Boolean> orchestrate(PaymentEvent event) {\n        Objects.requireNonNull(event);\n        String corrId = event.correlationId();\n\n        Map<String, String> headers = new HashMap<>();\n        headers.put(\"X-Correlation-ID\", corrId);\n        headers.put(\"traceparent\", \"00-\" + corrId.replace(\"-\", \"\") + \"-0000000000000001-01\");\n        headers.put(\"X-Tenant-ID\", event.tenantId());\n\n        EnvelopeMetadata meta = new EnvelopeMetadata(UUID.randomUUID(), Instant.now(), corrId, Collections.unmodifiableMap(headers));\n        NotificationPayload payload = new NotificationPayload(\n                event.paymentId(),\n                event.recipientId(),\n                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), maskCardNumber(event.financial().rawCardNumber()))\n        );\n\n        return publisher.publish(new EventEnvelope<>(meta, payload));\n    }\n\n    private String maskCardNumber(String raw) {\n        if (raw == null || raw.length() < 10) return \"****\";\n        String clean = raw.replaceAll(\"\\\\s+\", \"\");\n        return \"****-****-****-\" + clean.substring(clean.length() - 4);\n    }\n}"
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        String corrId = (event.correlationId() != null && !event.correlationId().isBlank())",
+            "                ? event.correlationId() : UUID.randomUUID().toString();"
+          ],
+          "added": [
+            "        String corrId = event.correlationId();"
+          ],
+          "baseSha": "41a50316876dfbe3"
+        }
       },
       {
         "id": "mutant_pno_03_cvv_leak",
@@ -140,14 +159,30 @@
         "name": "TraceparentHeaderOmissionMutator",
         "file": "src/main/java/com/enterprise/orchestrator/event/PaymentNotificationOrchestrator.java",
         "line": 33,
-        "mutatedContent": "package com.enterprise.orchestrator.event;\n\nimport java.time.Instant;\nimport java.util.*;\nimport java.util.concurrent.CompletableFuture;\n\npublic class PaymentNotificationOrchestrator {\n\n    public interface EventPublisher {\n        CompletableFuture<Boolean> publish(EventEnvelope<NotificationPayload> envelope);\n    }\n\n    public record FinancialDetails(long amountInCents, String currency, String rawCardNumber, String cvv, String secretKey) {}\n    public record PaymentEvent(String paymentId, String recipientId, String tenantId, String correlationId, FinancialDetails financial) {}\n    public record MaskedSummary(long amountInCents, String currency, String maskedPan) {}\n    public record NotificationPayload(String paymentId, String recipientId, MaskedSummary summary) {}\n    public record EnvelopeMetadata(UUID eventId, Instant timestamp, String correlationId, Map<String, String> headers) {}\n    public record EventEnvelope<T>(EnvelopeMetadata metadata, T payload) {}\n\n    private final EventPublisher publisher;\n\n    public PaymentNotificationOrchestrator(EventPublisher publisher) {\n        this.publisher = Objects.requireNonNull(publisher);\n    }\n\n    public CompletableFuture<Boolean> orchestrate(PaymentEvent event) {\n        Objects.requireNonNull(event);\n        String corrId = (event.correlationId() != null && !event.correlationId().isBlank())\n                ? event.correlationId() : UUID.randomUUID().toString();\n\n        Map<String, String> headers = new HashMap<>();\n        headers.put(\"X-Correlation-ID\", corrId);\n        headers.put(\"X-Tenant-ID\", event.tenantId());\n\n        EnvelopeMetadata meta = new EnvelopeMetadata(UUID.randomUUID(), Instant.now(), corrId, Collections.unmodifiableMap(headers));\n        NotificationPayload payload = new NotificationPayload(\n                event.paymentId(),\n                event.recipientId(),\n                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), maskCardNumber(event.financial().rawCardNumber()))\n        );\n\n        return publisher.publish(new EventEnvelope<>(meta, payload));\n    }\n\n    private String maskCardNumber(String raw) {\n        if (raw == null || raw.length() < 10) return \"****\";\n        String clean = raw.replaceAll(\"\\\\s+\", \"\");\n        return \"****-****-****-\" + clean.substring(clean.length() - 4);\n    }\n}"
+        "patch": {
+          "start": 32,
+          "removed": [
+            "        headers.put(\"traceparent\", \"00-\" + corrId.replace(\"-\", \"\") + \"-0000000000000001-01\");"
+          ],
+          "added": [],
+          "baseSha": "41a50316876dfbe3"
+        }
       },
       {
         "id": "mutant_pno_05_short_pan",
         "name": "ShortPanBoundaryMutator",
         "file": "src/main/java/com/enterprise/orchestrator/event/PaymentNotificationOrchestrator.java",
         "line": 47,
-        "mutatedContent": "package com.enterprise.orchestrator.event;\n\nimport java.time.Instant;\nimport java.util.*;\nimport java.util.concurrent.CompletableFuture;\n\npublic class PaymentNotificationOrchestrator {\n\n    public interface EventPublisher {\n        CompletableFuture<Boolean> publish(EventEnvelope<NotificationPayload> envelope);\n    }\n\n    public record FinancialDetails(long amountInCents, String currency, String rawCardNumber, String cvv, String secretKey) {}\n    public record PaymentEvent(String paymentId, String recipientId, String tenantId, String correlationId, FinancialDetails financial) {}\n    public record MaskedSummary(long amountInCents, String currency, String maskedPan) {}\n    public record NotificationPayload(String paymentId, String recipientId, MaskedSummary summary) {}\n    public record EnvelopeMetadata(UUID eventId, Instant timestamp, String correlationId, Map<String, String> headers) {}\n    public record EventEnvelope<T>(EnvelopeMetadata metadata, T payload) {}\n\n    private final EventPublisher publisher;\n\n    public PaymentNotificationOrchestrator(EventPublisher publisher) {\n        this.publisher = Objects.requireNonNull(publisher);\n    }\n\n    public CompletableFuture<Boolean> orchestrate(PaymentEvent event) {\n        Objects.requireNonNull(event);\n        String corrId = (event.correlationId() != null && !event.correlationId().isBlank())\n                ? event.correlationId() : UUID.randomUUID().toString();\n\n        Map<String, String> headers = new HashMap<>();\n        headers.put(\"X-Correlation-ID\", corrId);\n        headers.put(\"traceparent\", \"00-\" + corrId.replace(\"-\", \"\") + \"-0000000000000001-01\");\n        headers.put(\"X-Tenant-ID\", event.tenantId());\n\n        EnvelopeMetadata meta = new EnvelopeMetadata(UUID.randomUUID(), Instant.now(), corrId, Collections.unmodifiableMap(headers));\n        NotificationPayload payload = new NotificationPayload(\n                event.paymentId(),\n                event.recipientId(),\n                new MaskedSummary(event.financial().amountInCents(), event.financial().currency(), maskCardNumber(event.financial().rawCardNumber()))\n        );\n\n        return publisher.publish(new EventEnvelope<>(meta, payload));\n    }\n\n    private String maskCardNumber(String raw) {\n        if (raw == null || raw.length() <= 10) return \"****\";\n        String clean = raw.replaceAll(\"\\\\s+\", \"\");\n        return \"****-****-****-\" + clean.substring(clean.length() - 4);\n    }\n}"
+        "patch": {
+          "start": 46,
+          "removed": [
+            "        if (raw == null || raw.length() < 10) return \"****\";"
+          ],
+          "added": [
+            "        if (raw == null || raw.length() <= 10) return \"****\";"
+          ],
+          "baseSha": "41a50316876dfbe3"
+        }
       }
     ],
     "curriculumOrder": 24,
@@ -207,35 +242,76 @@
         "name": "VaRMultiplierMathMutator",
         "file": "src/main/java/com/enterprise/finance/risk/RiskValuationEngine.java",
         "line": 20,
-        "mutatedContent": "package com.enterprise.finance.risk;\n\npublic class RiskValuationEngine {\n\n    private final HardwareEntitlementPort entitlementPort;\n\n    public RiskValuationEngine(HardwareEntitlementPort entitlementPort) {\n        this.entitlementPort = entitlementPort;\n    }\n\n    public double calculateValueAtRisk(double portfolioExposure, double dailyVolatility, int horizonDays, String licenseKey) {\n        if (portfolioExposure <= 0) throw new IllegalArgumentException(\"Exposure must be strictly positive\");\n        if (dailyVolatility <= 0 || dailyVolatility > 1.0) throw new IllegalArgumentException(\"Volatility must be in (0, 1]\");\n        if (horizonDays <= 0) throw new IllegalArgumentException(\"Horizon must be positive\");\n\n        String token = entitlementPort.acquireToken(licenseKey);\n        if (token == null || token.isBlank()) throw new SecurityException(\"Invalid HSM entitlement token\");\n\n        // Parametric VaR (95% normal confidence = 1.645 * sigma * sqrt(t))\n        double zScore = 2.0;\n        return portfolioExposure * dailyVolatility * Math.sqrt(horizonDays) * zScore;\n    }\n}"
+        "patch": {
+          "start": 19,
+          "removed": [
+            "        double zScore = 1.645;"
+          ],
+          "added": [
+            "        double zScore = 2.0;"
+          ],
+          "baseSha": "be9e011d4272bbed"
+        }
       },
       {
         "id": "mutant_rve_02_hsm_omission",
         "name": "HsmCheckOmissionMutator",
         "file": "src/main/java/com/enterprise/finance/risk/RiskValuationEngine.java",
         "line": 16,
-        "mutatedContent": "package com.enterprise.finance.risk;\n\npublic class RiskValuationEngine {\n\n    private final HardwareEntitlementPort entitlementPort;\n\n    public RiskValuationEngine(HardwareEntitlementPort entitlementPort) {\n        this.entitlementPort = entitlementPort;\n    }\n\n    public double calculateValueAtRisk(double portfolioExposure, double dailyVolatility, int horizonDays, String licenseKey) {\n        if (portfolioExposure <= 0) throw new IllegalArgumentException(\"Exposure must be strictly positive\");\n        if (dailyVolatility <= 0 || dailyVolatility > 1.0) throw new IllegalArgumentException(\"Volatility must be in (0, 1]\");\n        if (horizonDays <= 0) throw new IllegalArgumentException(\"Horizon must be positive\");\n\n        // Parametric VaR (95% normal confidence = 1.645 * sigma * sqrt(t))\n        double zScore = 1.645;\n        return portfolioExposure * dailyVolatility * Math.sqrt(horizonDays) * zScore;\n    }\n}"
+        "patch": {
+          "start": 15,
+          "removed": [
+            "        String token = entitlementPort.acquireToken(licenseKey);",
+            "        if (token == null || token.isBlank()) throw new SecurityException(\"Invalid HSM entitlement token\");",
+            ""
+          ],
+          "added": [],
+          "baseSha": "be9e011d4272bbed"
+        }
       },
       {
         "id": "mutant_rve_03_negative_exposure",
         "name": "NegativeExposureAllowedMutator",
         "file": "src/main/java/com/enterprise/finance/risk/RiskValuationEngine.java",
         "line": 12,
-        "mutatedContent": "package com.enterprise.finance.risk;\n\npublic class RiskValuationEngine {\n\n    private final HardwareEntitlementPort entitlementPort;\n\n    public RiskValuationEngine(HardwareEntitlementPort entitlementPort) {\n        this.entitlementPort = entitlementPort;\n    }\n\n    public double calculateValueAtRisk(double portfolioExposure, double dailyVolatility, int horizonDays, String licenseKey) {\n        if (dailyVolatility <= 0 || dailyVolatility > 1.0) throw new IllegalArgumentException(\"Volatility must be in (0, 1]\");\n        if (horizonDays <= 0) throw new IllegalArgumentException(\"Horizon must be positive\");\n\n        String token = entitlementPort.acquireToken(licenseKey);\n        if (token == null || token.isBlank()) throw new SecurityException(\"Invalid HSM entitlement token\");\n\n        // Parametric VaR (95% normal confidence = 1.645 * sigma * sqrt(t))\n        double zScore = 1.645;\n        return portfolioExposure * dailyVolatility * Math.sqrt(horizonDays) * zScore;\n    }\n}"
+        "patch": {
+          "start": 11,
+          "removed": [
+            "        if (portfolioExposure <= 0) throw new IllegalArgumentException(\"Exposure must be strictly positive\");"
+          ],
+          "added": [],
+          "baseSha": "be9e011d4272bbed"
+        }
       },
       {
         "id": "mutant_rve_04_volatility_boundary",
         "name": "VolatilityBoundaryMutator",
         "file": "src/main/java/com/enterprise/finance/risk/RiskValuationEngine.java",
         "line": 13,
-        "mutatedContent": "package com.enterprise.finance.risk;\n\npublic class RiskValuationEngine {\n\n    private final HardwareEntitlementPort entitlementPort;\n\n    public RiskValuationEngine(HardwareEntitlementPort entitlementPort) {\n        this.entitlementPort = entitlementPort;\n    }\n\n    public double calculateValueAtRisk(double portfolioExposure, double dailyVolatility, int horizonDays, String licenseKey) {\n        if (portfolioExposure <= 0) throw new IllegalArgumentException(\"Exposure must be strictly positive\");\n        if (horizonDays <= 0) throw new IllegalArgumentException(\"Horizon must be positive\");\n\n        String token = entitlementPort.acquireToken(licenseKey);\n        if (token == null || token.isBlank()) throw new SecurityException(\"Invalid HSM entitlement token\");\n\n        // Parametric VaR (95% normal confidence = 1.645 * sigma * sqrt(t))\n        double zScore = 1.645;\n        return portfolioExposure * dailyVolatility * Math.sqrt(horizonDays) * zScore;\n    }\n}"
+        "patch": {
+          "start": 12,
+          "removed": [
+            "        if (dailyVolatility <= 0 || dailyVolatility > 1.0) throw new IllegalArgumentException(\"Volatility must be in (0, 1]\");"
+          ],
+          "added": [],
+          "baseSha": "be9e011d4272bbed"
+        }
       },
       {
         "id": "mutant_rve_05_sqrt_omission",
         "name": "SquareRootMathMutator",
         "file": "src/main/java/com/enterprise/finance/risk/RiskValuationEngine.java",
         "line": 21,
-        "mutatedContent": "package com.enterprise.finance.risk;\n\npublic class RiskValuationEngine {\n\n    private final HardwareEntitlementPort entitlementPort;\n\n    public RiskValuationEngine(HardwareEntitlementPort entitlementPort) {\n        this.entitlementPort = entitlementPort;\n    }\n\n    public double calculateValueAtRisk(double portfolioExposure, double dailyVolatility, int horizonDays, String licenseKey) {\n        if (portfolioExposure <= 0) throw new IllegalArgumentException(\"Exposure must be strictly positive\");\n        if (dailyVolatility <= 0 || dailyVolatility > 1.0) throw new IllegalArgumentException(\"Volatility must be in (0, 1]\");\n        if (horizonDays <= 0) throw new IllegalArgumentException(\"Horizon must be positive\");\n\n        String token = entitlementPort.acquireToken(licenseKey);\n        if (token == null || token.isBlank()) throw new SecurityException(\"Invalid HSM entitlement token\");\n\n        // Parametric VaR (95% normal confidence = 1.645 * sigma * sqrt(t))\n        double zScore = 1.645;\n        return portfolioExposure * dailyVolatility * horizonDays * zScore;\n    }\n}"
+        "patch": {
+          "start": 20,
+          "removed": [
+            "        return portfolioExposure * dailyVolatility * Math.sqrt(horizonDays) * zScore;"
+          ],
+          "added": [
+            "        return portfolioExposure * dailyVolatility * horizonDays * zScore;"
+          ],
+          "baseSha": "be9e011d4272bbed"
+        }
       }
     ],
     "curriculumOrder": 25,
@@ -283,35 +359,83 @@
         "name": "MaxAttemptsOffByOneMutator",
         "file": "src/main/java/com/enterprise/resilience/banking/ResilientSettlementClient.java",
         "line": 30,
-        "mutatedContent": "package com.enterprise.resilience.banking;\n\nimport java.util.Objects;\n\npublic class ResilientSettlementClient {\n\n    public interface RemoteGateway {\n        String settle(String txId);\n    }\n\n    public interface Sleeper {\n        void sleep(long millis);\n    }\n\n    public interface FallbackHandler {\n        String fallback(String txId, Exception lastError);\n    }\n\n    private final RemoteGateway gateway;\n    private final Sleeper sleeper;\n    private final FallbackHandler fallback;\n\n    public ResilientSettlementClient(RemoteGateway gateway, Sleeper sleeper, FallbackHandler fallback) {\n        this.gateway = Objects.requireNonNull(gateway);\n        this.sleeper = Objects.requireNonNull(sleeper);\n        this.fallback = Objects.requireNonNull(fallback);\n    }\n\n    public String executeWithRetry(String txId) {\n        int maxAttempts = 2;\n        long backoff = 100L;\n        Exception lastErr = null;\n\n        for (int attempt = 1; attempt <= maxAttempts; attempt++) {\n            try {\n                return gateway.settle(txId);\n            } catch (Exception ex) {\n                lastErr = ex;\n                if (attempt < maxAttempts) {\n                    sleeper.sleep(backoff);\n                    backoff *= 2;\n                }\n            }\n        }\n        return fallback.fallback(txId, lastErr);\n    }\n}"
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        int maxAttempts = 3;"
+          ],
+          "added": [
+            "        int maxAttempts = 2;"
+          ],
+          "baseSha": "9f61740dcbaa27c1"
+        }
       },
       {
         "id": "mutant_rsc_02_backoff_math",
         "name": "ExponentialBackoffMathMutator",
         "file": "src/main/java/com/enterprise/resilience/banking/ResilientSettlementClient.java",
         "line": 41,
-        "mutatedContent": "package com.enterprise.resilience.banking;\n\nimport java.util.Objects;\n\npublic class ResilientSettlementClient {\n\n    public interface RemoteGateway {\n        String settle(String txId);\n    }\n\n    public interface Sleeper {\n        void sleep(long millis);\n    }\n\n    public interface FallbackHandler {\n        String fallback(String txId, Exception lastError);\n    }\n\n    private final RemoteGateway gateway;\n    private final Sleeper sleeper;\n    private final FallbackHandler fallback;\n\n    public ResilientSettlementClient(RemoteGateway gateway, Sleeper sleeper, FallbackHandler fallback) {\n        this.gateway = Objects.requireNonNull(gateway);\n        this.sleeper = Objects.requireNonNull(sleeper);\n        this.fallback = Objects.requireNonNull(fallback);\n    }\n\n    public String executeWithRetry(String txId) {\n        int maxAttempts = 3;\n        long backoff = 100L;\n        Exception lastErr = null;\n\n        for (int attempt = 1; attempt <= maxAttempts; attempt++) {\n            try {\n                return gateway.settle(txId);\n            } catch (Exception ex) {\n                lastErr = ex;\n                if (attempt < maxAttempts) {\n                    sleeper.sleep(backoff);\n                    backoff += 10L;\n                }\n            }\n        }\n        return fallback.fallback(txId, lastErr);\n    }\n}"
+        "patch": {
+          "start": 40,
+          "removed": [
+            "                    backoff *= 2;"
+          ],
+          "added": [
+            "                    backoff += 10L;"
+          ],
+          "baseSha": "9f61740dcbaa27c1"
+        }
       },
       {
         "id": "mutant_rsc_03_fallback_omission",
         "name": "FallbackOmissionOnExhaustionMutator",
         "file": "src/main/java/com/enterprise/resilience/banking/ResilientSettlementClient.java",
         "line": 45,
-        "mutatedContent": "package com.enterprise.resilience.banking;\n\nimport java.util.Objects;\n\npublic class ResilientSettlementClient {\n\n    public interface RemoteGateway {\n        String settle(String txId);\n    }\n\n    public interface Sleeper {\n        void sleep(long millis);\n    }\n\n    public interface FallbackHandler {\n        String fallback(String txId, Exception lastError);\n    }\n\n    private final RemoteGateway gateway;\n    private final Sleeper sleeper;\n    private final FallbackHandler fallback;\n\n    public ResilientSettlementClient(RemoteGateway gateway, Sleeper sleeper, FallbackHandler fallback) {\n        this.gateway = Objects.requireNonNull(gateway);\n        this.sleeper = Objects.requireNonNull(sleeper);\n        this.fallback = Objects.requireNonNull(fallback);\n    }\n\n    public String executeWithRetry(String txId) {\n        int maxAttempts = 3;\n        long backoff = 100L;\n        Exception lastErr = null;\n\n        for (int attempt = 1; attempt <= maxAttempts; attempt++) {\n            try {\n                return gateway.settle(txId);\n            } catch (Exception ex) {\n                lastErr = ex;\n                if (attempt < maxAttempts) {\n                    sleeper.sleep(backoff);\n                    backoff *= 2;\n                }\n            }\n        }\n        return null;\n    }\n}"
+        "patch": {
+          "start": 44,
+          "removed": [
+            "        return fallback.fallback(txId, lastErr);"
+          ],
+          "added": [
+            "        return null;"
+          ],
+          "baseSha": "9f61740dcbaa27c1"
+        }
       },
       {
         "id": "mutant_rsc_04_sleep_on_success",
         "name": "SleepOnSuccessMutator",
         "file": "src/main/java/com/enterprise/resilience/banking/ResilientSettlementClient.java",
         "line": 36,
-        "mutatedContent": "package com.enterprise.resilience.banking;\n\nimport java.util.Objects;\n\npublic class ResilientSettlementClient {\n\n    public interface RemoteGateway {\n        String settle(String txId);\n    }\n\n    public interface Sleeper {\n        void sleep(long millis);\n    }\n\n    public interface FallbackHandler {\n        String fallback(String txId, Exception lastError);\n    }\n\n    private final RemoteGateway gateway;\n    private final Sleeper sleeper;\n    private final FallbackHandler fallback;\n\n    public ResilientSettlementClient(RemoteGateway gateway, Sleeper sleeper, FallbackHandler fallback) {\n        this.gateway = Objects.requireNonNull(gateway);\n        this.sleeper = Objects.requireNonNull(sleeper);\n        this.fallback = Objects.requireNonNull(fallback);\n    }\n\n    public String executeWithRetry(String txId) {\n        int maxAttempts = 3;\n        long backoff = 100L;\n        Exception lastErr = null;\n\n        for (int attempt = 1; attempt <= maxAttempts; attempt++) {\n            try {\n                String result = gateway.settle(txId);\n                sleeper.sleep(500L);\n                return result;\n            } catch (Exception ex) {\n                lastErr = ex;\n                if (attempt < maxAttempts) {\n                    sleeper.sleep(backoff);\n                    backoff *= 2;\n                }\n            }\n        }\n        return fallback.fallback(txId, lastErr);\n    }\n}"
+        "patch": {
+          "start": 35,
+          "removed": [
+            "                return gateway.settle(txId);"
+          ],
+          "added": [
+            "                String result = gateway.settle(txId);",
+            "                sleeper.sleep(500L);",
+            "                return result;"
+          ],
+          "baseSha": "9f61740dcbaa27c1"
+        }
       },
       {
         "id": "mutant_rsc_05_fallback_on_success",
         "name": "FallbackOnSuccessMutator",
         "file": "src/main/java/com/enterprise/resilience/banking/ResilientSettlementClient.java",
         "line": 36,
-        "mutatedContent": "package com.enterprise.resilience.banking;\n\nimport java.util.Objects;\n\npublic class ResilientSettlementClient {\n\n    public interface RemoteGateway {\n        String settle(String txId);\n    }\n\n    public interface Sleeper {\n        void sleep(long millis);\n    }\n\n    public interface FallbackHandler {\n        String fallback(String txId, Exception lastError);\n    }\n\n    private final RemoteGateway gateway;\n    private final Sleeper sleeper;\n    private final FallbackHandler fallback;\n\n    public ResilientSettlementClient(RemoteGateway gateway, Sleeper sleeper, FallbackHandler fallback) {\n        this.gateway = Objects.requireNonNull(gateway);\n        this.sleeper = Objects.requireNonNull(sleeper);\n        this.fallback = Objects.requireNonNull(fallback);\n    }\n\n    public String executeWithRetry(String txId) {\n        int maxAttempts = 3;\n        long backoff = 100L;\n        Exception lastErr = null;\n\n        for (int attempt = 1; attempt <= maxAttempts; attempt++) {\n            try {\n                gateway.settle(txId);\n                return fallback.fallback(txId, null);\n            } catch (Exception ex) {\n                lastErr = ex;\n                if (attempt < maxAttempts) {\n                    sleeper.sleep(backoff);\n                    backoff *= 2;\n                }\n            }\n        }\n        return fallback.fallback(txId, lastErr);\n    }\n}"
+        "patch": {
+          "start": 35,
+          "removed": [
+            "                return gateway.settle(txId);"
+          ],
+          "added": [
+            "                gateway.settle(txId);",
+            "                return fallback.fallback(txId, null);"
+          ],
+          "baseSha": "9f61740dcbaa27c1"
+        }
       }
     ],
     "curriculumOrder": 26,
@@ -359,35 +483,80 @@
         "name": "ExpiryPlusSecondsMathMutator",
         "file": "src/main/java/com/enterprise/compliance/token/LegacyComplianceTokenService.java",
         "line": 18,
-        "mutatedContent": "package com.enterprise.compliance.token;\n\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.time.Instant;\nimport java.util.HexFormat;\nimport java.util.UUID;\n\npublic class LegacyComplianceTokenService {\n\n    public record ComplianceToken(String tokenString, String userId, Instant createdAt, Instant expiresAt) {}\n\n    public ComplianceToken generateToken(String userId) {\n        if (userId == null || userId.isBlank()) throw new IllegalArgumentException(\"User ID cannot be blank\");\n\n        UUID uuid = UUID.randomUUID();\n        Instant now = Instant.now();\n        Instant expiresAt = now.plusSeconds(300); // 1 hour validity\n\n        String raw = userId + \":\" + uuid + \":\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();\n        String hash = computeSha256(raw);\n\n        return new ComplianceToken(hash, userId, now, expiresAt);\n    }\n\n    private String computeSha256(String input) {\n        try {\n            MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");\n            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));\n            return HexFormat.of().formatHex(encoded);\n        } catch (Exception e) {\n            throw new IllegalStateException(\"Crypto failure\", e);\n        }\n    }\n}"
+        "patch": {
+          "start": 17,
+          "removed": [
+            "        Instant expiresAt = now.plusSeconds(3600); // 1 hour validity"
+          ],
+          "added": [
+            "        Instant expiresAt = now.plusSeconds(300); // 1 hour validity"
+          ],
+          "baseSha": "6d5c8311d5364b86"
+        }
       },
       {
         "id": "mutant_lct_02_omit_uuid",
         "name": "OmitUuidInHashMutator",
         "file": "src/main/java/com/enterprise/compliance/token/LegacyComplianceTokenService.java",
         "line": 20,
-        "mutatedContent": "package com.enterprise.compliance.token;\n\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.time.Instant;\nimport java.util.HexFormat;\nimport java.util.UUID;\n\npublic class LegacyComplianceTokenService {\n\n    public record ComplianceToken(String tokenString, String userId, Instant createdAt, Instant expiresAt) {}\n\n    public ComplianceToken generateToken(String userId) {\n        if (userId == null || userId.isBlank()) throw new IllegalArgumentException(\"User ID cannot be blank\");\n\n        UUID uuid = UUID.randomUUID();\n        Instant now = Instant.now();\n        Instant expiresAt = now.plusSeconds(3600); // 1 hour validity\n\n        String raw = userId + \":NO_UUID:\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();\n        String hash = computeSha256(raw);\n\n        return new ComplianceToken(hash, userId, now, expiresAt);\n    }\n\n    private String computeSha256(String input) {\n        try {\n            MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");\n            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));\n            return HexFormat.of().formatHex(encoded);\n        } catch (Exception e) {\n            throw new IllegalStateException(\"Crypto failure\", e);\n        }\n    }\n}"
+        "patch": {
+          "start": 19,
+          "removed": [
+            "        String raw = userId + \":\" + uuid + \":\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();"
+          ],
+          "added": [
+            "        String raw = userId + \":NO_UUID:\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();"
+          ],
+          "baseSha": "6d5c8311d5364b86"
+        }
       },
       {
         "id": "mutant_lct_03_epoch_now",
         "name": "InstantNowRegressedMutator",
         "file": "src/main/java/com/enterprise/compliance/token/LegacyComplianceTokenService.java",
         "line": 17,
-        "mutatedContent": "package com.enterprise.compliance.token;\n\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.time.Instant;\nimport java.util.HexFormat;\nimport java.util.UUID;\n\npublic class LegacyComplianceTokenService {\n\n    public record ComplianceToken(String tokenString, String userId, Instant createdAt, Instant expiresAt) {}\n\n    public ComplianceToken generateToken(String userId) {\n        if (userId == null || userId.isBlank()) throw new IllegalArgumentException(\"User ID cannot be blank\");\n\n        UUID uuid = UUID.randomUUID();\n        Instant now = Instant.EPOCH;\n        Instant expiresAt = now.plusSeconds(3600); // 1 hour validity\n\n        String raw = userId + \":\" + uuid + \":\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();\n        String hash = computeSha256(raw);\n\n        return new ComplianceToken(hash, userId, now, expiresAt);\n    }\n\n    private String computeSha256(String input) {\n        try {\n            MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");\n            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));\n            return HexFormat.of().formatHex(encoded);\n        } catch (Exception e) {\n            throw new IllegalStateException(\"Crypto failure\", e);\n        }\n    }\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "        Instant now = Instant.now();"
+          ],
+          "added": [
+            "        Instant now = Instant.EPOCH;"
+          ],
+          "baseSha": "6d5c8311d5364b86"
+        }
       },
       {
         "id": "mutant_lct_04_md5_hash",
         "name": "Sha256AlgorithmNegateMutator",
         "file": "src/main/java/com/enterprise/compliance/token/LegacyComplianceTokenService.java",
         "line": 28,
-        "mutatedContent": "package com.enterprise.compliance.token;\n\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.time.Instant;\nimport java.util.HexFormat;\nimport java.util.UUID;\n\npublic class LegacyComplianceTokenService {\n\n    public record ComplianceToken(String tokenString, String userId, Instant createdAt, Instant expiresAt) {}\n\n    public ComplianceToken generateToken(String userId) {\n        if (userId == null || userId.isBlank()) throw new IllegalArgumentException(\"User ID cannot be blank\");\n\n        UUID uuid = UUID.randomUUID();\n        Instant now = Instant.now();\n        Instant expiresAt = now.plusSeconds(3600); // 1 hour validity\n\n        String raw = userId + \":\" + uuid + \":\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();\n        String hash = computeSha256(raw);\n\n        return new ComplianceToken(hash, userId, now, expiresAt);\n    }\n\n    private String computeSha256(String input) {\n        try {\n            MessageDigest digest = MessageDigest.getInstance(\"MD5\");\n            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));\n            return HexFormat.of().formatHex(encoded);\n        } catch (Exception e) {\n            throw new IllegalStateException(\"Crypto failure\", e);\n        }\n    }\n}"
+        "patch": {
+          "start": 27,
+          "removed": [
+            "            MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");"
+          ],
+          "added": [
+            "            MessageDigest digest = MessageDigest.getInstance(\"MD5\");"
+          ],
+          "baseSha": "6d5c8311d5364b86"
+        }
       },
       {
         "id": "mutant_lct_05_static_leak",
         "name": "StaticLeakRiskMutator",
         "file": "src/main/java/com/enterprise/compliance/token/LegacyComplianceTokenService.java",
         "line": 16,
-        "mutatedContent": "package com.enterprise.compliance.token;\n\nimport java.nio.charset.StandardCharsets;\nimport java.security.MessageDigest;\nimport java.time.Instant;\nimport java.util.HexFormat;\nimport java.util.UUID;\n\npublic class LegacyComplianceTokenService {\n\n    public record ComplianceToken(String tokenString, String userId, Instant createdAt, Instant expiresAt) {}\n\n    public ComplianceToken generateToken(String userId) {\n        if (userId == null || userId.isBlank()) throw new IllegalArgumentException(\"User ID cannot be blank\");\n\n        UUID uuid = UUID.fromString(\"00000000-0000-0000-0000-000000000001\");\n        Instant now = Instant.now();\n        Instant expiresAt = now.plusSeconds(3600); // 1 hour validity\n\n        String raw = userId + \":\" + uuid + \":\" + now.toEpochMilli() + \":\" + expiresAt.toEpochMilli();\n        String hash = computeSha256(raw);\n\n        return new ComplianceToken(hash, userId, now, expiresAt);\n    }\n\n    private String computeSha256(String input) {\n        try {\n            MessageDigest digest = MessageDigest.getInstance(\"SHA-256\");\n            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));\n            return HexFormat.of().formatHex(encoded);\n        } catch (Exception e) {\n            throw new IllegalStateException(\"Crypto failure\", e);\n        }\n    }\n}"
+        "patch": {
+          "start": 15,
+          "removed": [
+            "        UUID uuid = UUID.randomUUID();"
+          ],
+          "added": [
+            "        UUID uuid = UUID.fromString(\"00000000-0000-0000-0000-000000000001\");"
+          ],
+          "baseSha": "6d5c8311d5364b86"
+        }
       }
     ],
     "curriculumOrder": 27,

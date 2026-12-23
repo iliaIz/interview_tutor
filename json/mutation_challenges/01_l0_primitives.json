@@ -32,7 +32,16 @@
         "description": "Замена originalPrice.subtract(discount) на originalPrice.add(discount)",
         "file": "src/main/java/com/curriculum/primitives/DiscountCalculator.java",
         "line": 14,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class DiscountCalculator {\n    private static final BigDecimal DISCOUNT_RATE = new BigDecimal(\"0.10\");\n\n    public BigDecimal applyDiscount(BigDecimal originalPrice) {\n        if (originalPrice == null || originalPrice.compareTo(BigDecimal.ZERO) < 0) {\n            throw new IllegalArgumentException(\"Price must be non-negative\");\n        }\n        BigDecimal discount = originalPrice.multiply(DISCOUNT_RATE);\n        return originalPrice.add(discount).setScale(2, RoundingMode.HALF_UP);\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "        return originalPrice.subtract(discount).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "        return originalPrice.add(discount).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "28bb78ef392415df"
+        }
       },
       {
         "id": "mutant_prim_01_return_zero",
@@ -40,7 +49,16 @@
         "description": "Возврат BigDecimal.ZERO вместо вычисленной скидки",
         "file": "src/main/java/com/curriculum/primitives/DiscountCalculator.java",
         "line": 14,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class DiscountCalculator {\n    private static final BigDecimal DISCOUNT_RATE = new BigDecimal(\"0.10\");\n\n    public BigDecimal applyDiscount(BigDecimal originalPrice) {\n        if (originalPrice == null || originalPrice.compareTo(BigDecimal.ZERO) < 0) {\n            throw new IllegalArgumentException(\"Price must be non-negative\");\n        }\n        BigDecimal discount = originalPrice.multiply(DISCOUNT_RATE);\n        return BigDecimal.ZERO;\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "        return originalPrice.subtract(discount).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "        return BigDecimal.ZERO;"
+          ],
+          "baseSha": "28bb78ef392415df"
+        }
       }
     ],
     "curriculumOrder": 1,
@@ -87,7 +105,16 @@
         "description": "Выброс исключения с пустой строкой в сообщении",
         "file": "src/main/java/com/curriculum/primitives/UserValidator.java",
         "line": 6,
-        "mutatedContent": "package com.curriculum.primitives;\n\npublic class UserValidator {\n    public void validateUsername(String username) {\n        if (username == null || username.trim().isEmpty()) {\n            throw new IllegalArgumentException(\"\");\n        }\n        if (username.length() < 3) {\n            throw new IllegalArgumentException(\"Username is too short (min 3 chars)\");\n        }\n    }\n}"
+        "patch": {
+          "start": 5,
+          "removed": [
+            "            throw new IllegalArgumentException(\"Username must not be empty\");"
+          ],
+          "added": [
+            "            throw new IllegalArgumentException(\"\");"
+          ],
+          "baseSha": "b32c5d09b963a61a"
+        }
       },
       {
         "id": "mutant_prim_02_wrong_type",
@@ -95,7 +122,16 @@
         "description": "Выброс IllegalStateException вместо IllegalArgumentException",
         "file": "src/main/java/com/curriculum/primitives/UserValidator.java",
         "line": 9,
-        "mutatedContent": "package com.curriculum.primitives;\n\npublic class UserValidator {\n    public void validateUsername(String username) {\n        if (username == null || username.trim().isEmpty()) {\n            throw new IllegalArgumentException(\"Username must not be empty\");\n        }\n        if (username.length() < 3) {\n            throw new IllegalStateException(\"Username is too short (min 3 chars)\");\n        }\n    }\n}"
+        "patch": {
+          "start": 8,
+          "removed": [
+            "            throw new IllegalArgumentException(\"Username is too short (min 3 chars)\");"
+          ],
+          "added": [
+            "            throw new IllegalStateException(\"Username is too short (min 3 chars)\");"
+          ],
+          "baseSha": "b32c5d09b963a61a"
+        }
       }
     ],
     "curriculumOrder": 2,
@@ -142,7 +178,16 @@
         "description": "Замена amount.compareTo(TIER_THRESHOLD) > 0 на >= 0",
         "file": "src/main/java/com/curriculum/primitives/TieredFeeCalculator.java",
         "line": 14,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class TieredFeeCalculator {\n    public static final BigDecimal TIER_THRESHOLD = new BigDecimal(\"1000.00\");\n    private static final BigDecimal STANDARD_FEE = new BigDecimal(\"0.01\");\n    private static final BigDecimal PREMIUM_FEE = new BigDecimal(\"0.02\");\n\n    public BigDecimal calculateFee(BigDecimal amount) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) < 0) {\n            throw new IllegalArgumentException(\"Amount must not be negative\");\n        }\n        // Граница: строго больше 1000.00 -> 2%, иначе 1%\n        if (amount.compareTo(TIER_THRESHOLD) >= 0) {\n            return amount.multiply(PREMIUM_FEE).setScale(2, RoundingMode.HALF_UP);\n        }\n        return amount.multiply(STANDARD_FEE).setScale(2, RoundingMode.HALF_UP);\n    }\n}"
+        "patch": {
+          "start": 15,
+          "removed": [
+            "        if (amount.compareTo(TIER_THRESHOLD) > 0) {"
+          ],
+          "added": [
+            "        if (amount.compareTo(TIER_THRESHOLD) >= 0) {"
+          ],
+          "baseSha": "848d836495af39ca"
+        }
       },
       {
         "id": "mutant_prim_03_fee_rate",
@@ -150,7 +195,16 @@
         "description": "Использование PREMIUM_FEE = 0.05 вместо 0.02",
         "file": "src/main/java/com/curriculum/primitives/TieredFeeCalculator.java",
         "line": 15,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class TieredFeeCalculator {\n    public static final BigDecimal TIER_THRESHOLD = new BigDecimal(\"1000.00\");\n    private static final BigDecimal STANDARD_FEE = new BigDecimal(\"0.01\");\n    private static final BigDecimal PREMIUM_FEE = new BigDecimal(\"0.02\");\n\n    public BigDecimal calculateFee(BigDecimal amount) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) < 0) {\n            throw new IllegalArgumentException(\"Amount must not be negative\");\n        }\n        // Граница: строго больше 1000.00 -> 2%, иначе 1%\n        if (amount.compareTo(TIER_THRESHOLD) > 0) {\n            return amount.multiply(new BigDecimal(\"0.05\")).setScale(2, RoundingMode.HALF_UP);\n        }\n        return amount.multiply(STANDARD_FEE).setScale(2, RoundingMode.HALF_UP);\n    }\n}"
+        "patch": {
+          "start": 16,
+          "removed": [
+            "            return amount.multiply(PREMIUM_FEE).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "            return amount.multiply(new BigDecimal(\"0.05\")).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "848d836495af39ca"
+        }
       }
     ],
     "curriculumOrder": 3,
@@ -203,7 +257,17 @@
         "description": "Удаление вызова sendWelcomeEmail",
         "file": "src/main/java/com/curriculum/primitives/RegistrationService.java",
         "line": 15,
-        "mutatedContent": "package com.curriculum.primitives;\n\npublic class RegistrationService {\n    private final NotificationClient notificationClient;\n\n    public RegistrationService(NotificationClient notificationClient) {\n        this.notificationClient = notificationClient;\n    }\n\n    public void registerUser(String email) {\n        if (email == null || !email.contains(\"@\")) {\n            throw new IllegalArgumentException(\"Invalid email\");\n        }\n        // notificationClient.sendWelcomeEmail(email) удален\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "        // Побочный эффект: отправка письма",
+            "        notificationClient.sendWelcomeEmail(email);"
+          ],
+          "added": [
+            "        // notificationClient.sendWelcomeEmail(email) удален"
+          ],
+          "baseSha": "8a555d44c792e608"
+        }
       },
       {
         "id": "mutant_prim_04_send_always",
@@ -211,7 +275,23 @@
         "description": "Отправка нотификации до валидации",
         "file": "src/main/java/com/curriculum/primitives/RegistrationService.java",
         "line": 12,
-        "mutatedContent": "package com.curriculum.primitives;\n\npublic class RegistrationService {\n    private final NotificationClient notificationClient;\n\n    public RegistrationService(NotificationClient notificationClient) {\n        this.notificationClient = notificationClient;\n    }\n\n    public void registerUser(String email) {\n        notificationClient.sendWelcomeEmail(email);\n        if (email == null || !email.contains(\"@\")) {\n            throw new IllegalArgumentException(\"Invalid email\");\n        }\n    }\n}"
+        "patch": {
+          "start": 10,
+          "removed": [
+            "        if (email == null || !email.contains(\"@\")) {",
+            "            throw new IllegalArgumentException(\"Invalid email\");",
+            "        }",
+            "        // Побочный эффект: отправка письма",
+            "        notificationClient.sendWelcomeEmail(email);"
+          ],
+          "added": [
+            "        notificationClient.sendWelcomeEmail(email);",
+            "        if (email == null || !email.contains(\"@\")) {",
+            "            throw new IllegalArgumentException(\"Invalid email\");",
+            "        }"
+          ],
+          "baseSha": "8a555d44c792e608"
+        }
       }
     ],
     "curriculumOrder": 4,
@@ -270,7 +350,16 @@
         "description": "Передача BigDecimal.ZERO вместо фактической суммы",
         "file": "src/main/java/com/curriculum/primitives/OrderDispatcher.java",
         "line": 14,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\n\npublic class OrderDispatcher {\n    private final EventBus eventBus;\n\n    public OrderDispatcher(EventBus eventBus) {\n        this.eventBus = eventBus;\n    }\n\n    public void dispatch(String orderId, BigDecimal amount) {\n        String routingKey = \"orders.finance\";\n        OrderEvent event = new OrderEvent(orderId, BigDecimal.ZERO, routingKey);\n        eventBus.publish(event);\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "        OrderEvent event = new OrderEvent(orderId, amount, routingKey);"
+          ],
+          "added": [
+            "        OrderEvent event = new OrderEvent(orderId, BigDecimal.ZERO, routingKey);"
+          ],
+          "baseSha": "d20f8a8f22286bba"
+        }
       },
       {
         "id": "mutant_prim_05_wrong_route",
@@ -278,7 +367,16 @@
         "description": "Подмена routingKey на orders.default",
         "file": "src/main/java/com/curriculum/primitives/OrderDispatcher.java",
         "line": 13,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.math.BigDecimal;\n\npublic class OrderDispatcher {\n    private final EventBus eventBus;\n\n    public OrderDispatcher(EventBus eventBus) {\n        this.eventBus = eventBus;\n    }\n\n    public void dispatch(String orderId, BigDecimal amount) {\n        String routingKey = \"orders.default\";\n        OrderEvent event = new OrderEvent(orderId, amount, routingKey);\n        eventBus.publish(event);\n    }\n}"
+        "patch": {
+          "start": 12,
+          "removed": [
+            "        String routingKey = \"orders.finance\";"
+          ],
+          "added": [
+            "        String routingKey = \"orders.default\";"
+          ],
+          "baseSha": "d20f8a8f22286bba"
+        }
       }
     ],
     "curriculumOrder": 5,
@@ -325,7 +423,16 @@
         "description": "Замена isAfter на isBefore в проверке экспирации",
         "file": "src/main/java/com/curriculum/primitives/SessionTokenService.java",
         "line": 17,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\n\npublic class SessionTokenService {\n    public static final Duration TTL = Duration.ofMinutes(15);\n    private final Clock clock;\n\n    public SessionTokenService(Clock clock) {\n        this.clock = clock;\n    }\n\n    public boolean isTokenExpired(Instant createdAt) {\n        Instant expiresAt = createdAt.plus(TTL);\n        // Просрочен, если текущее время строго позже expiresAt\n        return clock.instant().isBefore(expiresAt);\n    }\n}"
+        "patch": {
+          "start": 17,
+          "removed": [
+            "        return clock.instant().isAfter(expiresAt);"
+          ],
+          "added": [
+            "        return clock.instant().isBefore(expiresAt);"
+          ],
+          "baseSha": "855f5ea6c8a247d4"
+        }
       },
       {
         "id": "mutant_prim_06_short_ttl",
@@ -333,7 +440,16 @@
         "description": "Уменьшение TTL до 5 минут",
         "file": "src/main/java/com/curriculum/primitives/SessionTokenService.java",
         "line": 8,
-        "mutatedContent": "package com.curriculum.primitives;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\n\npublic class SessionTokenService {\n    public static final Duration TTL = Duration.ofMinutes(5);\n    private final Clock clock;\n\n    public SessionTokenService(Clock clock) {\n        this.clock = clock;\n    }\n\n    public boolean isTokenExpired(Instant createdAt) {\n        Instant expiresAt = createdAt.plus(TTL);\n        // Просрочен, если текущее время строго позже expiresAt\n        return clock.instant().isAfter(expiresAt);\n    }\n}"
+        "patch": {
+          "start": 7,
+          "removed": [
+            "    public static final Duration TTL = Duration.ofMinutes(15);"
+          ],
+          "added": [
+            "    public static final Duration TTL = Duration.ofMinutes(5);"
+          ],
+          "baseSha": "855f5ea6c8a247d4"
+        }
       }
     ],
     "curriculumOrder": 6,

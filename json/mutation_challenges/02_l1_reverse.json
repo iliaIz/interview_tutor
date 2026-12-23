@@ -85,7 +85,17 @@
         "description": "Замена remaining.compareTo(ZERO) < 0 на <= 0",
         "file": "src/main/java/com/curriculum/reverse/CreditService.java",
         "line": 9,
-        "mutatedContent": "package com.curriculum.reverse;\n\nimport java.math.BigDecimal;\n\npublic class CreditService {\n    public boolean canWithdraw(BigDecimal currentBalance, BigDecimal amount) {\n        BigDecimal remaining = currentBalance.subtract(amount);\n        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {\n            return false;\n        }\n        return true;\n    }\n}"
+        "patch": {
+          "start": 7,
+          "removed": [
+            "        // Разрешено, если остаток строго >= 0.00 (т.е. remaining < 0 запрещено)",
+            "        if (remaining.compareTo(BigDecimal.ZERO) < 0) {"
+          ],
+          "added": [
+            "        if (remaining.compareTo(BigDecimal.ZERO) <= 0) {"
+          ],
+          "baseSha": "8fb79c8ca1b6b826"
+        }
       }
     ],
     "curriculumOrder": 8,
@@ -138,7 +148,16 @@
         "description": "Подмена ставки НДС в TaxHelper",
         "file": "src/main/java/com/curriculum/reverse/TaxHelper.java",
         "line": 8,
-        "mutatedContent": "package com.curriculum.reverse;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class TaxHelper {\n    public BigDecimal calculateVat(BigDecimal amount) {\n        return amount.multiply(new BigDecimal(\"0.10\")).setScale(2, RoundingMode.HALF_UP);\n    }\n}"
+        "patch": {
+          "start": 7,
+          "removed": [
+            "        return amount.multiply(new BigDecimal(\"0.20\")).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "added": [
+            "        return amount.multiply(new BigDecimal(\"0.10\")).setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "829981cea8675fe1"
+        }
       }
     ],
     "curriculumOrder": 9,
@@ -185,7 +204,16 @@
         "description": "Удаление ready.set(true) в асинхронном потоке",
         "file": "src/main/java/com/curriculum/reverse/AsyncWorker.java",
         "line": 14,
-        "mutatedContent": "package com.curriculum.reverse;\n\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class AsyncWorker {\n    private final AtomicBoolean ready = new AtomicBoolean(false);\n\n    public void triggerWork() {\n        Thread.ofVirtual().start(() -> {\n            try {\n                Thread.sleep(10);\n            } catch (InterruptedException ignored) {}\n            // ready.set(true) удален\n        });\n    }\n\n    public boolean isReady() {\n        return ready.get();\n    }\n}"
+        "patch": {
+          "start": 12,
+          "removed": [
+            "            ready.set(true);"
+          ],
+          "added": [
+            "            // ready.set(true) удален"
+          ],
+          "baseSha": "2770aa82ad4d2d12"
+        }
       }
     ],
     "curriculumOrder": 10,
@@ -238,7 +266,16 @@
         "description": "Удаление записи в аудит-лог",
         "file": "src/main/java/com/curriculum/reverse/SecurityManager.java",
         "line": 11,
-        "mutatedContent": "package com.curriculum.reverse;\n\npublic class SecurityManager {\n    private final AuditService auditService;\n\n    public SecurityManager(AuditService auditService) {\n        this.auditService = auditService;\n    }\n\n    public String lockAccount(String accountId, String reason) {\n        // auditService.logSecurityEvent удален\n        return \"LOCKED\";\n    }\n}"
+        "patch": {
+          "start": 10,
+          "removed": [
+            "        auditService.logSecurityEvent(accountId, \"ACCOUNT_LOCKED: \" + reason);"
+          ],
+          "added": [
+            "        // auditService.logSecurityEvent удален"
+          ],
+          "baseSha": "b589ce3e5f859fc0"
+        }
       }
     ],
     "curriculumOrder": 11,

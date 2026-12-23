@@ -37,7 +37,11 @@ const {
   loadEvaluationBaseline,
   validateGoldenGateSummaryAgainstBaseline
 } = require('./golden_gate_baseline');
-const { migrateMutant, writeMigratedShards } = require('./mutation_representation_tooling');
+const {
+  migrateMutant,
+  planCatalogMigration,
+  writeMigratedShards
+} = require('./mutation_representation_tooling');
 
 function sha256File(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
@@ -97,12 +101,13 @@ function verifyGoldenHandoff() {
   };
 }
 
-function verifyToolingGuards(plan) {
+function verifyToolingGuards() {
   const failures = [];
   const checks = {
     strictRuleSyntheticPatch: false,
     strictRuleSyntheticFull: false,
     strictRuleDeterministic: false,
+    syntheticRoundTripExact: false,
     guardedRefusal: false,
     unresolvedPlanRefused: false,
     readbackShardsExact: false,
@@ -126,27 +131,50 @@ function verifyToolingGuards(plan) {
       longA.chosenRepresentation === longB.chosenRepresentation;
     const shortBase = 'class Tiny { int x = 1; }';
     const shortMutated = 'class Tiny { int x = 2; }';
-    const shortResult = migrateMutant(
-      { id: 'synthetic_short', file: 'Tiny.java', mutatedContent: shortMutated },
-      shortBase,
-      'synthetic-short'
-    );
+    const shortMutant = { id: 'synthetic_short', file: 'Tiny.java', mutatedContent: shortMutated };
+    const shortResult = migrateMutant(shortMutant, shortBase, 'synthetic-short');
     checks.strictRuleSyntheticFull =
       shortResult.chosenRepresentation === 'full' && shortResult.patchBytes >= shortResult.fullBytes;
     if (!checks.strictRuleSyntheticPatch) failures.push('synthetic strict break-even did not choose patch');
     if (!checks.strictRuleSyntheticFull) failures.push('synthetic strict break-even did not choose full');
     if (!checks.strictRuleDeterministic) failures.push('synthetic migration is not deterministic');
 
+    const syntheticParsed = [{
+      id: 'synthetic_kata',
+      workspaceFiles: [
+        { path: 'Synthetic.java', content: longBase },
+        { path: 'Tiny.java', content: shortBase }
+      ],
+      mutants: [longMutant, shortMutant]
+    }];
+    const rawText = `${JSON.stringify(syntheticParsed, null, 2).replace(/\n/g, '\r\n')}\r\n`;
+    const syntheticPlan = planCatalogMigration([{
+      name: 'synthetic_shard.json',
+      rawText,
+      rawBytes: Buffer.byteLength(rawText, 'utf8'),
+      parsed: syntheticParsed
+    }]);
+    const syntheticShard = syntheticPlan.shards[0];
+    checks.syntheticRoundTripExact = Boolean(
+      syntheticPlan.failures.length === 0 &&
+      syntheticShard.changed &&
+      syntheticShard.roundTripExact &&
+      syntheticShard.newlineStyle === 'crlf' &&
+      syntheticShard.serialized.endsWith('\r\n') &&
+      !syntheticShard.serialized.replace(/\r\n/g, '').includes('\n')
+    );
+    if (!checks.syntheticRoundTripExact) {
+      failures.push('synthetic CRLF shard round-trip/newline preservation failed');
+    }
+
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mutant-migration-guard-'));
     try {
-      const firstChanged = plan.shards.find((shard) => shard.changed);
-      if (!firstChanged) throw new Error('migration plan has no changed shard to guard-test');
-      const targetPath = path.join(tempDir, firstChanged.name);
-      fs.writeFileSync(targetPath, firstChanged.originalRawText, 'utf8');
+      const targetPath = path.join(tempDir, syntheticShard.name);
+      fs.writeFileSync(targetPath, syntheticShard.originalRawText, 'utf8');
       const originalHash = sha256File(targetPath);
       let refusalMessage = null;
       try {
-        writeMigratedShards(plan, { ok: false }, tempDir);
+        writeMigratedShards(syntheticPlan, { ok: false }, tempDir);
       } catch (err) {
         refusalMessage = err.message;
       }
@@ -158,7 +186,11 @@ function verifyToolingGuards(plan) {
 
       let unresolvedMessage = null;
       try {
-        writeMigratedShards({ ...plan, failures: ['synthetic unresolved failure'] }, { ok: true }, tempDir);
+        writeMigratedShards(
+          { ...syntheticPlan, failures: ['synthetic unresolved failure'] },
+          { ok: true },
+          tempDir
+        );
       } catch (err) {
         unresolvedMessage = err.message;
       }
@@ -168,39 +200,31 @@ function verifyToolingGuards(plan) {
       );
       if (!checks.unresolvedPlanRefused) failures.push('writeMigratedShards did not refuse plan failures');
 
-      const written = writeMigratedShards(plan, { ok: true }, tempDir);
-      const expectedChanged = plan.shards.filter((shard) => shard.changed).map((shard) => shard.name);
+      const written = writeMigratedShards(syntheticPlan, { ok: true }, tempDir);
       checks.readbackShardsExact =
-        written.length === expectedChanged.length &&
-        expectedChanged.every((name) => {
-          const shard = plan.shards.find((item) => item.name === name);
-          return fs.readFileSync(path.join(tempDir, name), 'utf8') === shard.serialized;
-        });
+        written.length === 1 &&
+        written[0] === syntheticShard.name &&
+        fs.readFileSync(targetPath, 'utf8') === syntheticShard.serialized;
       if (!checks.readbackShardsExact) failures.push('temp-dir migrated shard readback differs from plan');
 
       const parsedMutants = new Map();
-      for (const shard of plan.shards) {
-        const target = path.join(tempDir, shard.name);
-        const parsed = fs.existsSync(target)
-          ? JSON.parse(fs.readFileSync(target, 'utf8'))
-          : shard.parsed;
-        for (const kata of parsed) {
-          for (const mutant of kata.mutants || []) {
-            parsedMutants.set(`${kata.id}::${mutant.id}`, mutant);
-          }
+      const parsed = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+      for (const kata of parsed) {
+        for (const mutant of kata.mutants || []) {
+          parsedMutants.set(`${kata.id}::${mutant.id}`, mutant);
         }
       }
       let readbackLossless = 0;
-      for (const entry of plan.entries) {
+      for (const entry of syntheticPlan.entries) {
         const mutant = parsedMutants.get(`${entry.kataId}::${entry.mutantId}`);
         const validation = mutant ? validateMutantRepresentation(mutant) : { ok: false };
         if (!validation.ok) continue;
         const decoded = reconstructMutantContent(entry.base, mutant);
         if (decoded.ok && decoded.content === entry.canonicalContent) readbackLossless++;
       }
-      checks.readbackLossless = readbackLossless === plan.entries.length;
+      checks.readbackLossless = readbackLossless === syntheticPlan.entries.length;
       if (!checks.readbackLossless) {
-        failures.push(`temp-dir migrated readback lossless ${readbackLossless}/${plan.entries.length}`);
+        failures.push(`temp-dir migrated readback lossless ${readbackLossless}/${syntheticPlan.entries.length}`);
       }
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
@@ -221,7 +245,7 @@ async function runRepresentationGate() {
   const golden = verifyGoldenHandoff();
   const negatives = await verifyNegativeControls(inputs.plan.entries);
   const scannerAst = await verifyScannerAstEquivalence(inputs.katas, inputs.plan.entries);
-  const tooling = verifyToolingGuards(inputs.plan);
+  const tooling = verifyToolingGuards();
   const afterHashes = hashCatalogShards(inputs.shardDir, inputs.shardNames);
   const hashes = compareCatalogHashes(beforeHashes, afterHashes);
 
@@ -254,7 +278,7 @@ async function runRepresentationGate() {
 
   const summary = {
     schemaVersion: 1,
-    spec: '77 §4.6 / T24 #316 cutover proof gate',
+    spec: '77 §4.6 / T25 #317 migrated-catalog cutover proof gate',
     measuredCommit: process.env.GITHUB_SHA || null,
     runId: process.env.GITHUB_RUN_ID || null,
     compactFormat: 'line-hunk-v1: patch { start, removed[], added[], baseSha=sha256(base)[:16] } + strict per-mutant break-even (full fallback)',
@@ -271,7 +295,7 @@ async function runRepresentationGate() {
     apply: latency,
     breakEven: {
       rule: 'chosen=patch iff JSON.stringify(compactMutant) bytes < JSON.stringify(fullMutant) bytes; otherwise full',
-      actualBaseline: { full: catalog.totals.actualFull, patch: catalog.totals.actualPatch },
+      actualMigrated: { full: catalog.totals.actualFull, patch: catalog.totals.actualPatch },
       planned: {
         patchChosen: catalog.totals.patchChosen,
         fullChosen: catalog.totals.fullChosen,

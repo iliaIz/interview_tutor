@@ -27,6 +27,11 @@ const serializedBytes = (value) => Buffer.byteLength(JSON.stringify(value), 'utf
 const isFullUnit = (content) =>
   ['class ', 'interface ', 'record ', 'enum '].some((keyword) => content.includes(keyword));
 
+function serializeShard(value, newline, trailingNewline) {
+  const pretty = JSON.stringify(value, null, 2).replace(/\n/g, newline);
+  return trailingNewline ? pretty + newline : pretty;
+}
+
 /** Single-hunk line patch: keep common prefix/suffix lines, store the differing line slice. */
 function buildPatch(base, mutated) {
   const baseLines = base.split('\n');
@@ -165,15 +170,27 @@ function planCatalogMigration(shards) {
 
   for (const shard of shards) {
     const shardEntries = [];
-    const migratedParsed = shard.parsed.map((kata) => {
-      if (!Array.isArray(kata.mutants)) return kata;
+    const newline = shard.rawText.includes('\r\n') ? '\r\n' : '\n';
+    const trailingNewline = shard.rawText.endsWith('\n');
+    const migratedParsed = [];
+    const fullParsed = [];
+    for (const kata of shard.parsed) {
+      if (!Array.isArray(kata.mutants)) {
+        migratedParsed.push(kata);
+        fullParsed.push(kata);
+        continue;
+      }
       const baseByFile = new Map((kata.workspaceFiles || []).map((f) => [f.path, f.content]));
-      const mutants = kata.mutants.map((mutant) => {
+      const chosenMutants = [];
+      const fullMutants = [];
+      for (const mutant of kata.mutants) {
         const label = `${shard.name}::${kata.id}/${mutant.id}`;
         const base = baseByFile.get(mutant.file);
         if (typeof base !== 'string') {
           failures.push(`${label}: target file ${mutant.file} missing from workspaceFiles`);
-          return mutant;
+          chosenMutants.push(mutant);
+          fullMutants.push(mutant);
+          continue;
         }
         try {
           const entry = migrateMutant(mutant, base, label);
@@ -182,37 +199,42 @@ function planCatalogMigration(shards) {
           entry.base = base;
           shardEntries.push(entry);
           allEntries.push(entry);
-          return entry.chosenMutant;
+          chosenMutants.push(entry.chosenMutant);
+          fullMutants.push(entry.fullMutant);
         } catch (err) {
           failures.push(err.message);
-          return mutant;
+          chosenMutants.push(mutant);
+          fullMutants.push(mutant);
         }
-      });
-      return { ...kata, mutants };
-    });
-
-    const nl = shard.rawText.endsWith('\n') ? '\n' : '';
-    const fullReserialized = JSON.stringify(shard.parsed, null, 2) + nl;
-    const migratedSerialized = JSON.stringify(migratedParsed, null, 2) + nl;
+      }
+      migratedParsed.push({ ...kata, mutants: chosenMutants });
+      fullParsed.push({ ...kata, mutants: fullMutants });
+    }
+    const rawReserialized = serializeShard(shard.parsed, newline, trailingNewline);
+    const fullReserialized = serializeShard(fullParsed, newline, trailingNewline);
+    const migratedSerialized = serializeShard(migratedParsed, newline, trailingNewline);
     const fullOutBytes = Buffer.byteLength(fullReserialized, 'utf8');
     const migratedOutBytes = Buffer.byteLength(migratedSerialized, 'utf8');
-    const migratedBytes = shard.rawBytes + (migratedOutBytes - fullOutBytes);
     const fullMutantsBytes = shardEntries.reduce((sum, e) => sum + e.fullBytes, 0);
     const migratedMutantsBytes = shardEntries.reduce((sum, e) => sum + e.chosenBytes, 0);
     const compactCandidateMutantsBytes = shardEntries.reduce((sum, e) => sum + e.patchBytes, 0);
     plannedShards.push({
       name: shard.name,
       parsed: migratedParsed,
+      fullParsed,
       serialized: migratedSerialized,
+      fullSerialized: fullReserialized,
       originalRawText: shard.rawText,
       changed: migratedSerialized !== shard.rawText,
-      fullBytes: shard.rawBytes,
-      migratedBytes,
-      roundTripExact: fullReserialized === shard.rawText,
+      fullBytes: fullOutBytes,
+      migratedBytes: migratedOutBytes,
+      actualRawBytes: shard.rawBytes,
+      roundTripExact: rawReserialized === shard.rawText,
+      newlineStyle: newline === '\r\n' ? 'crlf' : 'lf',
       fullMutantsBytes,
       migratedMutantsBytes,
       compactCandidateMutantsBytes,
-      savedPct: shard.rawBytes > 0 ? Number((((shard.rawBytes - migratedBytes) / shard.rawBytes) * 100).toFixed(1)) : 0,
+      savedPct: fullOutBytes > 0 ? Number((((fullOutBytes - migratedOutBytes) / fullOutBytes) * 100).toFixed(1)) : 0,
       katas: shard.parsed.length,
       mutants: shardEntries.length,
       patchChosen: shardEntries.filter((e) => e.chosenRepresentation === 'patch').length,

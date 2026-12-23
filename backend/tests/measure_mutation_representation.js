@@ -29,7 +29,7 @@ function printSummary(summary) {
   const shardBytes = summary.shardBytes;
 
   console.log('========================================================================');
-  console.log('MUTANT REPRESENTATION CUTOVER PROOF GATE (Spec 77 §4.6 / T24 #316)');
+  console.log('MUTANT REPRESENTATION CUTOVER PROOF GATE (Spec 77 §4.6 / T25 #317)');
   console.log('========================================================================');
   console.log(
     `measuredCommit=${summary.measuredCommit} runId=${summary.runId} ` +
@@ -57,14 +57,14 @@ function printSummary(summary) {
   );
   console.log(
     `Break-even: patch=${summary.breakEven.planned.patchChosen} ` +
-    `full=${summary.breakEven.planned.fullChosen} | baseline actual ` +
-    `full=${summary.breakEven.actualBaseline.full} patch=${summary.breakEven.actualBaseline.patch}`
+    `full=${summary.breakEven.planned.fullChosen} | migrated actual ` +
+    `full=${summary.breakEven.actualMigrated.full} patch=${summary.breakEven.actualMigrated.patch}`
   );
   const reverse = summary.breakEven.reverseShard;
   if (reverse) {
     console.log(
-      `02_l1_reverse.json: baseline actualFull=${reverse.baselineActualFull}/${reverse.mutants}; ` +
-      `strict per-mutant rule plan patch=${reverse.strictRulePatchChosen} ` +
+      `02_l1_reverse.json: actualFull=${reverse.actualFull}/${reverse.mutants} ` +
+      `actualPatch=${reverse.actualPatch}; strict plan patch=${reverse.strictRulePatchChosen} ` +
       `full=${reverse.strictRuleFullChosen}`
     );
   }
@@ -105,6 +105,7 @@ function printSummary(summary) {
     `Tooling: strictPatch=${proofs.toolingChecks.strictRuleSyntheticPatch} ` +
     `strictFull=${proofs.toolingChecks.strictRuleSyntheticFull} ` +
     `deterministic=${proofs.toolingChecks.strictRuleDeterministic} ` +
+    `syntheticRoundTrip=${proofs.toolingChecks.syntheticRoundTripExact} ` +
     `guardRefusal=${proofs.toolingChecks.guardedRefusal} ` +
     `readbackExact=${proofs.toolingChecks.readbackShardsExact} ` +
     `readbackLossless=${proofs.toolingChecks.readbackLossless} ` +

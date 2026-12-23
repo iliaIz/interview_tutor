@@ -32,35 +32,87 @@
         "name": "PrematureSettledStatusMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 33,
-        "mutatedContent": "package com.enterprise.concurrency.polling;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicReference;\n\npublic class PaymentAggregationService {\n\n    public enum BatchStatus { COLLECTING, PENDING_SETTLEMENT, SETTLED }\n    public record BatchState(String batchId, BigDecimal totalAmount, BatchStatus status) {}\n\n    private final AtomicReference<BatchState> state;\n    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();\n\n    public PaymentAggregationService(String batchId) {\n        this.state = new AtomicReference<>(new BatchState(batchId, BigDecimal.ZERO, BatchStatus.COLLECTING));\n    }\n\n    public synchronized void addPayment(BigDecimal amount) {\n        Objects.requireNonNull(amount);\n        BatchState cur = state.get();\n        state.set(new BatchState(cur.batchId(), cur.totalAmount().add(amount), cur.status()));\n    }\n\n    public void triggerAsyncSettlement(long delayMs) {\n        // MUTANT: settles immediately, skipping PENDING_SETTLEMENT and the async delay\n        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));\n    }\n\n    public BatchState getState() { return state.get(); }\n    public void shutdown() { scheduler.shutdown(); }\n}"
+        "patch": {
+          "start": 26,
+          "removed": [
+            "        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.PENDING_SETTLEMENT));",
+            "        scheduler.schedule(() -> {",
+            "            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));",
+            "        }, delayMs, TimeUnit.MILLISECONDS);"
+          ],
+          "added": [
+            "        // MUTANT: settles immediately, skipping PENDING_SETTLEMENT and the async delay",
+            "        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));"
+          ],
+          "baseSha": "4fa0d8f534431f65"
+        }
       },
       {
         "id": "mutant_pas_02_delay_math",
         "name": "DelayCalculationMathMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 36,
-        "mutatedContent": "package com.enterprise.concurrency.polling;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicReference;\n\npublic class PaymentAggregationService {\n\n    public enum BatchStatus { COLLECTING, PENDING_SETTLEMENT, SETTLED }\n    public record BatchState(String batchId, BigDecimal totalAmount, BatchStatus status) {}\n\n    private final AtomicReference<BatchState> state;\n    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();\n\n    public PaymentAggregationService(String batchId) {\n        this.state = new AtomicReference<>(new BatchState(batchId, BigDecimal.ZERO, BatchStatus.COLLECTING));\n    }\n\n    public synchronized void addPayment(BigDecimal amount) {\n        Objects.requireNonNull(amount);\n        BatchState cur = state.get();\n        state.set(new BatchState(cur.batchId(), cur.totalAmount().add(amount), cur.status()));\n    }\n\n    public void triggerAsyncSettlement(long delayMs) {\n        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.PENDING_SETTLEMENT));\n        scheduler.schedule(() -> {\n            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));\n        }, delayMs * 100, TimeUnit.MILLISECONDS); // MUTANT: 100x delay overflows the polling window\n    }\n\n    public BatchState getState() { return state.get(); }\n    public void shutdown() { scheduler.shutdown(); }\n}"
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        }, delayMs, TimeUnit.MILLISECONDS);"
+          ],
+          "added": [
+            "        }, delayMs * 100, TimeUnit.MILLISECONDS); // MUTANT: 100x delay overflows the polling window"
+          ],
+          "baseSha": "4fa0d8f534431f65"
+        }
       },
       {
         "id": "mutant_pas_03_status_regression",
         "name": "StatusRegressionMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 37,
-        "mutatedContent": "package com.enterprise.concurrency.polling;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicReference;\n\npublic class PaymentAggregationService {\n\n    public enum BatchStatus { COLLECTING, PENDING_SETTLEMENT, SETTLED }\n    public record BatchState(String batchId, BigDecimal totalAmount, BatchStatus status) {}\n\n    private final AtomicReference<BatchState> state;\n    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();\n\n    public PaymentAggregationService(String batchId) {\n        this.state = new AtomicReference<>(new BatchState(batchId, BigDecimal.ZERO, BatchStatus.COLLECTING));\n    }\n\n    public synchronized void addPayment(BigDecimal amount) {\n        Objects.requireNonNull(amount);\n        BatchState cur = state.get();\n        state.set(new BatchState(cur.batchId(), cur.totalAmount().add(amount), cur.status()));\n    }\n\n    public void triggerAsyncSettlement(long delayMs) {\n        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.PENDING_SETTLEMENT));\n        scheduler.schedule(() -> {\n            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));\n            // MUTANT: status regresses to COLLECTING right after settling\n            try { Thread.sleep(30); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }\n            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.COLLECTING));\n        }, delayMs, TimeUnit.MILLISECONDS);\n    }\n\n    public BatchState getState() { return state.get(); }\n    public void shutdown() { scheduler.shutdown(); }\n}"
+        "patch": {
+          "start": 29,
+          "removed": [],
+          "added": [
+            "            // MUTANT: status regresses to COLLECTING right after settling",
+            "            try { Thread.sleep(30); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }",
+            "            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.COLLECTING));"
+          ],
+          "baseSha": "4fa0d8f534431f65"
+        }
       },
       {
         "id": "mutant_pas_04_omit_settled",
         "name": "OmitTerminalSettledStateMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 37,
-        "mutatedContent": "package com.enterprise.concurrency.polling;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicReference;\n\npublic class PaymentAggregationService {\n\n    public enum BatchStatus { COLLECTING, PENDING_SETTLEMENT, SETTLED }\n    public record BatchState(String batchId, BigDecimal totalAmount, BatchStatus status) {}\n\n    private final AtomicReference<BatchState> state;\n    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();\n\n    public PaymentAggregationService(String batchId) {\n        this.state = new AtomicReference<>(new BatchState(batchId, BigDecimal.ZERO, BatchStatus.COLLECTING));\n    }\n\n    public synchronized void addPayment(BigDecimal amount) {\n        Objects.requireNonNull(amount);\n        BatchState cur = state.get();\n        state.set(new BatchState(cur.batchId(), cur.totalAmount().add(amount), cur.status()));\n    }\n\n    public void triggerAsyncSettlement(long delayMs) {\n        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.PENDING_SETTLEMENT));\n        // MUTANT: never schedules the terminal SETTLED transition\n    }\n\n    public BatchState getState() { return state.get(); }\n    public void shutdown() { scheduler.shutdown(); }\n}"
+        "patch": {
+          "start": 27,
+          "removed": [
+            "        scheduler.schedule(() -> {",
+            "            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));",
+            "        }, delayMs, TimeUnit.MILLISECONDS);"
+          ],
+          "added": [
+            "        // MUTANT: never schedules the terminal SETTLED transition"
+          ],
+          "baseSha": "4fa0d8f534431f65"
+        }
       },
       {
         "id": "mutant_pas_05_amount_math",
         "name": "ConcurrentAmountMutationMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 28,
-        "mutatedContent": "package com.enterprise.concurrency.polling;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\nimport java.util.concurrent.*;\nimport java.util.concurrent.atomic.AtomicReference;\n\npublic class PaymentAggregationService {\n\n    public enum BatchStatus { COLLECTING, PENDING_SETTLEMENT, SETTLED }\n    public record BatchState(String batchId, BigDecimal totalAmount, BatchStatus status) {}\n\n    private final AtomicReference<BatchState> state;\n    private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();\n\n    public PaymentAggregationService(String batchId) {\n        this.state = new AtomicReference<>(new BatchState(batchId, BigDecimal.ZERO, BatchStatus.COLLECTING));\n    }\n\n    public synchronized void addPayment(BigDecimal amount) {\n        Objects.requireNonNull(amount);\n        BatchState cur = state.get();\n        // MUTANT: drops the accumulated amount on every payment\n        state.set(new BatchState(cur.batchId(), BigDecimal.ZERO, cur.status()));\n    }\n\n    public void triggerAsyncSettlement(long delayMs) {\n        state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.PENDING_SETTLEMENT));\n        scheduler.schedule(() -> {\n            state.updateAndGet(s -> new BatchState(s.batchId(), s.totalAmount(), BatchStatus.SETTLED));\n        }, delayMs, TimeUnit.MILLISECONDS);\n    }\n\n    public BatchState getState() { return state.get(); }\n    public void shutdown() { scheduler.shutdown(); }\n}"
+        "patch": {
+          "start": 22,
+          "removed": [
+            "        state.set(new BatchState(cur.batchId(), cur.totalAmount().add(amount), cur.status()));"
+          ],
+          "added": [
+            "        // MUTANT: drops the accumulated amount on every payment",
+            "        state.set(new BatchState(cur.batchId(), BigDecimal.ZERO, cur.status()));"
+          ],
+          "baseSha": "4fa0d8f534431f65"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -121,28 +173,88 @@
         "name": "ConservationLawViolationMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerTransferService.java",
         "line": 9,
-        "mutatedContent": "package com.enterprise.concurrency.ledger;\n\npublic class LedgerTransferService {\n\n    public boolean transfer(LedgerAccount from, LedgerAccount to, long cents) {\n        if (cents <= 0) throw new IllegalArgumentException(\"Transfer amount must be positive\");\n        if (from.id().equals(to.id())) throw new IllegalArgumentException(\"Cannot transfer to self\");\n\n        from.debit(cents);\n        // MUTANT: credits 2x without verifying that the debit succeeded\n        to.credit(cents * 2);\n        return true;\n    }\n}"
+        "patch": {
+          "start": 8,
+          "removed": [
+            "        // Ordered lock or atomic debit-first",
+            "        if (from.debit(cents)) {",
+            "            to.credit(cents);",
+            "            return true;",
+            "        }",
+            "        return false;"
+          ],
+          "added": [
+            "        from.debit(cents);",
+            "        // MUTANT: credits 2x without verifying that the debit succeeded",
+            "        to.credit(cents * 2);",
+            "        return true;"
+          ],
+          "baseSha": "fefdddfc71505321"
+        }
       },
       {
         "id": "mutant_lts_03_overdraft_allowed",
         "name": "OverdraftAllowedUnderRaceMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
         "line": 20,
-        "mutatedContent": "package com.enterprise.concurrency.ledger;\n\nimport java.util.concurrent.atomic.AtomicLong;\n\npublic class LedgerAccount {\n    private final String accountId;\n    private final AtomicLong balanceCents;\n\n    public LedgerAccount(String accountId, long initialCents) {\n        this.accountId = accountId;\n        this.balanceCents = new AtomicLong(initialCents);\n    }\n\n    public String id() { return accountId; }\n    public long getBalanceCents() { return balanceCents.get(); }\n\n    public boolean debit(long cents) {\n        // MUTANT: no funds check, balance may go negative\n        balanceCents.addAndGet(-cents);\n        return true;\n    }\n\n    public void credit(long cents) {\n        balanceCents.addAndGet(cents);\n    }\n}"
+        "patch": {
+          "start": 17,
+          "removed": [
+            "        while (true) {",
+            "            long cur = balanceCents.get();",
+            "            if (cur < cents) return false;",
+            "            if (balanceCents.compareAndSet(cur, cur - cents)) return true;",
+            "        }"
+          ],
+          "added": [
+            "        // MUTANT: no funds check, balance may go negative",
+            "        balanceCents.addAndGet(-cents);",
+            "        return true;"
+          ],
+          "baseSha": "baa893c9322c0d72"
+        }
       },
       {
         "id": "mutant_lts_04_partial_transfer",
         "name": "PartialTransferOnFailureMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerTransferService.java",
         "line": 10,
-        "mutatedContent": "package com.enterprise.concurrency.ledger;\n\npublic class LedgerTransferService {\n\n    public boolean transfer(LedgerAccount from, LedgerAccount to, long cents) {\n        if (cents <= 0) throw new IllegalArgumentException(\"Transfer amount must be positive\");\n        if (from.id().equals(to.id())) throw new IllegalArgumentException(\"Cannot transfer to self\");\n\n        // MUTANT: debits the sender but never credits the recipient\n        from.debit(cents);\n        return true;\n    }\n}"
+        "patch": {
+          "start": 8,
+          "removed": [
+            "        // Ordered lock or atomic debit-first",
+            "        if (from.debit(cents)) {",
+            "            to.credit(cents);",
+            "            return true;",
+            "        }",
+            "        return false;"
+          ],
+          "added": [
+            "        // MUTANT: debits the sender but never credits the recipient",
+            "        from.debit(cents);",
+            "        return true;"
+          ],
+          "baseSha": "fefdddfc71505321"
+        }
       },
       {
         "id": "mutant_lts_05_lost_update",
         "name": "LostUpdateOnDepositMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
         "line": 29,
-        "mutatedContent": "package com.enterprise.concurrency.ledger;\n\nimport java.util.concurrent.atomic.AtomicLong;\n\npublic class LedgerAccount {\n    private final String accountId;\n    private final AtomicLong balanceCents;\n\n    public LedgerAccount(String accountId, long initialCents) {\n        this.accountId = accountId;\n        this.balanceCents = new AtomicLong(initialCents);\n    }\n\n    public String id() { return accountId; }\n    public long getBalanceCents() { return balanceCents.get(); }\n\n    public boolean debit(long cents) {\n        while (true) {\n            long cur = balanceCents.get();\n            if (cur < cents) return false;\n            if (balanceCents.compareAndSet(cur, cur - cents)) return true;\n        }\n    }\n\n    public void credit(long cents) {\n        // MUTANT: non-atomic get-then-set loses concurrent deposits\n        long current = balanceCents.get();\n        Thread.yield();\n        balanceCents.set(current + cents);\n    }\n}"
+        "patch": {
+          "start": 25,
+          "removed": [
+            "        balanceCents.addAndGet(cents);"
+          ],
+          "added": [
+            "        // MUTANT: non-atomic get-then-set loses concurrent deposits",
+            "        long current = balanceCents.get();",
+            "        Thread.yield();",
+            "        balanceCents.set(current + cents);"
+          ],
+          "baseSha": "baa893c9322c0d72"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -217,7 +329,18 @@
         "name": "IbanComparisonInversionMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 11,
-        "mutatedContent": "package com.enterprise.concurrency.deadlock;\n\nimport java.util.Objects;\n\npublic class InterBankSettlementService {\n\n    public void settle(BankParticipant p1, BankParticipant p2, long amount) {\n        Objects.requireNonNull(p1);\n        Objects.requireNonNull(p2);\n        if (p1.iban().equals(p2.iban())) throw new IllegalArgumentException(\"Cannot settle to same bank\");\n\n        // MUTANT: inverted comparison acquires the locks in descending IBAN order\n        BankParticipant first = p1.iban().compareTo(p2.iban()) > 0 ? p1 : p2;\n        BankParticipant second = (first == p1) ? p2 : p1;\n\n        first.lock().lock();\n        try {\n            second.lock().lock();\n            try {\n                p1.adjust(-amount);\n                p2.adjust(amount);\n            } finally {\n                second.lock().unlock();\n            }\n        } finally {\n            first.lock().unlock();\n        }\n    }\n}"
+        "patch": {
+          "start": 11,
+          "removed": [
+            "        // Deadlock-free ordered locking: lock lowest IBAN first!",
+            "        BankParticipant first = p1.iban().compareTo(p2.iban()) < 0 ? p1 : p2;"
+          ],
+          "added": [
+            "        // MUTANT: inverted comparison acquires the locks in descending IBAN order",
+            "        BankParticipant first = p1.iban().compareTo(p2.iban()) > 0 ? p1 : p2;"
+          ],
+          "baseSha": "4f6cf9a8990a04f6"
+        }
       },
       {
         "id": "mutant_ibs_05_same_iban_allowed",
@@ -272,14 +395,46 @@
         "name": "SynchronizedCarrierPinningMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 13,
-        "mutatedContent": "package com.enterprise.concurrency.loom;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class ProductAggregatorGateway {\n\n    private final Map<String, String> cache = new HashMap<>();\n    private final ReentrantLock lock = new ReentrantLock();\n\n    // MUTANT: monitor-based locking pins the carrier during blocking I/O\n    public synchronized String fetchProduct(String id) {\n        if (cache.containsKey(id)) return cache.get(id);\n        String result = resolveFromProvider(id);\n        cache.put(id, result);\n        return result;\n    }\n\n    public String fetchProductWithTimeout(String id, long timeoutMs) {\n        try {\n            if (!lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) {\n                return \"TIMEOUT-\" + id;\n            }\n            try {\n                if (cache.containsKey(id)) return cache.get(id);\n                String result = resolveFromProvider(id);\n                cache.put(id, result);\n                return result;\n            } finally {\n                lock.unlock();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return \"INTERRUPTED-\" + id;\n        }\n    }\n\n    public String awaitProduct(String id, long waitMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);\n        while (System.nanoTime() < deadline) {\n            lock.lock();\n            try {\n                String cached = cache.get(id);\n                if (cached != null) return cached;\n            } finally {\n                lock.unlock();\n            }\n            try {\n                Thread.sleep(1); // park: releases the carrier while waiting\n            } catch (InterruptedException e) {\n                Thread.currentThread().interrupt();\n                return \"INTERRUPTED-\" + id;\n            }\n        }\n        return \"FALLBACK-\" + id;\n    }\n\n    public String aggregateWithinTimeout(List<String> ids, long timeoutMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);\n        StringBuilder aggregated = new StringBuilder();\n        for (String id : ids) {\n            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());\n            if (remainingMs <= 0) break;\n            aggregated.append(fetchProduct(id));\n        }\n        return aggregated.toString();\n    }\n\n    public void preloadCache(String id) {\n        lock.lock();\n        try {\n            cache.put(id, \"PRODUCT-\" + id);\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public int getCacheSize() {\n        lock.lock();\n        try { return cache.size(); }\n        finally { lock.unlock(); }\n    }\n\n    ReentrantLock lock() { return lock; }\n\n    private String resolveFromProvider(String id) {\n        simulateBlockingIo();\n        if (id == null || id.startsWith(\"DOWN\")) return \"FALLBACK-\" + id;\n        return \"PRODUCT-\" + id;\n    }\n\n    private void simulateBlockingIo() {\n        try { Thread.sleep(3); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n    }\n}"
+        "patch": {
+          "start": 13,
+          "removed": [
+            "    public String fetchProduct(String id) {",
+            "        lock.lock();",
+            "        try {",
+            "            if (cache.containsKey(id)) return cache.get(id);",
+            "            String result = resolveFromProvider(id);",
+            "            cache.put(id, result);",
+            "            return result;",
+            "        } finally {",
+            "            lock.unlock();",
+            "        }"
+          ],
+          "added": [
+            "    // MUTANT: monitor-based locking pins the carrier during blocking I/O",
+            "    public synchronized String fetchProduct(String id) {",
+            "        if (cache.containsKey(id)) return cache.get(id);",
+            "        String result = resolveFromProvider(id);",
+            "        cache.put(id, result);",
+            "        return result;"
+          ],
+          "baseSha": "3bc8e1ba85c5beaf"
+        }
       },
       {
         "id": "mutant_pag_02_timeout_truncate",
         "name": "TimeoutMathTruncateMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 59,
-        "mutatedContent": "package com.enterprise.concurrency.loom;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class ProductAggregatorGateway {\n\n    private final Map<String, String> cache = new HashMap<>();\n    private final ReentrantLock lock = new ReentrantLock();\n\n    public String fetchProduct(String id) {\n        lock.lock();\n        try {\n            if (cache.containsKey(id)) return cache.get(id);\n            String result = resolveFromProvider(id);\n            cache.put(id, result);\n            return result;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public String fetchProductWithTimeout(String id, long timeoutMs) {\n        try {\n            if (!lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) {\n                return \"TIMEOUT-\" + id;\n            }\n            try {\n                if (cache.containsKey(id)) return cache.get(id);\n                String result = resolveFromProvider(id);\n                cache.put(id, result);\n                return result;\n            } finally {\n                lock.unlock();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return \"INTERRUPTED-\" + id;\n        }\n    }\n\n    public String awaitProduct(String id, long waitMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);\n        while (System.nanoTime() < deadline) {\n            lock.lock();\n            try {\n                String cached = cache.get(id);\n                if (cached != null) return cached;\n            } finally {\n                lock.unlock();\n            }\n            try {\n                Thread.sleep(1); // park: releases the carrier while waiting\n            } catch (InterruptedException e) {\n                Thread.currentThread().interrupt();\n                return \"INTERRUPTED-\" + id;\n            }\n        }\n        return \"FALLBACK-\" + id;\n    }\n\n    public String aggregateWithinTimeout(List<String> ids, long timeoutMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs / 1000); // MUTANT: truncated timeout\n        StringBuilder aggregated = new StringBuilder();\n        for (String id : ids) {\n            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());\n            if (remainingMs <= 0) break;\n            aggregated.append(fetchProduct(id));\n        }\n        return aggregated.toString();\n    }\n\n    public void preloadCache(String id) {\n        lock.lock();\n        try {\n            cache.put(id, \"PRODUCT-\" + id);\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public int getCacheSize() {\n        lock.lock();\n        try { return cache.size(); }\n        finally { lock.unlock(); }\n    }\n\n    ReentrantLock lock() { return lock; }\n\n    private String resolveFromProvider(String id) {\n        simulateBlockingIo();\n        if (id == null || id.startsWith(\"DOWN\")) return \"FALLBACK-\" + id;\n        return \"PRODUCT-\" + id;\n    }\n\n    private void simulateBlockingIo() {\n        try { Thread.sleep(3); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n    }\n}"
+        "patch": {
+          "start": 65,
+          "removed": [
+            "        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);"
+          ],
+          "added": [
+            "        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs / 1000); // MUTANT: truncated timeout"
+          ],
+          "baseSha": "3bc8e1ba85c5beaf"
+        }
       },
       {
         "id": "mutant_pag_03_lock_omission",
@@ -293,14 +448,59 @@
         "name": "NullProductFallbackOmissionMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 88,
-        "mutatedContent": "package com.enterprise.concurrency.loom;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class ProductAggregatorGateway {\n\n    private final Map<String, String> cache = new HashMap<>();\n    private final ReentrantLock lock = new ReentrantLock();\n\n    public String fetchProduct(String id) {\n        lock.lock();\n        try {\n            if (cache.containsKey(id)) return cache.get(id);\n            String result = resolveFromProvider(id);\n            cache.put(id, result);\n            return result;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public String fetchProductWithTimeout(String id, long timeoutMs) {\n        try {\n            if (!lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) {\n                return \"TIMEOUT-\" + id;\n            }\n            try {\n                if (cache.containsKey(id)) return cache.get(id);\n                String result = resolveFromProvider(id);\n                cache.put(id, result);\n                return result;\n            } finally {\n                lock.unlock();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return \"INTERRUPTED-\" + id;\n        }\n    }\n\n    public String awaitProduct(String id, long waitMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);\n        while (System.nanoTime() < deadline) {\n            lock.lock();\n            try {\n                String cached = cache.get(id);\n                if (cached != null) return cached;\n            } finally {\n                lock.unlock();\n            }\n            try {\n                Thread.sleep(1); // park: releases the carrier while waiting\n            } catch (InterruptedException e) {\n                Thread.currentThread().interrupt();\n                return \"INTERRUPTED-\" + id;\n            }\n        }\n        return \"FALLBACK-\" + id;\n    }\n\n    public String aggregateWithinTimeout(List<String> ids, long timeoutMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);\n        StringBuilder aggregated = new StringBuilder();\n        for (String id : ids) {\n            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());\n            if (remainingMs <= 0) break;\n            aggregated.append(fetchProduct(id));\n        }\n        return aggregated.toString();\n    }\n\n    public void preloadCache(String id) {\n        lock.lock();\n        try {\n            cache.put(id, \"PRODUCT-\" + id);\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public int getCacheSize() {\n        lock.lock();\n        try { return cache.size(); }\n        finally { lock.unlock(); }\n    }\n\n    ReentrantLock lock() { return lock; }\n\n    private String resolveFromProvider(String id) {\n        simulateBlockingIo();\n        // MUTANT: no fallback when the provider cannot resolve the product\n        if (id == null || id.startsWith(\"DOWN\")) return null;\n        return \"PRODUCT-\" + id;\n    }\n\n    private void simulateBlockingIo() {\n        try { Thread.sleep(3); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n    }\n}"
+        "patch": {
+          "start": 94,
+          "removed": [
+            "        if (id == null || id.startsWith(\"DOWN\")) return \"FALLBACK-\" + id;"
+          ],
+          "added": [
+            "        // MUTANT: no fallback when the provider cannot resolve the product",
+            "        if (id == null || id.startsWith(\"DOWN\")) return null;"
+          ],
+          "baseSha": "3bc8e1ba85c5beaf"
+        }
       },
       {
         "id": "mutant_pag_05_carrier_exhaustion",
         "name": "CarrierExhaustionLoopMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 47,
-        "mutatedContent": "package com.enterprise.concurrency.loom;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class ProductAggregatorGateway {\n\n    private final Map<String, String> cache = new HashMap<>();\n    private final ReentrantLock lock = new ReentrantLock();\n\n    public String fetchProduct(String id) {\n        lock.lock();\n        try {\n            if (cache.containsKey(id)) return cache.get(id);\n            String result = resolveFromProvider(id);\n            cache.put(id, result);\n            return result;\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public String fetchProductWithTimeout(String id, long timeoutMs) {\n        try {\n            if (!lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) {\n                return \"TIMEOUT-\" + id;\n            }\n            try {\n                if (cache.containsKey(id)) return cache.get(id);\n                String result = resolveFromProvider(id);\n                cache.put(id, result);\n                return result;\n            } finally {\n                lock.unlock();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return \"INTERRUPTED-\" + id;\n        }\n    }\n\n    public String awaitProduct(String id, long waitMs) {\n        lock.lock();\n        try {\n            // MUTANT: active spin holding the lock instead of parking\n            while (cache.get(id) == null) {\n                if (Thread.currentThread().isInterrupted()) return \"INTERRUPTED-\" + id;\n                Thread.onSpinWait();\n            }\n            return cache.get(id);\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public String aggregateWithinTimeout(List<String> ids, long timeoutMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);\n        StringBuilder aggregated = new StringBuilder();\n        for (String id : ids) {\n            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());\n            if (remainingMs <= 0) break;\n            aggregated.append(fetchProduct(id));\n        }\n        return aggregated.toString();\n    }\n\n    public void preloadCache(String id) {\n        lock.lock();\n        try {\n            cache.put(id, \"PRODUCT-\" + id);\n        } finally {\n            lock.unlock();\n        }\n    }\n\n    public int getCacheSize() {\n        lock.lock();\n        try { return cache.size(); }\n        finally { lock.unlock(); }\n    }\n\n    ReentrantLock lock() { return lock; }\n\n    private String resolveFromProvider(String id) {\n        simulateBlockingIo();\n        if (id == null || id.startsWith(\"DOWN\")) return \"FALLBACK-\" + id;\n        return \"PRODUCT-\" + id;\n    }\n\n    private void simulateBlockingIo() {\n        try { Thread.sleep(3); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n    }\n}"
+        "patch": {
+          "start": 45,
+          "removed": [
+            "        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);",
+            "        while (System.nanoTime() < deadline) {",
+            "            lock.lock();",
+            "            try {",
+            "                String cached = cache.get(id);",
+            "                if (cached != null) return cached;",
+            "            } finally {",
+            "                lock.unlock();",
+            "            }",
+            "            try {",
+            "                Thread.sleep(1); // park: releases the carrier while waiting",
+            "            } catch (InterruptedException e) {",
+            "                Thread.currentThread().interrupt();",
+            "                return \"INTERRUPTED-\" + id;",
+            "            }",
+            "        }",
+            "        return \"FALLBACK-\" + id;"
+          ],
+          "added": [
+            "        lock.lock();",
+            "        try {",
+            "            // MUTANT: active spin holding the lock instead of parking",
+            "            while (cache.get(id) == null) {",
+            "                if (Thread.currentThread().isInterrupted()) return \"INTERRUPTED-\" + id;",
+            "                Thread.onSpinWait();",
+            "            }",
+            "            return cache.get(id);",
+            "        } finally {",
+            "            lock.unlock();",
+            "        }"
+          ],
+          "baseSha": "3bc8e1ba85c5beaf"
+        }
       }
     ],
     "referenceSolutionFiles": [
@@ -355,7 +555,17 @@
         "name": "PollEmptyReturnGarbageMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 44,
-        "mutatedContent": "package com.enterprise.concurrency.ringbuffer;\n\nimport java.util.Objects;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.concurrent.atomic.AtomicReferenceArray;\n\npublic class AtomicRingBuffer<T> {\n\n    private final AtomicReferenceArray<T> buffer;\n    private final int capacity;\n    private final AtomicLong head = new AtomicLong(0);\n    private final AtomicLong tail = new AtomicLong(0);\n\n    public AtomicRingBuffer(int capacity) {\n        if (capacity <= 0) throw new IllegalArgumentException(\"Capacity must be positive\");\n        this.capacity = capacity;\n        this.buffer = new AtomicReferenceArray<>(capacity);\n    }\n\n    public boolean offer(T item) {\n        Objects.requireNonNull(item);\n        while (true) {\n            long currentTail = tail.get();\n            long currentHead = head.get();\n\n            if (currentTail - currentHead >= capacity) {\n                return false; // Buffer Full\n            }\n\n            if (tail.compareAndSet(currentTail, currentTail + 1)) {\n                int index = (int) (currentTail % capacity);\n                while (!buffer.compareAndSet(index, null, item)) {\n                    Thread.onSpinWait();\n                }\n                return true;\n            }\n            Thread.onSpinWait();\n        }\n    }\n\n    public T poll() {\n        while (true) {\n            long currentHead = head.get();\n            long currentTail = tail.get();\n\n            if (currentHead >= currentTail) {\n                // MUTANT: empty poll returns garbage instead of null\n                return (T) \"GARBAGE\";\n            }\n\n            if (head.compareAndSet(currentHead, currentHead + 1)) {\n                int index = (int) (currentHead % capacity);\n                T item;\n                while ((item = buffer.get(index)) == null || !buffer.compareAndSet(index, item, null)) {\n                    Thread.onSpinWait();\n                }\n                return item;\n            }\n            Thread.onSpinWait();\n        }\n    }\n\n    public int capacity() { return capacity; }\n}"
+        "patch": {
+          "start": 46,
+          "removed": [
+            "                return null; // Buffer Empty"
+          ],
+          "added": [
+            "                // MUTANT: empty poll returns garbage instead of null",
+            "                return (T) \"GARBAGE\";"
+          ],
+          "baseSha": "38cc06041bbc93d8"
+        }
       },
       {
         "id": "mutant_arb_03_non_atomic_idx",
@@ -369,7 +579,17 @@
         "name": "BufferWrapArithmeticMathMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 30,
-        "mutatedContent": "package com.enterprise.concurrency.ringbuffer;\n\nimport java.util.Objects;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.concurrent.atomic.AtomicReferenceArray;\n\npublic class AtomicRingBuffer<T> {\n\n    private final AtomicReferenceArray<T> buffer;\n    private final int capacity;\n    private final AtomicLong head = new AtomicLong(0);\n    private final AtomicLong tail = new AtomicLong(0);\n\n    public AtomicRingBuffer(int capacity) {\n        if (capacity <= 0) throw new IllegalArgumentException(\"Capacity must be positive\");\n        this.capacity = capacity;\n        this.buffer = new AtomicReferenceArray<>(capacity);\n    }\n\n    public boolean offer(T item) {\n        Objects.requireNonNull(item);\n        while (true) {\n            long currentTail = tail.get();\n            long currentHead = head.get();\n\n            if (currentTail - currentHead >= capacity) {\n                return false; // Buffer Full\n            }\n\n            if (tail.compareAndSet(currentTail, currentTail + 1)) {\n                // MUTANT: wrong modulo arithmetic indexes outside the array on wrap-around\n                int index = (int) (currentTail % (capacity + 1));\n                while (!buffer.compareAndSet(index, null, item)) {\n                    Thread.onSpinWait();\n                }\n                return true;\n            }\n            Thread.onSpinWait();\n        }\n    }\n\n    public T poll() {\n        while (true) {\n            long currentHead = head.get();\n            long currentTail = tail.get();\n\n            if (currentHead >= currentTail) {\n                return null; // Buffer Empty\n            }\n\n            if (head.compareAndSet(currentHead, currentHead + 1)) {\n                int index = (int) (currentHead % capacity);\n                T item;\n                while ((item = buffer.get(index)) == null || !buffer.compareAndSet(index, item, null)) {\n                    Thread.onSpinWait();\n                }\n                return item;\n            }\n            Thread.onSpinWait();\n        }\n    }\n\n    public int capacity() { return capacity; }\n}"
+        "patch": {
+          "start": 30,
+          "removed": [
+            "                int index = (int) (currentTail % capacity);"
+          ],
+          "added": [
+            "                // MUTANT: wrong modulo arithmetic indexes outside the array on wrap-around",
+            "                int index = (int) (currentTail % (capacity + 1));"
+          ],
+          "baseSha": "38cc06041bbc93d8"
+        }
       },
       {
         "id": "mutant_arb_05_lost_update",

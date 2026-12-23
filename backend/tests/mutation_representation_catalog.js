@@ -50,6 +50,7 @@ function verifyCatalogProofs(katas, plan) {
     workspaceFilesMissing: 0,
     actualLossless: 0,
     actualFullIdentity: 0,
+    actualMigratedMatched: 0,
     chosenLossless: 0,
     fullUnits: 0,
     noPatchLarger: 0,
@@ -59,9 +60,9 @@ function verifyCatalogProofs(katas, plan) {
   if (counts.shards !== 8) failures.push(`expected 8 shards, got ${counts.shards}`);
   if (counts.katas !== 42) failures.push(`expected 42 katas, got ${counts.katas}`);
   if (counts.mutants !== 162) failures.push(`expected 162 mutants, got ${counts.mutants}`);
-  if (totals.actualFull !== counts.mutants || totals.actualPatch !== 0) {
+  if (totals.actualFull !== 27 || totals.actualPatch !== 135) {
     failures.push(
-      `T24 baseline catalog must remain untouched full format ` +
+      `T25 migrated catalog must be 27 full / 135 patch ` +
       `(actualFull=${totals.actualFull}, actualPatch=${totals.actualPatch})`
     );
   }
@@ -105,6 +106,15 @@ function verifyCatalogProofs(katas, plan) {
         counts.actualFullIdentity++;
       }
     }
+    if (
+      actualValidation.ok &&
+      actualValidation.representation === entry.chosenRepresentation &&
+      entry.actualBytes === entry.chosenBytes
+    ) {
+      counts.actualMigratedMatched++;
+    } else {
+      failures.push(`${label}: on-disk representation/bytes differ from strict break-even plan`);
+    }
 
     const chosenValidation = validateMutantRepresentation(entry.chosenMutant);
     const chosenDecoded = reconstructMutantContent(entry.base, entry.chosenMutant);
@@ -139,7 +149,8 @@ function verifyCatalogProofs(katas, plan) {
   const reverseShard = reverse ? {
     name: reverse.name,
     mutants: reverse.mutants,
-    baselineActualFull: reverse.entries.filter((entry) => entry.actualRepresentation === 'full').length,
+    actualFull: reverse.entries.filter((entry) => entry.actualRepresentation === 'full').length,
+    actualPatch: reverse.entries.filter((entry) => entry.actualRepresentation === 'patch').length,
     strictRulePatchChosen: reverse.patchChosen,
     strictRuleFullChosen: reverse.fullChosen,
     entries: reverse.entries.map((entry) => ({
@@ -151,8 +162,16 @@ function verifyCatalogProofs(katas, plan) {
       patchDeltaBytes: entry.patchDeltaBytes
     }))
   } : null;
-  if (reverseShard && reverseShard.baselineActualFull !== reverseShard.mutants) {
-    failures.push('02_l1_reverse.json baseline is expected to remain all-full on disk in T24');
+  if (reverseShard && (
+    reverseShard.actualFull !== 2 ||
+    reverseShard.actualPatch !== 4 ||
+    reverseShard.actualFull !== reverseShard.strictRuleFullChosen ||
+    reverseShard.actualPatch !== reverseShard.strictRulePatchChosen
+  )) {
+    failures.push(
+      '02_l1_reverse.json must match strict per-mutant break-even on disk ' +
+      '(2 full / 4 patch); literal per-mutant rule overrides the outdated "stays all-full" note'
+    );
   }
 
   const countsOk =
@@ -160,6 +179,7 @@ function verifyCatalogProofs(katas, plan) {
     counts.mutants === 162 &&
     counts.workspaceFilesMissing === 0 &&
     counts.actualLossless === 162 &&
+    counts.actualMigratedMatched === 162 &&
     counts.chosenLossless === 162 &&
     counts.fullUnits === 162 &&
     counts.noPatchLarger === 162 &&

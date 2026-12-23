@@ -269,10 +269,22 @@ const m2 = prim01.mutants.find(m => m.id === 'mutant_prim_01_return_zero');
 assert(m1, 'PRIM-01 must have mutant_prim_01_math');
 assert(m2, 'PRIM-01 must have mutant_prim_01_return_zero');
 
-assert(m1.mutatedContent.includes('class DiscountCalculator'), 'PRIM-01 mutant 1 must be full class');
-assert(m1.mutatedContent.includes('originalPrice.add(discount)'), 'PRIM-01 mutant 1 must have add mutation');
-assert(m2.mutatedContent.includes('class DiscountCalculator'), 'PRIM-01 mutant 2 must be full class');
-assert(m2.mutatedContent.includes('return BigDecimal.ZERO;'), 'PRIM-01 mutant 2 must have ZERO mutation');
+const resolvePrimMutant = (mutant) => {
+  if (mutant.patch !== undefined) {
+    const base = prim01.workspaceFiles.find((f) => f.path === mutant.file);
+    assert.ok(base, `PRIM-01 mutant ${mutant.id} patch base missing in workspaceFiles`);
+    const decoded = applyMutantPatch(base.content, mutant.patch);
+    assert.ok(decoded.ok, `PRIM-01 mutant ${mutant.id} patch decode failed: ${decoded.error}`);
+    return decoded.content;
+  }
+  return mutant.mutatedContent;
+};
+const m1Content = resolvePrimMutant(m1);
+const m2Content = resolvePrimMutant(m2);
+assert(m1Content.includes('class DiscountCalculator'), 'PRIM-01 mutant 1 must be full class');
+assert(m1Content.includes('originalPrice.add(discount)'), 'PRIM-01 mutant 1 must have add mutation');
+assert(m2Content.includes('class DiscountCalculator'), 'PRIM-01 mutant 2 must be full class');
+assert(m2Content.includes('return BigDecimal.ZERO;'), 'PRIM-01 mutant 2 must have ZERO mutation');
 
 console.log('? PRIM-01 Scalar Assertions verified: both mutants defined as self-contained compilable classes.');
 console.log('\n?? ALL PRE-FLIGHT CHECKS PASSED SUCCESSFULLY!\n');
