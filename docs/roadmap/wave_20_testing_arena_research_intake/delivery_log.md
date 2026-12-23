@@ -153,3 +153,51 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
   63/63 PASS, baseline equivalence 42/42; competing rework count 3 (CI-only
   latency failures, root-caused and fixed by the amendment); remote CI success.
 - Log appended: 2026-12-23 after green CI run `51450896103` on `585f8c0`.
+
+### 2026-12-24 - Wave A Closeout: T39 (#331) (P8 rubric, docs, snapshots, growth gate)
+- Ticket: T39 (#331)
+- Commits: `a0984f8` fix(testing) de-hardcode catalog counts + intentional Wave
+  A baseline snapshots (legacy 42 unchanged); `5f190a7` feat(testing) P8 review
+  rubric block in 21 Wave A prompts + `verify_all_mutation_challenges.js` anchor
+  validation; `dbd6e9b` docs(testing) Spec 02 pointer, roadmap README,
+  ADR-0007 P8 evidence, registry 2.78
+- Remote CI: ai-verify.yml run `51458820261` - green on `dbd6e9b` (job
+  `159018687948`; full `Quality Gate & Invariant Tests` success).
+  Representation: `0.6389 ms` (2.39 us/mutant, target `<= 0.8241 ms`,
+  met=true), ALL PROOFS PASSED; shard bytes 1,560,297 -> 1,095,035 (-29.82%,
+  465,262 B saved, roundTripExact 13/13); engine payloads 2,146,607 -> 1,156,075
+  B (-46.14%); mutants section 1,339,866 -> 349,334 B non-growing; break-even
+  patch=238/full=29 matches actual migrated; proofs lossless 267/267, chosen
+  267/267, fullUnits 267/267, breakEven 267/267; negatives all green;
+  scanner/AST statusOk 267, compilerErrors=0, warnings 224/224; golden 63/63
+  baseline matched (wall 57,730 ms); authoring gates 30/30; catalog contract
+  `shards=13, total=63, archetypes=13`.
+- Issue closed: #331
+- Deviations / decisions: P8 requirement source is
+  `04_portfolio_map_30_katas.md` P8 row ("add review rubrics (RIPR, double
+  discipline, maintainability, AI-audit) to kata prompts; add archetype/filter
+  metadata; document runtime tier per kata"); Gate 4 `semantic_v2` rubric (T26)
+  covered only the evaluator contract, so T39 genuinely closed the
+  candidate-prompt gap via a compact P8 rubric block on all 21 Wave A prompts +
+  deterministic anchor checks (legacy 42 prompts untouched). Baseline snapshots
+  intentionally updated in the same reviewed change: catalog 13 shards / 63
+  katas, evaluation 63 entries, legacy 42 entries unchanged, Wave A entries
+  from the 63/63 golden summary (TST-59..63 `scannerVerdict: INVALID` via
+  calibrated review_repair starter exemption). ADR-0007 P8 items verified;
+  frontmatter stays `verification: pending` until the full ADR evidence list
+  is satisfied. Local Node v24.18.0 workstation latency (0.85-0.89 ms;
+  3.18-3.34 us/mutant) exceeded target while remote Node 22 CI passed at
+  0.6389 ms - no decoder/measurement/threshold change; local resilience chain
+  had 2 pre-existing failures unrelated to T39 and not fixed:
+  `test_llm_gateway_client.js` (untracked `backend/.env`
+  `LITELLM_BASE_URL=http://localhost:4000/v1` vs expected
+  `host.docker.internal`; passes with env override, CI has no `.env`) and
+  `test_question_evaluation_service.js` test 7 on Node 24 (499 empty body;
+  `eval.ts` `res.on('close')` aborts AbortController; CI runs Node 22). No
+  legacy-42 migration started; no Wave B/U1/U2; registry appended `2.78`.
+- Metrics: local mutation-challenges 63/267, authoring gates 30/30,
+  mutation-baselines 63 katas/13 shards 0 ADDED, task-codes TST-01..63
+  disjoint, starter-integrity 93/93, catalog-paths, prompts 45+ assertions,
+  scanner 63 suites 0 ERROR, test:mutation:stubs, golden 63/63 + equivalence
+  63/63 (wall 48,179 ms), frontend catalog-contract + build; remote CI success.
+- Log appended: 2026-12-24 after green CI run `51458820261` on `dbd6e9b`.
