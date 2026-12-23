@@ -158,6 +158,21 @@ orderedChallenges.forEach((challenge, index) => {
     CATALOG_CAPABILITY_TIERS.includes(meta.capabilityTier),
     `Challenge ${challenge.id} resolved invalid capabilityTier '${meta.capabilityTier}'`
   );
+  if (challenge.gradingContract === 'semantic_v2') {
+    const instructions = challenge.instructionsMarkdown || '';
+    for (const anchor of [
+      `Runtime tier: ${meta.capabilityTier}`,
+      'RIPR:',
+      'Test-double discipline:',
+      'Maintainability & determinism:',
+      'AI-audit:'
+    ]) {
+      assert.ok(
+        instructions.includes(anchor),
+        `Challenge ${challenge.id} prompt must document P8 review rubric anchor '${anchor}'`
+      );
+    }
+  }
 
   assert.strictEqual(
     typeof challenge.requiredMutationScore,
