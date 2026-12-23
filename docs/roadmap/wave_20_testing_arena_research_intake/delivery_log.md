@@ -96,3 +96,26 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Metrics: local authoring gates 26/26, golden gate 59/59, baseline equivalence
   42/42; remote CI success; no flaky/timeout events in this batch.
 - Log appended: 2026-12-23 after green CI run `51415730590` on `c6cd364`.
+
+### 2026-12-23 - Wave A Stream C: T37 (#329) (TST-60, TST-61)
+- Ticket: T37 (#329)
+- Katas: TST-60 `kata_test_metamorphic_split_allocator` (package
+  `com.enterprise.split.allocator`), TST-61 `kata_test_boundary_fx_converter`
+  (package `com.enterprise.fx.converter`), both shard 13
+- Commits: `6fde70f` TST-60; `47e1dcb` TST-61; `1e86e9d` docs
+  (delivery log, registry, `07_adding_katas_guide.md` + README link)
+- Remote CI: ai-verify.yml run `51419230889` - green on `1e86e9d` (workflow
+  `403603723`; full `Quality Gate & Invariant Tests` success).
+- Issue closed: #329
+- Deviations / decisions: baseline snapshots intentionally remain at 42 until
+  T39; legacy 42 stay `legacy_percentage`; registry appended through `2.76`.
+  TST-60 starter 30% / TST-61 starter 8%, golden 100%; expected starter defects
+  only `CONSTANT_TAUTOLOGY` (TST-60 line 43; TST-61 lines 29/89), logged via the
+  calibrated review_repair starter exemption; golden has 0 ERROR/0 warnings.
+  TST-60/TST-61 kill matrices are ideal exclusive antichains, witness kills all
+  5 explicitly with `AssertionError`; `07_adding_katas_guide.md` added as
+  authoring guide for future katas.
+- Metrics: local kill-matrix ideal, authoring gates 28/28 PASS, golden gate
+  61/61 PASS, baseline equivalence 42/42; remote CI success; no flaky/timeout
+  events in this batch.
+- Log appended: 2026-12-23 after green CI run `51419230889` on `1e86e9d`.
