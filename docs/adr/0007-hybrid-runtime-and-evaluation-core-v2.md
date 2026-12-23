@@ -149,6 +149,18 @@ Required evidence before status changes to `verified`:
 
 No local Docker build, `tsc`, `npm run build`, `pytest`, `mvn`, `gradle`, or full-disk scan is permitted on this node.
 
+> **Host-aware execution amendment (pointer):** The node-wide prohibition above was written for the 1.8 GB RAM production VPS. Per `AGENTS.md` section 0, local builds/tests are allowed only on the `workstation` profile with resource discipline; remote `ai-verify.yml` remains the mandatory final gate for all profiles. The historical sentence is retained verbatim.
+
+## P8 Verification Evidence (2026-12-24, T39 / #331)
+
+Frontmatter remains `verification: pending` because evidence for the whole ADR (Wave B real-classpath katas and a post-spike ADR for any heap/timeout change) is still outstanding. The ADR-0007 P8 verification items required by Spec 78 section 4.4 were audited and closed in T39 against the delivered Spec 74-79 wave:
+
+- **Review rubrics include RIPR, double-discipline, maintainability, and AI-audit guidance:** all 21 Wave A `semantic_v2` kata prompts (`json/mutation_challenges/09..13_l3_wave_a_*.json`) contain the compact `### 🧭 Рубрика ревью (P8)` block with `Runtime tier: <capabilityTier>`, `RIPR:`, `Test-double discipline:`, `Maintainability & determinism:`, and `AI-audit:` anchors. `backend/tests/verify_all_mutation_challenges.js` deterministically asserts these anchors for every `semantic_v2` kata, and `test:prompts` covers the Gate 4 rubric literals. The Gate 4 `semantic_v2` evaluator rubric (`buildSemanticV2TestingRubric` in `backend/src/prompts/core/testingEvaluatorRubric.ts`, T26 report `semantic_v2_gate4_rubric_report.md`) already states the semantic contract and review_repair contract. Legacy 42 prompts are unchanged.
+- **Archetype, filter, and runtime-tier metadata declared:** `archetype`, `capabilityTier`, and catalog filter metadata are declared in `shared/src/schemas/codingChallenge.ts` and resolved through `resolveCatalogMeta`; Wave A manifests carry per-kata archetype and honest capability tier (`in_sandbox_now`: 12, `generic_stub_enhancement`: 9), and frontend filters/counts derive from the loaded manifests without hardcoded literals.
+- **Each kata documents its runtime tier:** every Wave A prompt states the tier with its environment (pure JDK 21 LTS + stock JUnit 5/AssertJ/Spec 75 stubs, or JDK 21 LTS + extended Spec 75 stubs) and explicitly states that no new JARs or JVM flags are used.
+- **No new JAR or flag:** all 21 Wave A katas run in the unchanged envelope (`-Xmx128m`, `2,500 ms` per-test timeout, no new JARs, no new JVM flags, no Docker/heap changes); `generic_stub_enhancement` relies only on Spec 75 stubs.
+- **Snapshot and verification evidence:** `backend/tests/fixtures/mutation_catalog_baseline.json` and `mutation_evaluation_baseline.json` intentionally add the 21 verified Wave A entries (63 katas / 13 shards) with the legacy 42 entries unchanged; `test:practice:mutation-baselines`, `test:practice:mutation-challenges`, `test:practice:authoring-gates`, `test:practice:mutation-golden`, `test:practice:mutation-representation`, frontend `test:catalog-contract`, and remote `ai-verify.yml` evidence are recorded in the functional registry section 2.78 and `delivery_log.md`.
+
 ## Consequences
 
 ### Positive
