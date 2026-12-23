@@ -76,6 +76,12 @@ function evaluatePass({ kata, pass, scan, response, latencyMs }) {
     latencyMs,
     failures,
     expectedStarterDefects,
+    score: response.mutationScore,
+    killed: response.killedCount,
+    totalMutants: response.totalMutants,
+    stillborn,
+    baselinePassed: response.baselinePassed,
+    scannerVerdict: scan.isValid ? 'VALID' : 'INVALID',
     evidence: `score=${response.mutationScore}% killed=${response.killedCount}/${response.totalMutants} stillborn=${stillborn}`
   };
 }

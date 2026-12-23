@@ -25,6 +25,7 @@
  * Cognitive limit: <= 350 lines.
  */
 
+const fs = require('fs');
 const path = require('path');
 
 const { JvmMutationEngine } = require('../dist/services/sandbox/JvmMutationEngine');
@@ -33,6 +34,10 @@ const { runGoldenRefactorResilienceProbe } = require('../dist/services/sandbox/R
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
 const { loadMutationCatalogBaseline } = require('./mutation_catalog_baseline');
 const {
+  loadEvaluationBaseline,
+  compareGoldenGateResultsToBaseline
+} = require('./golden_gate_baseline');
+const {
   GOLDEN_SCORE,
   stillbornCountOf,
   survivedIdsOf,
@@ -40,6 +45,7 @@ const {
 } = require('./golden_gate_rules');
 
 const baseline = loadMutationCatalogBaseline();
+const evaluationBaseline = loadEvaluationBaseline();
 const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
 
 /** Overlays golden files onto the starter workspace by path: replace existing, append missing. */
@@ -100,6 +106,31 @@ function formatKataLine(entry, totalKatas) {
     ? ` | expected starter defects: ${starter.expectedStarterDefects.join('; ')}`
     : '';
   return `[${String(entry.order).padStart(2, '0')}/${totalKatas}] ${icon} ${entry.id} | starter ${fmt(starter)} | golden ${fmt(golden)}${expected}`;
+}
+
+function emitGoldenGateSummary({ baselineEquivalence, totalLatencyMs, aborted, globalFailures, totalKatas }) {
+  const { perKata, ...equivalenceMeta } = baselineEquivalence;
+  const payload = {
+    schemaVersion: 1,
+    spec: '77 §4.6 / T24 #316 golden gate equivalence',
+    measuredCommit: process.env.GITHUB_SHA || null,
+    runId: process.env.GITHUB_RUN_ID || null,
+    catalogKatas: totalKatas,
+    totalLatencyMs,
+    aborted,
+    globalFailures,
+    passFailSet: baselineEquivalence.passFailSet,
+    baselineEquivalence: equivalenceMeta,
+    perKata
+  };
+  const summaryPath = process.env.MUTATION_GOLDEN_GATE_SUMMARY_PATH;
+  if (summaryPath) {
+    const resolved = path.resolve(summaryPath);
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    fs.writeFileSync(resolved, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    console.log(`Golden gate summary written: ${resolved}`);
+  }
+  console.log(`MUTATION_GOLDEN_GATE_JSON=${JSON.stringify(payload)}`);
 }
 
 function printSummary(results, totalLatencyMs, aborted, totalKatas) {
@@ -214,8 +245,24 @@ async function main() {
     for (const failure of globalFailures) console.error(`  - ${failure}`);
   }
 
-  const hasFailures = globalFailures.length > 0 || results.some((r) => r.status !== 'PASS');
+  const baselineEquivalence = compareGoldenGateResultsToBaseline(results, evaluationBaseline);
+  if (!baselineEquivalence.ok) {
+    for (const failure of baselineEquivalence.failures) {
+      globalFailures.push(`baseline equivalence: ${failure}`);
+    }
+  }
+  console.log(
+    `Baseline equivalence (${evaluationBaseline.capturedFromCommit}): ` +
+    `${baselineEquivalence.matchedKatas}/${baselineEquivalence.baselineKatas} katas matched` +
+    `${baselineEquivalence.ok ? '' : ` (${baselineEquivalence.failures.length} failures)`}`
+  );
+
+  const hasFailures =
+    globalFailures.length > 0 ||
+    results.some((r) => r.status !== 'PASS') ||
+    !baselineEquivalence.ok;
   printSummary(results, totalLatencyMs, aborted, totalKatas);
+  emitGoldenGateSummary({ baselineEquivalence, totalLatencyMs, aborted, globalFailures, totalKatas });
   return hasFailures ? 1 : 0;
 }
 

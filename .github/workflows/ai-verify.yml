@@ -108,10 +108,12 @@ jobs:
         working-directory: backend
         run: |
           set -euo pipefail
+          export MUTATION_GOLDEN_GATE_SUMMARY_PATH="$RUNNER_TEMP/mutation_golden_gate_summary.json"
           START_MS=$(date +%s%3N)
           npm run test:practice:mutation-golden
           END_MS=$(date +%s%3N)
           echo "GOLDEN_GATE_WALL_MS=$((END_MS - START_MS))" >> "$GITHUB_ENV"
+          echo "MUTATION_GOLDEN_GATE_SUMMARY_PATH=$MUTATION_GOLDEN_GATE_SUMMARY_PATH" >> "$GITHUB_ENV"
 
       - name: Run Kata Authoring Gates (Spec 74 Offline Fixtures & Negative Controls)
         working-directory: backend
