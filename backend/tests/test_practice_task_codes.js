@@ -1,6 +1,11 @@
 const assert = require('assert');
 const path = require('path');
-const { db, seedCodingChallenges, ChallengeCatalogLoader } = require('../dist/services/db');
+const {
+  db,
+  seedCodingChallenges,
+  ChallengeCatalogLoader,
+  loadCodingChallengeCatalogs
+} = require('../dist/services/db');
 const {
   loadMutationCatalogBaseline,
   compareMutationCatalogToBaseline,
@@ -12,10 +17,22 @@ console.log('Testing coding_challenges schema and data integrity...');
 // Ensure challenges and task codes are seeded in test DB
 seedCodingChallenges();
 
-// 1. Check total count (99 Machine Coding + 26 Enterprise Refactoring Katas + 10 Alfa Katas)
+// 1. Check total count derives from the seeded catalogs (Spec 73: zero hardcoded totals)
+const catalogs = loadCodingChallengeCatalogs();
+const expectedTotalCount = [
+  catalogs.base,
+  catalogs.additionalLld,
+  catalogs.mutation,
+  catalogs.machineCoding,
+  catalogs.refactoring
+].reduce((sum, list) => sum + list.length, 0);
 const totalCount = db.prepare('SELECT count(*) as count FROM coding_challenges').get().count;
 console.log(`Total coding challenges in DB: ${totalCount}`);
-assert.strictEqual(totalCount, 135, 'Expected 135 total challenges');
+assert.strictEqual(
+  totalCount,
+  expectedTotalCount,
+  `Expected ${expectedTotalCount} total challenges derived from seeded catalogs`
+);
 
 // 2. Check task_code population (TST totals derive from the validated mutation catalog, Spec 73 T09)
 const mutationCatalog = ChallengeCatalogLoader.loadMutationChallenges();

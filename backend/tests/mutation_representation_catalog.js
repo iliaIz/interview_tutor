@@ -57,13 +57,20 @@ function verifyCatalogProofs(katas, plan) {
     breakEvenRuleMatched: 0
   };
   const totals = plan.totals;
-  if (counts.shards !== 8) failures.push(`expected 8 shards, got ${counts.shards}`);
-  if (counts.katas !== 42) failures.push(`expected 42 katas, got ${counts.katas}`);
-  if (counts.mutants !== 162) failures.push(`expected 162 mutants, got ${counts.mutants}`);
-  if (totals.actualFull !== 27 || totals.actualPatch !== 135) {
+  if (counts.shards !== plan.shards.length) {
+    failures.push(`shard count mismatch: counts=${counts.shards}, plan=${plan.shards.length}`);
+  }
+  if (counts.katas !== katas.length) {
+    failures.push(`kata count mismatch: counts=${counts.katas}, loaded=${katas.length}`);
+  }
+  if (counts.mutants !== plan.entries.length) {
+    failures.push(`mutant count mismatch: counts=${counts.mutants}, plan=${plan.entries.length}`);
+  }
+  if (totals.actualFull !== totals.fullChosen || totals.actualPatch !== totals.patchChosen) {
     failures.push(
-      `T25 migrated catalog must be 27 full / 135 patch ` +
-      `(actualFull=${totals.actualFull}, actualPatch=${totals.actualPatch})`
+      `on-disk representation must match strict per-mutant break-even plan ` +
+      `(actualFull=${totals.actualFull}, fullChosen=${totals.fullChosen}, ` +
+      `actualPatch=${totals.actualPatch}, patchChosen=${totals.patchChosen})`
     );
   }
 
@@ -176,14 +183,13 @@ function verifyCatalogProofs(katas, plan) {
 
   const countsOk =
     failures.length === 0 &&
-    counts.mutants === 162 &&
     counts.workspaceFilesMissing === 0 &&
-    counts.actualLossless === 162 &&
-    counts.actualMigratedMatched === 162 &&
-    counts.chosenLossless === 162 &&
-    counts.fullUnits === 162 &&
-    counts.noPatchLarger === 162 &&
-    counts.breakEvenRuleMatched === 162;
+    counts.actualLossless === counts.mutants &&
+    counts.actualMigratedMatched === counts.mutants &&
+    counts.chosenLossless === counts.mutants &&
+    counts.fullUnits === counts.mutants &&
+    counts.noPatchLarger === counts.mutants &&
+    counts.breakEvenRuleMatched === counts.mutants;
   return {
     ok: countsOk,
     counts,

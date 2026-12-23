@@ -1,7 +1,7 @@
 /**
  * Spec 77 §4.6 / T24 (#316): scanner / AST / compiler-grade equivalence.
  *
- * For every baseline golden workspace (42 katas) and every mutant (162), materializes
+ * For every golden workspace in the catalog and every mutant, materializes
  * BOTH the canonical full-format source and the reconstructed chosen-representation
  * source, then runs the real seams:
  *   - TestQualityScanner.scan(files)
@@ -186,8 +186,9 @@ async function verifyScannerAstEquivalence(katas, entries) {
   }
 
   const expectedMutants = entries.length;
+  const expectedKatas = katas.length;
   const countsOk =
-    baselineRows.length === 42 &&
+    baselineRows.length === expectedKatas &&
     mutantsProcessed === expectedMutants &&
     scannerEqualCount === expectedMutants &&
     securityEqualCount === expectedMutants &&
@@ -195,7 +196,10 @@ async function verifyScannerAstEquivalence(katas, entries) {
     statusOkCount === expectedMutants &&
     compilerErrors === 0;
   if (!countsOk && failures.length === 0) {
-    failures.push('scanner/AST equivalence counts differ from the 42-kata / 162-mutant contract');
+    failures.push(
+      `scanner/AST equivalence counts differ from the manifest contract ` +
+      `(${expectedKatas} katas / ${expectedMutants} mutants)`
+    );
   }
 
   return {

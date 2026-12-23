@@ -8,8 +8,8 @@
  * JavaStaticAnalysisEngine, and the golden-gate summary handoff produced by
  * verify_mutation_golden_gate.js against fixtures/mutation_evaluation_baseline.json.
  *
- * Exit 1 unless lossless 162/162, negative controls (162 drift, 162 corrupt baseSha,
- * 149 tampered context), strict break-even lint, scanner/AST equivalence, golden
+ * Exit 1 unless lossless mutant reconstruction, negative controls (drift, corrupt baseSha,
+ * tampered context), strict break-even lint, scanner/AST equivalence, golden
  * equivalence, latency <= 0.5 ms, migration guards, and catalog-hash preservation
  * all pass. Catalog manifests are never modified by this gate.
  *

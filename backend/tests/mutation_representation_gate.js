@@ -2,12 +2,12 @@
  * Spec 77 §4.6 / T24 (#316): cutover proof-gate coordinator.
  *
  * Proves on the unmodified baseline catalog:
- *   1. cargo-cult-free lossless reconstruction 162/162 (actual + planned chosen form)
+ *   1. cargo-cult-free lossless reconstruction for every mutant (actual + planned chosen form)
  *   2. negative controls with exact PATCH_* codes + shared Java/TS vectors
  *   3. strict per-mutant break-even lint + non-growing payload mutant sections
  *   4. scanner / AST / compiler-grade equivalence on full vs reconstructed sources
  *   5. golden-gate equivalence from the CI summary handoff (42 katas vs baseline)
- *   6. reconstruction latency <= 0.5 ms per full 162-mutant sweep
+ *   6. reconstruction latency <= 0.5 ms per full catalog sweep
  *   7. migration helper guards (strict break-even, refusal, temp-dir write readback)
  *   8. catalog manifest bytes untouched by the gate
  *

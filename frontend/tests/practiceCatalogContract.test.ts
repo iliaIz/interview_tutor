@@ -101,18 +101,42 @@ assert.throws(
   /CATALOG_META_INVALID/,
   'Invalid declared capabilityTier must fail resolution'
 );
+let declaredMetadataCount = 0;
 for (const challenge of testing) {
   const meta = resolveCatalogMeta(challenge);
-  const legacyMeta = resolveCatalogMeta({ id: challenge.id });
-  // Seeded manifests declare no new metadata yet (no JSON backfill): legacy fallback must hold.
-  assert.deepEqual(meta, legacyMeta, `Legacy fallback matches for ${challenge.id}`);
+  const declaresMetadata =
+    challenge.catalogTier !== undefined ||
+    challenge.archetype !== undefined ||
+    challenge.capabilityTier !== undefined;
+  if (declaresMetadata) {
+    declaredMetadataCount += 1;
+    assert.equal(meta.catalogTier, challenge.catalogTier, `Declared catalogTier wins for ${challenge.id}`);
+    assert.equal(meta.archetype, challenge.archetype, `Declared archetype wins for ${challenge.id}`);
+    assert.equal(meta.capabilityTier, challenge.capabilityTier, `Declared capabilityTier wins for ${challenge.id}`);
+  } else {
+    const legacyMeta = resolveCatalogMeta({ id: challenge.id });
+    // Legacy manifests without declared metadata still resolve through legacy fallback.
+    assert.deepEqual(meta, legacyMeta, `Legacy fallback matches for ${challenge.id}`);
+  }
   assert.ok(['L0', 'L1', 'L2', 'L3'].includes(meta.catalogTier));
   assert.ok(meta.archetype.length > 0);
   assert.ok(['in_sandbox_now', 'generic_stub_enhancement', 'real_classpath_spike'].includes(meta.capabilityTier));
-  assert.equal(challenge.catalogTier, undefined, 'No fabricated declared fields in seeded manifests');
   assert.equal(isChallengeInArchetype(challenge, 'testing_mutation', meta.archetype), true);
   assert.equal(isChallengeInArchetype(challenge, 'testing_mutation', 'nonexistent_archetype'), false);
 }
+assert.ok(declaredMetadataCount >= 1, 'At least one seeded manifest declares catalog metadata');
+const tst43 = testing.find((c) => c.id === 'kata_test_vthread_aggregator_bulkhead');
+assert.ok(tst43, 'Wave A pilot kata TST-43 is seeded');
+assert.deepEqual(
+  resolveCatalogMeta(tst43),
+  { catalogTier: 'L3', archetype: 'concurrency_vthreads', capabilityTier: 'in_sandbox_now' },
+  'TST-43 declares its catalog metadata explicitly'
+);
+assert.throws(
+  () => resolveCatalogMeta({ id: 'kata_test_vthread_aggregator_bulkhead' }),
+  /CATALOG_META_UNRESOLVED/,
+  'TST-43 has no legacy fallback entry'
+);
 
 // 4. Frontend derivation equals the backend summary
 const derivedBadge = getTestingCategoryBadge(response);

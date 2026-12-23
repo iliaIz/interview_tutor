@@ -1,0 +1,165 @@
+[
+  {
+    "id": "kata_test_vthread_aggregator_bulkhead",
+    "slug": "kata-test-vthread-aggregator-bulkhead",
+    "title": "KATA-TEST-43: Virtual Thread Fan-Out Aggregator Bulkhead",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-43",
+    "curriculumOrder": 43,
+    "badge": "🧵 Virtual Bulkhead",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Virtual Threads, Semaphore, JFR",
+    "timeLimitMinutes": 45,
+    "shortDescription": "Тестирование виртуальных потоков: fair bulkhead на Semaphore, порядок результатов, освобождение permit при сбое, fail-fast отмена sibling-задач и отсутствие carrier pinning.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nВ пакете `com.enterprise.concurrency.vthreads` реализован **VirtualThreadAggregator** — агрегатор, который запускает по одной задаче на каждый ключ на виртуальных потоках Java 21 LTS и ограничивает одновременное выполнение через честный `Semaphore`.\n\n**Наблюдаемый контракт:**\n- Конструктор `VirtualThreadAggregator(int maxInFlight, Function<String, String> task)` отклоняет `maxInFlight < 1` исключением `IllegalArgumentException`, сообщение которого содержит имя параметра `maxInFlight`. Значение `maxInFlight()` возвращает настроенный лимит.\n- `aggregate(List<String> keys)` возвращает результаты в **исходном порядке ключей**, независимо от порядка завершения задач.\n- Задачи выполняются на виртуальных потоках; допускается не более `maxInFlight` одновременно выполняющихся задач. `peakInFlight()` фиксирует максимальное число задач, одновременно находившихся внутри тела задачи.\n- Ожидание разрешения (permit) не должно пиннить несущие потоки (carrier threads): блокирующее ожидание под `synchronized`-монитором даёт события `jdk.VirtualThreadPinned`, а `Semaphore`/`ReentrantLock` — нет.\n- Разрешение освобождается **всегда**, включая путь с исключением в задаче: после сбоя последующий вызов `aggregate` с тем же экземпляром не должен зависнуть.\n- При ошибке одной задачи исключение пробрасывается вызывающему, а оставшиеся (pending) задачи отменяются fail-fast: они получают прерывание и завершаются, не дожидаясь штатного окончания.\n\n### 🧪 Ваша цель\n\nВ `VirtualThreadAggregatorTest.java` (JUnit 5 + AssertJ, без `Thread.sleep`) напишите тесты, покрывающие весь контракт и обнаруживающие его нарушения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Используйте осмысленные `.as(...)`-описания и точные проверки значений/порядка (`containsExactly`), а не широкие исключения.\n- Проверяйте валидацию через `assertThrows(IllegalArgumentException.class, ...)` с одним выражением в лямбде и граничным входом `maxInFlight = 0`.\n- Для параллелизма применяйте `CountDownLatch` с таймаутами и запускайте `aggregate` на отдельном caller-executor, чтобы ожидания были ограничены по времени; проверяйте, что третья задача не стартует при лимите 2, и что две задачи реально перекрываются.\n- Для fail-fast сценария удерживайте sibling-задачи на закрытом latch с таймаутом и фиксируйте факт их прерывания; не полагайтесь на фиксированные паузы.\n- JFR-оракул пиннинга: `VirtualThreadPinningMonitor.getPinnedEventCount()` возвращает события `jdk.VirtualThreadPinned` текущей сессии, накопленные с предыдущего вызова дампа. Сбросьте счётчик перед измерением, сериализуйте измерение JVM-wide guard-lock'ом и убедитесь, что при ожидании permit в очереди bulkhead пиннинга нет (`isZero()`).\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы песочницы, `com.assessment.sandbox.VirtualThreadPinningMonitor`.\n- Публичный API `VirtualThreadAggregator` менять нельзя.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "content": "package com.enterprise.concurrency.vthreads;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Objects;\nimport java.util.concurrent.ExecutionException;\nimport java.util.concurrent.ExecutorCompletionService;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.Semaphore;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport java.util.concurrent.locks.ReentrantLock;\nimport java.util.function.Function;\n\n/**\n * Fan-out aggregator that runs one task per key on virtual threads behind a fair\n * semaphore bulkhead. Results are returned in input order; the first task failure\n * cancels pending siblings fail-fast; permits are always released.\n */\npublic final class VirtualThreadAggregator {\n\n    private final int maxInFlight;\n    private final Function<String, String> task;\n    private final Semaphore permits;\n    private final ReentrantLock admissionLock = new ReentrantLock(true);\n    private final AtomicInteger inFlight = new AtomicInteger();\n    private final AtomicInteger peakInFlight = new AtomicInteger();\n\n    public VirtualThreadAggregator(int maxInFlight, Function<String, String> task) {\n        if (maxInFlight < 1) {\n            throw new IllegalArgumentException(\"maxInFlight must be at least 1\");\n        }\n        this.maxInFlight = maxInFlight;\n        this.task = Objects.requireNonNull(task, \"task\");\n        this.permits = new Semaphore(maxInFlight, true);\n    }\n\n    public int maxInFlight() {\n        return maxInFlight;\n    }\n\n    public int peakInFlight() {\n        return peakInFlight.get();\n    }\n\n    public List<String> aggregate(List<String> keys) {\n        List<String> snapshot = List.copyOf(keys);\n        String[] ordered = new String[snapshot.size()];\n        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();\n        ExecutorCompletionService<IndexedResult> completion =\n            new ExecutorCompletionService<>(executor);\n        List<Future<IndexedResult>> futures = new ArrayList<>();\n        try {\n            for (int i = 0; i < snapshot.size(); i++) {\n                int index = i;\n                String key = snapshot.get(i);\n                futures.add(completion.submit(() -> new IndexedResult(index, executeBounded(key))));\n            }\n            for (int i = 0; i < snapshot.size(); i++) {\n                IndexedResult result = completion.take().get();\n                ordered[result.index()] = result.value();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            cancelAll(futures, completion, executor);\n            throw new IllegalStateException(\"Aggregation interrupted\", e);\n        } catch (ExecutionException e) {\n            cancelAll(futures, completion, executor);\n            Throwable cause = e.getCause();\n            if (cause instanceof RuntimeException runtime) {\n                throw runtime;\n            }\n            if (cause instanceof Error error) {\n                throw error;\n            }\n            throw new IllegalStateException(\"Aggregation task failed\", cause);\n        } finally {\n            executor.shutdown();\n        }\n        return List.of(ordered);\n    }\n\n    private String executeBounded(String key) {\n        acquirePermit(key);\n        int active = inFlight.incrementAndGet();\n        peakInFlight.accumulateAndGet(active, Math::max);\n        try {\n            return task.apply(key);\n        } finally {\n            inFlight.decrementAndGet();\n            permits.release();\n        }\n    }\n\n    private void acquirePermit(String key) {\n        admissionLock.lock();\n        try {\n            permits.acquire();\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            throw new IllegalStateException(\"Task interrupted for key \" + key, e);\n        } finally {\n            admissionLock.unlock();\n        }\n    }\n\n    private void cancelAll(\n        List<Future<IndexedResult>> futures,\n        ExecutorCompletionService<IndexedResult> completion,\n        ExecutorService executor\n    ) {\n        Future<IndexedResult> pending;\n        while ((pending = completion.poll()) != null) {\n            pending.cancel(true);\n        }\n        for (Future<IndexedResult> future : futures) {\n            future.cancel(true);\n        }\n        executor.shutdownNow();\n    }\n\n    private record IndexedResult(int index, String value) {\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregatorTest.java",
+        "content": "package com.enterprise.concurrency.vthreads;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.Locale;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass VirtualThreadAggregatorTest {\n\n    @Test\n    void aggregatesKeysInInputOrder() {\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(2,\n            key -> key.toUpperCase(Locale.ROOT));\n        assertThat(aggregator.aggregate(List.of(\"alpha\", \"beta\")))\n            .as(\"aggregation preserves the caller's key order\")\n            .containsExactly(\"ALPHA\", \"BETA\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_vta_01_synchronized_pin",
+        "name": "SynchronizedBulkheadAdmissionMutator",
+        "description": "Wraps the blocking permit acquisition in a synchronized monitor, pinning virtual thread carriers while waiting for admission.",
+        "mutatorType": "SynchronizedBulkheadAdmissionMutator",
+        "file": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "line": 99,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONCURRENCY_PINNING",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 98,
+          "removed": [
+            "            permits.acquire();"
+          ],
+          "added": [
+            "            synchronized (admissionLock) { permits.acquire(); }"
+          ],
+          "baseSha": "7ef2a292e6931145"
+        }
+      },
+      {
+        "id": "mutant_vta_02_bulkhead_bypass",
+        "name": "BulkheadCapacityOffByOneMutator",
+        "description": "Allocates one extra semaphore permit, allowing one task beyond the configured bulkhead limit.",
+        "mutatorType": "BulkheadCapacityOffByOneMutator",
+        "file": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "line": 36,
+        "riprStage": "RIPR_3",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 35,
+          "removed": [
+            "        this.permits = new Semaphore(maxInFlight, true);"
+          ],
+          "added": [
+            "        this.permits = new Semaphore(maxInFlight + 1, true);"
+          ],
+          "baseSha": "7ef2a292e6931145"
+        }
+      },
+      {
+        "id": "mutant_vta_03_permit_leak_on_failure",
+        "name": "PermitLeakOnFailureMutator",
+        "description": "Releases the bulkhead permit only on the success path, leaking capacity when a task fails.",
+        "mutatorType": "PermitLeakOnFailureMutator",
+        "file": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "line": 88,
+        "riprStage": "RIPR_2",
+        "faultClass": "RESOURCE_LEAK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 87,
+          "removed": [
+            "        try {",
+            "            return task.apply(key);",
+            "        } finally {",
+            "            inFlight.decrementAndGet();",
+            "            permits.release();",
+            "        }"
+          ],
+          "added": [
+            "        String value = task.apply(key);",
+            "        inFlight.decrementAndGet();",
+            "        permits.release();",
+            "        return value;"
+          ],
+          "baseSha": "7ef2a292e6931145"
+        }
+      },
+      {
+        "id": "mutant_vta_04_no_fail_fast",
+        "name": "SiblingCancellationOmissionMutator",
+        "description": "Omits sibling cancellation on the first task failure, leaving pending tasks hanging instead of interrupting them fail-fast.",
+        "mutatorType": "SiblingCancellationOmissionMutator",
+        "file": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "line": 113,
+        "riprStage": "RIPR_4",
+        "faultClass": "OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 112,
+          "removed": [
+            "        Future<IndexedResult> pending;",
+            "        while ((pending = completion.poll()) != null) {",
+            "            pending.cancel(true);",
+            "        }",
+            "        for (Future<IndexedResult> future : futures) {",
+            "            future.cancel(true);",
+            "        }",
+            "        executor.shutdownNow();"
+          ],
+          "added": [
+            ""
+          ],
+          "baseSha": "7ef2a292e6931145"
+        }
+      },
+      {
+        "id": "mutant_vta_05_validation_off_by_one",
+        "name": "BulkheadValidationOffByOneMutator",
+        "description": "Relaxes the constructor guard so a zero bulkhead limit is accepted instead of rejected.",
+        "mutatorType": "BulkheadValidationOffByOneMutator",
+        "file": "src/main/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregator.java",
+        "line": 31,
+        "riprStage": "RIPR_3",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 30,
+          "removed": [
+            "        if (maxInFlight < 1) {"
+          ],
+          "added": [
+            "        if (maxInFlight < 0) {"
+          ],
+          "baseSha": "7ef2a292e6931145"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/vthreads/VirtualThreadAggregatorTest.java",
+        "content": "package com.enterprise.concurrency.vthreads;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.Locale;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutionException;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.LockSupport;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass VirtualThreadAggregatorTest {\n\n    @Test\n    void aggregatesKeysInInputOrderWithVirtualThreads() {\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(\n            2, key -> key.toUpperCase(Locale.ROOT));\n        assertThat(aggregator.maxInFlight())\n            .as(\"constructor keeps the configured bulkhead limit\")\n            .isEqualTo(2);\n        assertThat(aggregator.aggregate(List.of(\"gamma\", \"alpha\", \"beta\")))\n            .as(\"aggregation preserves input order regardless of completion order\")\n            .containsExactly(\"GAMMA\", \"ALPHA\", \"BETA\");\n        assertThat(aggregator.peakInFlight())\n            .as(\"at least one task was tracked in flight\")\n            .isGreaterThanOrEqualTo(1);\n    }\n\n    @Test\n    void runsAdmittedTasksInTrueParallelism() {\n        CountDownLatch started = new CountDownLatch(2);\n        CountDownLatch release = new CountDownLatch(1);\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(2, key -> {\n            started.countDown();\n            await(release, 2, TimeUnit.SECONDS);\n            return key.toUpperCase(Locale.ROOT);\n        });\n        ExecutorService caller = Executors.newSingleThreadExecutor();\n        try {\n            Future<List<String>> result = caller.submit(() -> aggregator.aggregate(List.of(\"beta\", \"alpha\")));\n            assertThat(await(started, 800, TimeUnit.MILLISECONDS))\n                .as(\"both admitted tasks enter the task body concurrently\")\n                .isTrue();\n            assertThat(aggregator.peakInFlight())\n                .as(\"two admitted tasks overlap in flight\")\n                .isEqualTo(2);\n            release.countDown();\n            assertThat(awaitAggregate(result, 800))\n                .as(\"parallel results still follow input order\")\n                .containsExactly(\"BETA\", \"ALPHA\");\n        } finally {\n            release.countDown();\n            caller.shutdownNow();\n        }\n    }\n\n    @Test\n    void enforcesBulkheadPeakInFlight() {\n        CountDownLatch twoStarted = new CountDownLatch(2);\n        CountDownLatch threeStarted = new CountDownLatch(3);\n        CountDownLatch release = new CountDownLatch(1);\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(2, key -> {\n            twoStarted.countDown();\n            threeStarted.countDown();\n            await(release, 5, TimeUnit.SECONDS);\n            return key.toUpperCase(Locale.ROOT);\n        });\n        ExecutorService caller = Executors.newSingleThreadExecutor();\n        try {\n            Future<List<String>> result = caller.submit(\n                () -> aggregator.aggregate(List.of(\"alpha\", \"beta\", \"gamma\", \"delta\")));\n            assertThat(await(twoStarted, 800, TimeUnit.MILLISECONDS))\n                .as(\"bulkhead admits exactly two tasks\")\n                .isTrue();\n            assertThat(await(threeStarted, 400, TimeUnit.MILLISECONDS))\n                .as(\"no third task may start while both permits are held\")\n                .isFalse();\n            assertThat(aggregator.peakInFlight())\n                .as(\"peak in-flight stays at the bulkhead limit\")\n                .isEqualTo(2);\n            release.countDown();\n            assertThat(awaitAggregate(result, 800))\n                .as(\"all keys aggregate in input order after release\")\n                .containsExactly(\"ALPHA\", \"BETA\", \"GAMMA\", \"DELTA\");\n            assertThat(aggregator.peakInFlight())\n                .as(\"peak in-flight never exceeds the bulkhead limit\")\n                .isEqualTo(2);\n        } finally {\n            release.countDown();\n            caller.shutdownNow();\n        }\n    }\n\n    @Test\n    void doesNotPinCarrierThreadsWhileWaitingForAdmission() {\n        ReentrantLock guard = pinGuard();\n        guard.lock();\n        try {\n            VirtualThreadAggregator aggregator = new VirtualThreadAggregator(1, key -> {\n                LockSupport.parkNanos(100_000_000L);\n                return key.toUpperCase(Locale.ROOT);\n            });\n            VirtualThreadPinningMonitor.getPinnedEventCount();\n            assertThat(aggregator.aggregate(List.of(\"alpha\", \"beta\")))\n                .as(\"serialized bulkhead still preserves input order\")\n                .containsExactly(\"ALPHA\", \"BETA\");\n            assertThat(VirtualThreadPinningMonitor.getPinnedEventCount())\n                .as(\"waiting for a bulkhead permit must not pin carrier threads\")\n                .isZero();\n        } finally {\n            guard.unlock();\n        }\n    }\n\n    @Test\n    void rejectsNonPositiveBulkheadLimit() {\n        IllegalArgumentException failure = assertThrows(\n            IllegalArgumentException.class,\n            () -> new VirtualThreadAggregator(0, key -> key),\n            \"maxInFlight 0 must be rejected\");\n        assertThat(failure)\n            .as(\"validation error names the offending parameter\")\n            .hasMessageContaining(\"maxInFlight\");\n    }\n\n    @Test\n    void releasesPermitAfterTaskFailure() {\n        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(1, key -> {\n            if (calls.incrementAndGet() == 1) {\n                throw new IllegalStateException(\"provider exploded for \" + key);\n            }\n            return key.toUpperCase(Locale.ROOT);\n        });\n        assertThatThrownBy(() -> aggregator.aggregate(List.of(\"boom\")))\n            .as(\"first task failure surfaces to the caller\")\n            .isInstanceOf(IllegalStateException.class)\n            .hasMessageContaining(\"provider exploded\");\n        ExecutorService caller = Executors.newSingleThreadExecutor();\n        try {\n            Future<List<String>> retry = caller.submit(() -> aggregator.aggregate(List.of(\"ok\")));\n            assertThat(awaitAggregate(retry, 500))\n                .as(\"failed task must release its bulkhead permit for later calls\")\n                .containsExactly(\"OK\");\n            assertThat(aggregator.peakInFlight())\n                .as(\"single retried task runs at peak one\")\n                .isEqualTo(1);\n        } finally {\n            caller.shutdownNow();\n        }\n    }\n\n    @Test\n    void cancelsSiblingsFailFastOnFirstFailure() {\n        CountDownLatch allStarted = new CountDownLatch(3);\n        CountDownLatch neverOpened = new CountDownLatch(1);\n        CountDownLatch siblingsInterrupted = new CountDownLatch(2);\n        VirtualThreadAggregator aggregator = new VirtualThreadAggregator(\n            3, key -> failFastTask(key, allStarted, neverOpened, siblingsInterrupted));\n        ExecutorService caller = Executors.newSingleThreadExecutor();\n        try {\n            Future<List<String>> result = caller.submit(\n                () -> aggregator.aggregate(List.of(\"boom\", \"one\", \"two\")));\n            assertThatThrownBy(() -> awaitAggregate(result, 1500))\n                .as(\"first task failure reaches the caller\")\n                .isInstanceOf(IllegalStateException.class)\n                .hasMessageContaining(\"provider exploded for boom\");\n            assertThat(await(siblingsInterrupted, 800, TimeUnit.MILLISECONDS))\n                .as(\"pending sibling tasks are cancelled and interrupted fail-fast\")\n                .isTrue();\n        } finally {\n            neverOpened.countDown();\n            caller.shutdownNow();\n        }\n    }\n    private static boolean await(CountDownLatch latch, long timeout, TimeUnit unit) {\n        try {\n            return latch.await(timeout, unit);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return false;\n        }\n    }\n\n    private static <T> T awaitAggregate(Future<T> future, long timeoutMs) {\n        try {\n            return future.get(timeoutMs, TimeUnit.MILLISECONDS);\n        } catch (TimeoutException e) {\n            future.cancel(true);\n            throw new AssertionError(\"aggregation did not complete within \" + timeoutMs + \"ms\", e);\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            throw new AssertionError(\"aggregation wait interrupted\", e);\n        } catch (ExecutionException e) {\n            Throwable cause = e.getCause();\n            if (cause instanceof RuntimeException runtime) {\n                throw runtime;\n            }\n            if (cause instanceof Error error) {\n                throw error;\n            }\n            throw new AssertionError(\"aggregation failed\", cause);\n        }\n    }\n\n    private static String failFastTask(\n        String key,\n        CountDownLatch allStarted,\n        CountDownLatch neverOpened,\n        CountDownLatch siblingsInterrupted\n    ) {\n        allStarted.countDown();\n        if (\"boom\".equals(key)) {\n            await(allStarted, 2, TimeUnit.SECONDS);\n            throw new IllegalStateException(\"provider exploded for \" + key);\n        }\n        if (await(neverOpened, 5, TimeUnit.SECONDS)) {\n            return key.toUpperCase(Locale.ROOT);\n        }\n        siblingsInterrupted.countDown();\n        throw new IllegalStateException(\"sibling cancelled for \" + key);\n    }\n\n    private static ReentrantLock pinGuard() {\n        return (ReentrantLock) System.getProperties().computeIfAbsent(\n            \"kata43-vthread-pin-guard\",\n            key -> new ReentrantLock(true)\n        );\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "concurrency_vthreads",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2"
+  }
+]

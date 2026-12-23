@@ -2,8 +2,8 @@
  * Spec 77 §4.6 / T24 (#316): negative controls for the mutant representation gate.
  *
  * Uses the real TypeScript decoder for every mechanically generated baseline patch
- * (162 drift, 162 corrupted baseSha, 149 tampered non-empty removed context, range and
- * format invalids) plus union-validation negatives. Shared fixture vectors are executed
+ * (drift, corrupted baseSha, tampered non-empty removed context, range and format
+ * invalids) plus union-validation negatives. Shared fixture vectors are executed
  * through BOTH the TypeScript decoder and the real resident Java daemon decoder over
  * `JvmDaemonClient.runCompiler({ operation: 'applyMutantPatch', ... })`.
  *
@@ -204,19 +204,26 @@ async function verifyNegativeControls(entries) {
   const union = verifyUnionValidationNegatives(failures);
   const patchCandidates = verifyPatchCandidateNegatives(entries, failures);
   const sharedVectors = await verifySharedVectors(failures);
+  const expectedCandidates = entries.length;
+  const expectedContextTamper = entries.filter(
+    (entry) => Array.isArray(entry.patch.removed) && entry.patch.removed.length > 0
+  ).length;
   const baselineCountsOk =
-    patchCandidates.candidates === 162 &&
-    patchCandidates.candidatesLossless === 162 &&
-    patchCandidates.driftRejected === 162 &&
-    patchCandidates.shaCorruptionRejected === 162 &&
-    patchCandidates.contextTamperTested === 149 &&
-    patchCandidates.contextTamperRejected === 149 &&
-    patchCandidates.rangeRejected === 162 &&
+    patchCandidates.candidates === expectedCandidates &&
+    patchCandidates.candidatesLossless === expectedCandidates &&
+    patchCandidates.driftRejected === expectedCandidates &&
+    patchCandidates.shaCorruptionRejected === expectedCandidates &&
+    patchCandidates.contextTamperTested === expectedContextTamper &&
+    patchCandidates.contextTamperRejected === expectedContextTamper &&
+    patchCandidates.rangeRejected === expectedCandidates &&
     union.rejected === union.tested &&
     sharedVectors.parityMatched === sharedVectors.count &&
     sharedVectors.count === vectors.vectors.length;
   if (!baselineCountsOk && failures.length === 0) {
-    failures.push('negative-control baseline counts differ from expected 162/162/149 contract');
+    failures.push(
+      `negative-control baseline counts differ from manifest contract ` +
+      `(${expectedCandidates} candidates / ${expectedContextTamper} with removed context)`
+    );
   }
   return {
     ok: failures.length === 0 && baselineCountsOk,
