@@ -150,5 +150,299 @@
     "archetype": "time_identity_determinism",
     "capabilityTier": "in_sandbox_now",
     "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_monotonic_uuid_v7",
+    "slug": "kata-test-monotonic-uuid-v7",
+    "title": "KATA-TEST-48: Monotonic UUID v7 Generator",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-48",
+    "curriculumOrder": 48,
+    "badge": "🆔 UUID v7",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, RFC 9562 UUID v7, RandomGenerator, InstantSource",
+    "timeLimitMinutes": 50,
+    "shortDescription": "Тестирование монотонного UUID v7: RFC layout и variant, строгий беззнаковый порядок в одной миллисекунде, rollback pinning, rollover 12-битного счётчика, негативный epoch и воспроизводимость потока.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nВ пакете `com.enterprise.identity.uuid` реализован **MonotonicUuidV7Generator** — генератор UUID v7 по RFC 9562 §6.2 method 1 с монотонным счётчиком в пределах миллисекунды.\n\n**Наблюдаемый контракт:**\n- Конструктор `MonotonicUuidV7Generator(InstantSource clock, RandomGenerator random)` сохраняет источники времени и случайности; `next()` синхронизирован.\n- Каждый UUID имеет версию `7`, variant `2` и 48-битный timestamp, извлекаемый как `getMostSignificantBits() >>> 16`.\n- При первом вызове/движении времени вперёд timestamp равен `clock.millis()`, а 12-битный счётчик инициализируется младшими 11 битами `random.nextInt()` (`& 0x7FF`).\n- В пределах одной миллисекунды счётчик строго увеличивается: последовательные UUID строго возрастают в **беззнаковом 128-битном порядке** (`Long.compareUnsigned` по MSB, затем по LSB) и в каноническом строковом порядке.\n- Если часы шагнули назад, timestamp фиксируется на `lastTimestampMs` (rollback pinning), а не уходит в прошлое.\n- При переполнении 12-битного счётчика (> `0xFFF`) `lastTimestampMs` увеличивается на 1, счётчик сбрасывается в 0, монотонность сохраняется.\n- Отрицательный epoch (`nowMs < 0`) бросает `IllegalArgumentException`.\n- Одинаковые `(clock, seed)` воспроизводят побитно идентичный поток UUID.\n\n### 🧪 Ваша цель\n\nВ `MonotonicUuidV7GeneratorTest.java` (JUnit 5 + AssertJ, без `Thread.sleep`) напишите тесты, покрывающие контракт и обнаруживающие его нарушения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Используйте `MutableClock` как `InstantSource` и `RandomGeneratorFactory.of(\"L64X128MixRandom\").create(seed)`.\n- Для проверки layout/variant используйте достаточно длинный seeded-поток и агрегируйте версии/variant'ы, а не одиночный `isNotNull()`.\n- Для rollover примените граничный `RandomGenerator`-стаб, возвращающий `nextInt() == 0x7FF` (и `nextInt(bound) == bound - 1`), и сгенерируйте 2050 UUID в замороженной миллисекунде.\n- Для rollback сдвиньте `MutableClock` назад и проверьте извлечённый timestamp и беззнаковое сравнение; для негативного epoch используйте `assertThrows(IllegalArgumentException.class, ...)`.\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и `MutableClock` песочницы.\n- Публичный API `MonotonicUuidV7Generator` менять нельзя; новые JAR/зависимости не добавляются.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "content": "package com.enterprise.identity.uuid;\n\nimport java.time.InstantSource;\nimport java.util.Objects;\nimport java.util.UUID;\nimport java.util.random.RandomGenerator;\n\n/**\n * RFC 9562 section 6.2 method-1 UUID v7 generator with a seeded 12-bit monotonic counter,\n * rollback pinning and explicit rollover into the next logical millisecond.\n */\npublic final class MonotonicUuidV7Generator {\n\n    private static final long MAX_TS_48 = (1L << 48) - 1;\n    private static final int MAX_COUNTER_12 = 0xFFF;\n    private static final int SEED_GUARD_MASK = 0x7FF;\n\n    private final InstantSource clock;\n    private final RandomGenerator random;\n    private long lastTimestampMs = -1L;\n    private int counter = 0;\n\n    public MonotonicUuidV7Generator(InstantSource clock, RandomGenerator random) {\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n        this.random = Objects.requireNonNull(random, \"random\");\n    }\n\n    public synchronized UUID next() {\n        long nowMs = clock.millis();\n        if (nowMs < 0) {\n            throw new IllegalArgumentException(\"negative epoch millis: \" + nowMs);\n        }\n        if (nowMs > lastTimestampMs) {\n            lastTimestampMs = nowMs;\n            counter = random.nextInt() & SEED_GUARD_MASK;\n        } else {\n            counter++;\n            if (counter > MAX_COUNTER_12) {\n                lastTimestampMs++;\n                counter = 0;\n            }\n        }\n        long timestamp48 = lastTimestampMs & MAX_TS_48;\n        long msb = (timestamp48 << 16) | (0x7L << 12) | (counter & MAX_COUNTER_12);\n        long lsb = (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | (0x2L << 62);\n        return new UUID(msb, lsb);\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/identity/uuid/MonotonicUuidV7GeneratorTest.java",
+        "content": "package com.enterprise.identity.uuid;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Instant;\nimport java.util.UUID;\nimport java.util.random.RandomGeneratorFactory;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass MonotonicUuidV7GeneratorTest {\n\n    @Test\n    void generatesVersion7UuidWithFrozenTimestamp() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T12:00:00Z\"));\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(\n            clock, RandomGeneratorFactory.of(\"L64X128MixRandom\").create(42L));\n        UUID id = generator.next();\n        assertThat(id.version())\n            .as(\"generated UUID reports version 7\")\n            .isEqualTo(7);\n        assertThat(id.variant())\n            .as(\"generated UUID reports RFC variant 2\")\n            .isEqualTo(2);\n        assertThat(id.getMostSignificantBits() >>> 16)\n            .as(\"most significant bits encode the frozen timestamp\")\n            .isEqualTo(clock.millis());\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_uuidv7_01_missing_variant_mask",
+        "name": "MissingVariantMaskMutator",
+        "description": "Drops the RFC 4122/9562 variant mask on the least significant bits, leaving raw random top bits instead of variant 2.",
+        "mutatorType": "MissingVariantMaskMutator",
+        "file": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "line": 45,
+        "riprStage": "RIPR_2",
+        "faultClass": "RFC_LAYOUT_VARIANT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 44,
+          "removed": [
+            "        long lsb = (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | (0x2L << 62);"
+          ],
+          "added": [
+            "        long lsb = random.nextLong();"
+          ],
+          "baseSha": "6b3f0474ef9b4a68"
+        }
+      },
+      {
+        "id": "mutant_uuidv7_02_rollback_not_pinned",
+        "name": "RollbackNotPinnedMutator",
+        "description": "Uses nowMs != lastTimestampMs instead of nowMs > lastTimestampMs, allowing backward clock steps to move the emitted timestamp backwards.",
+        "mutatorType": "RollbackNotPinnedMutator",
+        "file": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "line": 33,
+        "riprStage": "RIPR_2",
+        "faultClass": "CLOCK_ROLLBACK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 32,
+          "removed": [
+            "        if (nowMs > lastTimestampMs) {"
+          ],
+          "added": [
+            "        if (nowMs != lastTimestampMs) {"
+          ],
+          "baseSha": "6b3f0474ef9b4a68"
+        }
+      },
+      {
+        "id": "mutant_uuidv7_03_rollover_wraps_counter",
+        "name": "RolloverWrapsCounterOnlyMutator",
+        "description": "Wraps the 12-bit counter to zero on overflow without advancing lastTimestampMs, breaking rollover monotonicity.",
+        "mutatorType": "RolloverWrapsCounterOnlyMutator",
+        "file": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "line": 39,
+        "riprStage": "RIPR_2",
+        "faultClass": "COUNTER_ROLLOVER",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 38,
+          "removed": [
+            "                lastTimestampMs++;"
+          ],
+          "added": [],
+          "baseSha": "6b3f0474ef9b4a68"
+        }
+      },
+      {
+        "id": "mutant_uuidv7_04_unguaranteed_counter_increment",
+        "name": "UnguaranteedCounterIncrementMutator",
+        "description": "Replaces the guaranteed counter++ with counter += random.nextInt(2), permitting duplicate counters within one millisecond and breaking strict same-ms ordering while boundary RNG rollover still advances.",
+        "mutatorType": "UnguaranteedCounterIncrementMutator",
+        "file": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "line": 37,
+        "riprStage": "RIPR_2",
+        "faultClass": "SAME_MS_ORDERING",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 36,
+          "removed": [
+            "            counter++;"
+          ],
+          "added": [
+            "            counter += random.nextInt(2);"
+          ],
+          "baseSha": "6b3f0474ef9b4a68"
+        }
+      },
+      {
+        "id": "mutant_uuidv7_05_missing_negative_epoch_guard",
+        "name": "MissingNegativeEpochGuardMutator",
+        "description": "Omits the nowMs < 0 validation so negative pre-1970 epochs corrupt the 48-bit unsigned timestamp layout instead of throwing.",
+        "mutatorType": "MissingNegativeEpochGuardMutator",
+        "file": "src/main/java/com/enterprise/identity/uuid/MonotonicUuidV7Generator.java",
+        "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "INPUT_VALIDATION",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 29,
+          "removed": [
+            "        if (nowMs < 0) {",
+            "            throw new IllegalArgumentException(\"negative epoch millis: \" + nowMs);",
+            "        }"
+          ],
+          "added": [
+            ""
+          ],
+          "baseSha": "6b3f0474ef9b4a68"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/identity/uuid/MonotonicUuidV7GeneratorTest.java",
+        "content": "package com.enterprise.identity.uuid;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Instant;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.UUID;\nimport java.util.random.RandomGenerator;\nimport java.util.random.RandomGeneratorFactory;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass MonotonicUuidV7GeneratorTest {\n\n    @Test\n    void enforcesRfc9562LayoutAndReplaysIdenticalStream() {\n        Instant t0 = Instant.parse(\"2026-05-01T12:00:00Z\");\n        List<UUID> first = generateStream(t0, 1337L, 64);\n        List<UUID> replay = generateStream(t0, 1337L, 64);\n        List<Integer> versions = new ArrayList<>();\n        List<Integer> variants = new ArrayList<>();\n        List<Long> timestamps = new ArrayList<>();\n        for (UUID id : first) {\n            versions.add(id.version());\n            variants.add(id.variant());\n            timestamps.add(extractEpochMillis(id));\n        }\n        assertThat(versions)\n            .as(\"all generated UUIDs are version 7\")\n            .allMatch(version -> version == 7);\n        assertThat(variants)\n            .as(\"all generated UUIDs use RFC variant 2\")\n            .allMatch(variant -> variant == 2);\n        assertThat(timestamps)\n            .as(\"all UUIDs encode the frozen millisecond timestamp\")\n            .allMatch(timestamp -> timestamp == t0.toEpochMilli());\n        assertThat(first)\n            .as(\"identical clock and seed reproduce a bit-identical stream\")\n            .containsExactly(replay.toArray());\n    }\n\n    @Test\n    void preservesStrictUnsignedOrderingWithinOneMillisecond() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T12:00:00Z\"));\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(\n            clock, RandomGeneratorFactory.of(\"L64X128MixRandom\").create(1337L));\n        List<UUID> ids = new ArrayList<>();\n        for (int i = 0; i < 100; i++) {\n            ids.add(generator.next());\n        }\n        List<Boolean> monotonic = new ArrayList<>();\n        for (int i = 1; i < ids.size(); i++) {\n            monotonic.add(compareUnsigned128(ids.get(i - 1), ids.get(i)) < 0);\n        }\n        assertThat(monotonic)\n            .as(\"every adjacent same-millisecond UUID increases in unsigned 128-bit order\")\n            .allMatch(Boolean::booleanValue);\n        assertThat(ids.get(0).toString().compareTo(ids.get(99).toString()))\n            .as(\"canonical string order follows strict generation order\")\n            .isLessThan(0);\n    }\n\n    @Test\n    void pinsTimestampAndKeepsOrderingWhenClockRollsBack() {\n        Instant t0 = Instant.parse(\"2026-05-01T12:00:00Z\");\n        MutableClock clock = MutableClock.of(t0);\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(clock, new BoundaryRandomGenerator());\n        UUID first = generator.next();\n        clock.setInstant(t0.minusMillis(500));\n        UUID second = generator.next();\n        assertThat(extractEpochMillis(second))\n            .as(\"rollback pins the logical timestamp to the last emitted millisecond\")\n            .isEqualTo(t0.toEpochMilli());\n        assertThat(compareUnsigned128(first, second) < 0)\n            .as(\"UUID emitted after rollback remains strictly greater\")\n            .isTrue();\n    }\n\n    @Test\n    void incrementsTimestampWhenTwelveBitCounterOverflows() {\n        Instant t0 = Instant.parse(\"2026-05-01T12:00:00Z\");\n        MutableClock clock = MutableClock.of(t0);\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(clock, new BoundaryRandomGenerator());\n        List<UUID> ids = new ArrayList<>();\n        for (int i = 0; i < 2050; i++) {\n            ids.add(generator.next());\n        }\n        assertThat(extractEpochMillis(ids.get(ids.size() - 1)))\n            .as(\"counter rollover advances logical timestamp by one millisecond\")\n            .isEqualTo(t0.toEpochMilli() + 1);\n        List<Boolean> monotonic = new ArrayList<>();\n        for (int i = 1; i < ids.size(); i++) {\n            monotonic.add(compareUnsigned128(ids.get(i - 1), ids.get(i)) < 0);\n        }\n        assertThat(monotonic)\n            .as(\"rollover keeps strict unsigned ordering across all generated UUIDs\")\n            .allMatch(Boolean::booleanValue);\n    }\n\n    @Test\n    void rejectsNegativeEpochWithTypedException() {\n        MutableClock clock = MutableClock.of(Instant.ofEpochMilli(-1L));\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(clock, new BoundaryRandomGenerator());\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> generator.next(),\n            \"negative epoch millis are rejected\");\n    }\n\n    private static int compareUnsigned128(UUID a, UUID b) {\n        int high = Long.compareUnsigned(a.getMostSignificantBits(), b.getMostSignificantBits());\n        if (high != 0) {\n            return high;\n        }\n        return Long.compareUnsigned(a.getLeastSignificantBits(), b.getLeastSignificantBits());\n    }\n\n    private static long extractEpochMillis(UUID id) {\n        return id.getMostSignificantBits() >>> 16;\n    }\n\n    private static List<UUID> generateStream(Instant initial, long seed, int count) {\n        MutableClock clock = MutableClock.of(initial);\n        MonotonicUuidV7Generator generator = new MonotonicUuidV7Generator(\n            clock, RandomGeneratorFactory.of(\"L64X128MixRandom\").create(seed));\n        List<UUID> ids = new ArrayList<>();\n        for (int i = 0; i < count; i++) {\n            ids.add(generator.next());\n        }\n        return ids;\n    }\n\n    private static final class BoundaryRandomGenerator implements RandomGenerator {\n        @Override\n        public long nextLong() {\n            return Long.MAX_VALUE;\n        }\n\n        @Override\n        public long nextLong(long origin, long bound) {\n            return bound - 1;\n        }\n\n        @Override\n        public int nextInt() {\n            return 0x7FF;\n        }\n\n        @Override\n        public int nextInt(int bound) {\n            return bound - 1;\n        }\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "time_identity_determinism",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2"
+  },
+  {
+    "id": "kata_test_idempotent_outbox_relay",
+    "slug": "kata-test-idempotent-outbox-relay",
+    "title": "KATA-TEST-49: Idempotent Outbox Guard and Poison-Pill Relay",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-49",
+    "curriculumOrder": 49,
+    "badge": "📦 Outbox Relay",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, idempotency keys, transactional outbox, dead-letter relay",
+    "timeLimitMinutes": 55,
+    "shortDescription": "Тестирование idempotency guard и outbox relay: повторный receipt, 422 payload mismatch, реентрантный 409, откат IN_PROGRESS без ghost-события, TTL-экспирация, poison-pill изоляция и retry cap.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\n\nВ пакете `com.enterprise.outbox.relay` реализован **IdempotentOutboxProcessor** — guard идемпотентности (409/422/TTL) с транзакционным outbox и relay, изолирующим poison pill.\n\n**Наблюдаемый контракт:**\n- `handle(Command)` синхронизирован. Повторный вызов с тем же `idempotencyKey` и тем же `payloadHash` в пределах TTL возвращает `Receipt` с `replayed=true` и тем же `receiptId`, не вызывая `DomainExecutor` повторно и не добавляя новый outbox-элемент.\n- Если ключ уже выполняется (`IN_PROGRESS`), повторный/реентрантный `handle` бросает `ConcurrentRequestException` (409). Резервирование `IN_PROGRESS` происходит **до** вызова `DomainExecutor.execute`.\n- Если ключ завершён, но `payloadHash` изменился, `handle` бросает `PayloadMismatchException` (422) без повторного выполнения домена.\n- Если `DomainExecutor.execute` бросил `RuntimeException`, запись ключа удаляется (никакого зависания `IN_PROGRESS`) и **не** добавляется outbox-событие («no ghost event»); повторный вызов с тем же ключом выполняется как свежий (`replayed=false`).\n- По истечении TTL (`clock.instant()` строго после `expiresAt`) ключ не считается активным: тот же ключ выполняется как новая команда с новым `receiptId`.\n- `relayPendingOnce()` проходит PENDING-события по порядку: `PermanentBrokerException` переводит событие в `DEAD_LETTER` и **не** останавливает обработку следующих событий (следующее здоровое событие публикуется в том же проходе); `TransientBrokerException` увеличивает `deliveryAttempts` и после `maxDeliveryAttempts` переводит событие в `DEAD_LETTER`. Метод возвращает число опубликованных в этом проходе событий.\n- `outboxSnapshot()` возвращает неизменяемый снимок записей с `eventId`, `status`, `deliveryAttempts`.\n\n### 🧪 Ваша цель\n\nВ `IdempotentOutboxProcessorTest.java` (JUnit 5 + AssertJ, без `Thread.sleep` и без создания потоков) напишите тесты, покрывающие контракт и обнаруживающие его нарушения. Мутационная оценка должна быть не ниже 80.\n\n**Ориентиры по оракулам (RIPR / semantic_v2):**\n- Используйте `MutableClock` и простые in-memory doubles для `DomainExecutor`/`MessageBroker`.\n- Для 409 провоцируйте реентрантный вызов `processor.handle(cmd)` прямо изнутри `DomainExecutor.execute` на одном потоке и захватывайте исключение.\n- Для 422 используйте `assertThrows(PayloadMismatchException.class, ...)`; для TTL сдвигайте `MutableClock.advance(Duration.ofMinutes(5).plusNanos(1))`.\n- Для poison pill добавьте два события и проверьте, что первое стало `DEAD_LETTER`, а второе `PUBLISHED` в том же вызове `relayPendingOnce()`.\n\n### 📦 Среда\n\n- Java 21 LTS, без preview-флагов; доступны JUnit 5, AssertJ-стабы и `MutableClock` песочницы.\n- Публичный API `IdempotentOutboxProcessor` менять нельзя; новые JAR/зависимости не добавляются.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "content": "package com.enterprise.outbox.relay;\n\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.util.ArrayList;\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Objects;\n\n/**\n * Idempotency guard (409/422/TTL) plus transactional outbox append and poison-pill-isolated relay.\n */\npublic final class IdempotentOutboxProcessor {\n\n    public record Command(String idempotencyKey, String payloadHash, String aggregateId, String eventPayload) {}\n\n    public record Receipt(String receiptId, boolean replayed) {}\n\n    public enum OutboxStatus { PENDING, PUBLISHED, DEAD_LETTER }\n\n    public static final class PayloadMismatchException extends RuntimeException {\n        public PayloadMismatchException(String message) { super(message); }\n    }\n\n    public static final class ConcurrentRequestException extends RuntimeException {\n        public ConcurrentRequestException(String message) { super(message); }\n    }\n\n    public static final class PermanentBrokerException extends RuntimeException {\n        public PermanentBrokerException(String message) { super(message); }\n    }\n\n    public static final class TransientBrokerException extends RuntimeException {\n        public TransientBrokerException(String message) { super(message); }\n    }\n\n    public interface DomainExecutor {\n        String execute(Command cmd);\n    }\n\n    public interface MessageBroker {\n        void publish(String eventId, String aggregateId, String payload);\n    }\n\n    public static final class OutboxEntry {\n        public final String eventId;\n        public final String aggregateId;\n        public final String payload;\n        public OutboxStatus status = OutboxStatus.PENDING;\n        public int deliveryAttempts = 0;\n\n        public OutboxEntry(String eventId, String aggregateId, String payload) {\n            this.eventId = eventId;\n            this.aggregateId = aggregateId;\n            this.payload = payload;\n        }\n    }\n\n    private record IdempotencyRecord(String payloadHash, boolean inProgress, String receiptId, Instant expiresAt) {}\n\n    private final Clock clock;\n    private final Duration keyTtl;\n    private final int maxDeliveryAttempts;\n    private final DomainExecutor domainExecutor;\n    private final MessageBroker broker;\n    private final Map<String, IdempotencyRecord> keys = new HashMap<>();\n    private final List<OutboxEntry> outbox = new ArrayList<>();\n    private long receiptSequence = 0;\n    private long eventSequence = 0;\n\n    public IdempotentOutboxProcessor(\n        Clock clock,\n        Duration keyTtl,\n        int maxDeliveryAttempts,\n        DomainExecutor domainExecutor,\n        MessageBroker broker\n    ) {\n        this.clock = Objects.requireNonNull(clock, \"clock\");\n        this.keyTtl = Objects.requireNonNull(keyTtl, \"keyTtl\");\n        this.maxDeliveryAttempts = maxDeliveryAttempts;\n        this.domainExecutor = Objects.requireNonNull(domainExecutor, \"domainExecutor\");\n        this.broker = Objects.requireNonNull(broker, \"broker\");\n        if (keyTtl.isNegative()) {\n            throw new IllegalArgumentException(\"keyTtl must not be negative\");\n        }\n        if (maxDeliveryAttempts < 1) {\n            throw new IllegalArgumentException(\"maxDeliveryAttempts must be positive\");\n        }\n    }\n\n    public synchronized Receipt handle(Command cmd) {\n        Objects.requireNonNull(cmd, \"cmd\");\n        Instant now = clock.instant();\n        IdempotencyRecord existing = keys.get(cmd.idempotencyKey());\n        if (existing != null && !now.isAfter(existing.expiresAt())) {\n            if (existing.inProgress()) {\n                throw new ConcurrentRequestException(\"request in progress: \" + cmd.idempotencyKey());\n            }\n            if (!existing.payloadHash().equals(cmd.payloadHash())) {\n                throw new PayloadMismatchException(\"payload hash mismatch: \" + cmd.idempotencyKey());\n            }\n            return new Receipt(existing.receiptId(), true);\n        }\n        String receiptId = \"rcpt-\" + (++receiptSequence);\n        keys.put(cmd.idempotencyKey(), new IdempotencyRecord(cmd.payloadHash(), true, receiptId, now.plus(keyTtl)));\n        try {\n            domainExecutor.execute(cmd);\n        } catch (RuntimeException failure) {\n            keys.remove(cmd.idempotencyKey());\n            throw failure;\n        }\n        keys.put(cmd.idempotencyKey(), new IdempotencyRecord(cmd.payloadHash(), false, receiptId, now.plus(keyTtl)));\n        String eventId = \"evt-\" + (++eventSequence);\n        outbox.add(new OutboxEntry(eventId, cmd.aggregateId(), cmd.eventPayload()));\n        return new Receipt(receiptId, false);\n    }\n\n    public synchronized int relayPendingOnce() {\n        int publishedCount = 0;\n        for (OutboxEntry entry : outbox) {\n            if (entry.status != OutboxStatus.PENDING) {\n                continue;\n            }\n            try {\n                broker.publish(entry.eventId, entry.aggregateId, entry.payload);\n                entry.deliveryAttempts++;\n                entry.status = OutboxStatus.PUBLISHED;\n                publishedCount++;\n            } catch (PermanentBrokerException fatal) {\n                entry.deliveryAttempts++;\n                entry.status = OutboxStatus.DEAD_LETTER;\n                continue;\n            } catch (TransientBrokerException transientFailure) {\n                entry.deliveryAttempts++;\n                if (entry.deliveryAttempts >= maxDeliveryAttempts) {\n                    entry.status = OutboxStatus.DEAD_LETTER;\n                }\n            }\n        }\n        return publishedCount;\n    }\n\n    public synchronized List<OutboxEntry> outboxSnapshot() {\n        return List.copyOf(outbox);\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/outbox/relay/IdempotentOutboxProcessorTest.java",
+        "content": "package com.enterprise.outbox.relay;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass IdempotentOutboxProcessorTest {\n\n    @Test\n    void deduplicatesReplayAndAppendsSingleOutboxEntry() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        IdempotentOutboxProcessor processor = new IdempotentOutboxProcessor(\n            clock,\n            Duration.ofMinutes(5),\n            3,\n            cmd -> \"domain-ok\",\n            (eventId, aggregateId, payload) -> { });\n        IdempotentOutboxProcessor.Command cmd = new IdempotentOutboxProcessor.Command(\n            \"starter-key\", \"starter-hash\", \"order-1\", \"starter-payload\");\n        IdempotentOutboxProcessor.Receipt first = processor.handle(cmd);\n        IdempotentOutboxProcessor.Receipt replay = processor.handle(cmd);\n        assertThat(first.replayed())\n            .as(\"first request is execute fresh\")\n            .isFalse();\n        assertThat(replay.replayed())\n            .as(\"second request is a replay\")\n            .isTrue();\n        assertThat(replay.receiptId())\n            .as(\"replay returns the same receipt\")\n            .isEqualTo(first.receiptId());\n        assertThat(processor.outboxSnapshot())\n            .as(\"one outbox event is appended\")\n            .hasSize(1);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_outbox_01_wedged_in_progress_lock",
+        "name": "WedgedInProgressLockMutator",
+        "description": "Omits keys.remove in the domain failure catch block, leaving an IN_PROGRESS record that wedges retries with 409.",
+        "mutatorType": "WedgedInProgressLockMutator",
+        "file": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "line": 111,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_LOCK_LEAK",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 110,
+          "removed": [
+            "            keys.remove(cmd.idempotencyKey());"
+          ],
+          "added": [],
+          "baseSha": "17cd0224c3cca512"
+        }
+      },
+      {
+        "id": "mutant_outbox_02_skip_payload_hash_check",
+        "name": "SkipPayloadHashCheckMutator",
+        "description": "Skips payloadHash comparison for an existing completed key, returning the stale cached receipt for a mutated payload.",
+        "mutatorType": "SkipPayloadHashCheckMutator",
+        "file": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "line": 101,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_FINGERPRINT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 100,
+          "removed": [
+            "            if (!existing.payloadHash().equals(cmd.payloadHash())) {",
+            "                throw new PayloadMismatchException(\"payload hash mismatch: \" + cmd.idempotencyKey());",
+            "            }"
+          ],
+          "added": [
+            ""
+          ],
+          "baseSha": "17cd0224c3cca512"
+        }
+      },
+      {
+        "id": "mutant_outbox_03_no_in_progress_reservation",
+        "name": "NoInProgressReservationMutator",
+        "description": "Removes the IN_PROGRESS reservation before domainExecutor.execute, allowing same-thread re-entrant calls to execute twice.",
+        "mutatorType": "NoInProgressReservationMutator",
+        "file": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "line": 107,
+        "riprStage": "RIPR_2",
+        "faultClass": "REENTRANCY_GUARD",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 106,
+          "removed": [
+            "        keys.put(cmd.idempotencyKey(), new IdempotencyRecord(cmd.payloadHash(), true, receiptId, now.plus(keyTtl)));"
+          ],
+          "added": [],
+          "baseSha": "17cd0224c3cca512"
+        }
+      },
+      {
+        "id": "mutant_outbox_04_poison_pill_head_of_line_stall",
+        "name": "PoisonPillHeadOfLineStallMutator",
+        "description": "Returns from relayPendingOnce immediately after dead-lettering a permanent broker failure, stalling all subsequent pending events.",
+        "mutatorType": "PoisonPillHeadOfLineStallMutator",
+        "file": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "line": 134,
+        "riprStage": "RIPR_2",
+        "faultClass": "HEAD_OF_LINE_STALL",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 133,
+          "removed": [
+            "                continue;"
+          ],
+          "added": [
+            "                return publishedCount;"
+          ],
+          "baseSha": "17cd0224c3cca512"
+        }
+      },
+      {
+        "id": "mutant_outbox_05_keys_never_expire",
+        "name": "KeysNeverExpireMutator",
+        "description": "Omits the key TTL condition !now.isAfter(existing.expiresAt()), so completed idempotency keys never expire.",
+        "mutatorType": "KeysNeverExpireMutator",
+        "file": "src/main/java/com/enterprise/outbox/relay/IdempotentOutboxProcessor.java",
+        "line": 97,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_TTL",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 96,
+          "removed": [
+            "        if (existing != null && !now.isAfter(existing.expiresAt())) {"
+          ],
+          "added": [
+            "        if (existing != null) {"
+          ],
+          "baseSha": "17cd0224c3cca512"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/outbox/relay/IdempotentOutboxProcessorTest.java",
+        "content": "package com.enterprise.outbox.relay;\n\nimport com.assessment.testing.MutableClock;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport java.util.concurrent.atomic.AtomicReference;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass IdempotentOutboxProcessorTest {\n\n    @Test\n    void transientDomainFailureReleasesKeyAndLeavesNoGhostOutbox() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        FailOnceExecutor executor = new FailOnceExecutor();\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, new RecordingBroker());\n        IdempotentOutboxProcessor.Command cmd = new IdempotentOutboxProcessor.Command(\n            \"key-domain\", \"hash-domain\", \"order-1\", \"payload-domain\");\n        assertThatThrownBy(() -> processor.handle(cmd))\n            .as(\"first domain failure is propagated\")\n            .isInstanceOf(IllegalStateException.class);\n        assertThat(processor.outboxSnapshot())\n            .as(\"failed attempt leaves no ghost outbox event\")\n            .isEmpty();\n        AtomicReference<IdempotentOutboxProcessor.Receipt> retryRef = new AtomicReference<>();\n        assertThatCode(() -> retryRef.set(processor.handle(cmd)))\n            .as(\"retry after domain failure is accepted\")\n            .doesNotThrowAnyException();\n        assertThat(retryRef.get().replayed())\n            .as(\"retry executes as a fresh command\")\n            .isFalse();\n        assertThat(executor.invocations())\n            .as(\"executor runs twice across failed and successful attempts\")\n            .isEqualTo(2);\n        assertThat(processor.outboxSnapshot())\n            .as(\"successful retry appends exactly one outbox event\")\n            .hasSize(1);\n    }\n\n    @Test\n    void payloadHashMismatchIsRejectedWithoutReexecution() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        RecordingExecutor executor = new RecordingExecutor();\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, new RecordingBroker());\n        IdempotentOutboxProcessor.Command original = new IdempotentOutboxProcessor.Command(\n            \"key-hash\", \"hash-one\", \"order-2\", \"payload-one\");\n        IdempotentOutboxProcessor.Command mutated = new IdempotentOutboxProcessor.Command(\n            \"key-hash\", \"hash-two\", \"order-2\", \"payload-one\");\n        IdempotentOutboxProcessor.Receipt first = processor.handle(original);\n        assertThat(first.replayed())\n            .as(\"initial request executes fresh\")\n            .isFalse();\n        assertThrows(\n            IdempotentOutboxProcessor.PayloadMismatchException.class,\n            () -> processor.handle(mutated),\n            \"mutated payload hash is rejected with 422\");\n        assertThat(executor.invocations())\n            .as(\"executor is invoked only for the original command\")\n            .isEqualTo(1);\n        assertThat(processor.outboxSnapshot())\n            .as(\"mismatch does not append another outbox event\")\n            .hasSize(1);\n    }\n\n    @Test\n    void reentrantHandleDuringExecutionIsRejectedWithConflict() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        ReentrantExecutor executor = new ReentrantExecutor();\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, new RecordingBroker());\n        executor.attach(processor);\n        IdempotentOutboxProcessor.Command cmd = new IdempotentOutboxProcessor.Command(\n            \"key-reentrant\", \"hash-reentrant\", \"order-3\", \"payload-reentrant\");\n        IdempotentOutboxProcessor.Receipt outer = processor.handle(cmd);\n        assertThat(outer.replayed())\n            .as(\"outer request completes fresh\")\n            .isFalse();\n        assertThat(executor.nestedFailure())\n            .as(\"re-entrant request is rejected with 409\")\n            .isInstanceOf(IdempotentOutboxProcessor.ConcurrentRequestException.class);\n        assertThat(executor.invocations())\n            .as(\"domain executor runs only once\")\n            .isEqualTo(1);\n        assertThat(processor.outboxSnapshot())\n            .as(\"only the outer request appends an outbox event\")\n            .hasSize(1);\n    }\n\n    @Test\n    void deadLettersPoisonEventAndStillPublishesNextEvent() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        RecordingExecutor executor = new RecordingExecutor();\n        RecordingBroker broker = new RecordingBroker();\n        broker.poison(\"evt-1\");\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, broker);\n        processor.handle(new IdempotentOutboxProcessor.Command(\n            \"key-poison-1\", \"hash-poison-1\", \"order-10\", \"payload-poison-1\"));\n        processor.handle(new IdempotentOutboxProcessor.Command(\n            \"key-poison-2\", \"hash-poison-2\", \"order-11\", \"payload-poison-2\"));\n        int publishedCount = processor.relayPendingOnce();\n        List<IdempotentOutboxProcessor.OutboxEntry> entries = processor.outboxSnapshot();\n        assertThat(publishedCount)\n            .as(\"relay reports one published healthy event\")\n            .isEqualTo(1);\n        assertThat(entries.get(0).status)\n            .as(\"poison event transitions to DEAD_LETTER\")\n            .isEqualTo(IdempotentOutboxProcessor.OutboxStatus.DEAD_LETTER);\n        assertThat(entries.get(0).deliveryAttempts)\n            .as(\"poison event records one permanent attempt\")\n            .isEqualTo(1);\n        assertThat(entries.get(1).status)\n            .as(\"healthy event publishes in the same relay pass\")\n            .isEqualTo(IdempotentOutboxProcessor.OutboxStatus.PUBLISHED);\n        assertThat(entries.get(1).deliveryAttempts)\n            .as(\"healthy event records one successful attempt\")\n            .isEqualTo(1);\n        broker.verify();\n    }\n\n    @Test\n    void expiredIdempotencyKeyAllowsFreshExecutionAfterTtl() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        RecordingExecutor executor = new RecordingExecutor();\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, new RecordingBroker());\n        IdempotentOutboxProcessor.Command cmd = new IdempotentOutboxProcessor.Command(\n            \"key-ttl\", \"hash-ttl\", \"order-20\", \"payload-ttl\");\n        IdempotentOutboxProcessor.Receipt first = processor.handle(cmd);\n        clock.advance(Duration.ofMinutes(5).plusNanos(1));\n        IdempotentOutboxProcessor.Receipt second = processor.handle(cmd);\n        assertThat(first.replayed())\n            .as(\"first request executes fresh\")\n            .isFalse();\n        assertThat(second.replayed())\n            .as(\"expired key executes as a fresh command\")\n            .isFalse();\n        assertThat(second.receiptId())\n            .as(\"fresh execution returns a new receipt id\")\n            .isNotEqualTo(first.receiptId());\n        assertThat(executor.invocations())\n            .as(\"executor runs once per fresh execution\")\n            .isEqualTo(2);\n        assertThat(processor.outboxSnapshot())\n            .as(\"fresh execution appends a second outbox event\")\n            .hasSize(2);\n    }\n\n    @Test\n    void replayReturnsSameReceiptWithoutReexecutionOrDuplicateOutbox() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        RecordingExecutor executor = new RecordingExecutor();\n        IdempotentOutboxProcessor processor = processorWith(clock, 3, executor, new RecordingBroker());\n        IdempotentOutboxProcessor.Command cmd = new IdempotentOutboxProcessor.Command(\n            \"key-replay\", \"hash-replay\", \"order-21\", \"payload-replay\");\n        IdempotentOutboxProcessor.Receipt first = processor.handle(cmd);\n        IdempotentOutboxProcessor.Receipt replay = processor.handle(cmd);\n        assertThat(first.replayed())\n            .as(\"first request executes fresh\")\n            .isFalse();\n        assertThat(replay.replayed())\n            .as(\"second request is a replay\")\n            .isTrue();\n        assertThat(replay.receiptId())\n            .as(\"replay returns the original receipt id\")\n            .isEqualTo(first.receiptId());\n        assertThat(executor.invocations())\n            .as(\"replay does not execute domain logic again\")\n            .isEqualTo(1);\n        assertThat(processor.outboxSnapshot())\n            .as(\"replay does not append a duplicate outbox event\")\n            .hasSize(1);\n    }\n\n    @Test\n    void transientBrokerFailuresDeadLetterAfterMaxDeliveryAttempts() {\n        MutableClock clock = MutableClock.of(Instant.parse(\"2026-05-01T00:00:00Z\"));\n        RecordingExecutor executor = new RecordingExecutor();\n        IdempotentOutboxProcessor.MessageBroker failingBroker = (eventId, aggregateId, payload) -> {\n            throw new IdempotentOutboxProcessor.TransientBrokerException(\"broker unavailable\");\n        };\n        IdempotentOutboxProcessor processor = processorWith(clock, 2, executor, failingBroker);\n        processor.handle(new IdempotentOutboxProcessor.Command(\n            \"key-transient-1\", \"hash-transient-1\", \"order-30\", \"payload-transient-1\"));\n        processor.handle(new IdempotentOutboxProcessor.Command(\n            \"key-transient-2\", \"hash-transient-2\", \"order-31\", \"payload-transient-2\"));\n        int firstPass = processor.relayPendingOnce();\n        List<IdempotentOutboxProcessor.OutboxEntry> afterFirst = processor.outboxSnapshot();\n        assertThat(firstPass)\n            .as(\"first transient pass publishes nothing\")\n            .isZero();\n        assertThat(afterFirst.get(0).deliveryAttempts)\n            .as(\"first transient attempt is recorded\")\n            .isEqualTo(1);\n        assertThat(afterFirst.get(0).status)\n            .as(\"entry stays pending before retry cap\")\n            .isEqualTo(IdempotentOutboxProcessor.OutboxStatus.PENDING);\n        int secondPass = processor.relayPendingOnce();\n        List<IdempotentOutboxProcessor.OutboxEntry> afterSecond = processor.outboxSnapshot();\n        assertThat(secondPass)\n            .as(\"second transient pass publishes nothing\")\n            .isZero();\n        assertThat(afterSecond.get(0).deliveryAttempts)\n            .as(\"second attempt reaches max delivery attempts\")\n            .isEqualTo(2);\n        assertThat(afterSecond.get(0).status)\n            .as(\"first entry dead-letters at retry cap\")\n            .isEqualTo(IdempotentOutboxProcessor.OutboxStatus.DEAD_LETTER);\n        assertThat(afterSecond.get(1).status)\n            .as(\"sibling entry also dead-letters at retry cap\")\n            .isEqualTo(IdempotentOutboxProcessor.OutboxStatus.DEAD_LETTER);\n    }\n\n    private static final class RecordingExecutor implements IdempotentOutboxProcessor.DomainExecutor {\n        private final List<String> executedKeys = new ArrayList<>();\n\n        @Override\n        public String execute(IdempotentOutboxProcessor.Command cmd) {\n            executedKeys.add(cmd.idempotencyKey());\n            return \"domain-ok\";\n        }\n\n        int invocations() {\n            return executedKeys.size();\n        }\n    }\n\n    private static final class FailOnceExecutor implements IdempotentOutboxProcessor.DomainExecutor {\n        private final AtomicInteger calls = new AtomicInteger();\n\n        @Override\n        public String execute(IdempotentOutboxProcessor.Command cmd) {\n            if (calls.incrementAndGet() == 1) {\n                throw new IllegalStateException(\"transient domain failure\");\n            }\n            return \"domain-ok\";\n        }\n\n        int invocations() {\n            return calls.get();\n        }\n    }\n\n    private static final class ReentrantExecutor implements IdempotentOutboxProcessor.DomainExecutor {\n        private IdempotentOutboxProcessor processor;\n        private final AtomicInteger calls = new AtomicInteger();\n        private final AtomicReference<Throwable> nestedFailure = new AtomicReference<>();\n\n        void attach(IdempotentOutboxProcessor processor) {\n            this.processor = processor;\n        }\n\n        @Override\n        public String execute(IdempotentOutboxProcessor.Command cmd) {\n            if (calls.incrementAndGet() == 1) {\n                try {\n                    processor.handle(cmd);\n                } catch (Throwable error) {\n                    nestedFailure.set(error);\n                }\n            }\n            return \"domain-ok\";\n        }\n\n        Throwable nestedFailure() {\n            return nestedFailure.get();\n        }\n\n        int invocations() {\n            return calls.get();\n        }\n    }\n\n    private static final class RecordingBroker implements IdempotentOutboxProcessor.MessageBroker {\n        private final List<String> published = new ArrayList<>();\n        private final List<String> poisonEventIds = new ArrayList<>();\n\n        void poison(String eventId) {\n            poisonEventIds.add(eventId);\n        }\n\n        @Override\n        public void publish(String eventId, String aggregateId, String payload) {\n            if (poisonEventIds.contains(eventId)) {\n                throw new IdempotentOutboxProcessor.PermanentBrokerException(\"poison \" + eventId);\n            }\n            published.add(eventId);\n        }\n\n        void verify() {\n            assertThat(published).as(\"broker receives only the healthy published event\").containsExactly(\"evt-2\");\n        }\n    }\n\n    private static IdempotentOutboxProcessor processorWith(\n        MutableClock clock,\n        int maxDeliveryAttempts,\n        IdempotentOutboxProcessor.DomainExecutor executor,\n        IdempotentOutboxProcessor.MessageBroker broker\n    ) {\n        return new IdempotentOutboxProcessor(clock, Duration.ofMinutes(5), maxDeliveryAttempts, executor, broker);\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "time_identity_determinism",
+    "capabilityTier": "in_sandbox_now",
+    "gradingContract": "semantic_v2"
   }
 ]
