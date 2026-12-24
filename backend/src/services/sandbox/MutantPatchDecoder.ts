@@ -42,6 +42,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function isStringArray(value: unknown[]): value is string[] {
+  for (let i = 0; i < value.length; i++) {
+    if (typeof value[i] !== 'string') return false;
+  }
+  return true;
+}
+
 export function patchError(code: MutantPatchErrorCode, detail: string): PatchDecodeError {
   const err = new Error(`${code}: ${detail}`) as PatchDecodeError;
   err.code = code;
@@ -60,10 +67,10 @@ export function validatePatchShape(raw: unknown): MutantPatchShapeResult {
   if (typeof start !== 'number' || !Number.isInteger(start) || start < 0) {
     return { ok: false, error: 'PATCH_FORMAT_INVALID', detail: 'patch.start must be an integer >= 0' };
   }
-  if (!Array.isArray(removed) || !removed.every((line) => typeof line === 'string')) {
+  if (!Array.isArray(removed) || !isStringArray(removed)) {
     return { ok: false, error: 'PATCH_FORMAT_INVALID', detail: 'patch.removed must be an array of strings' };
   }
-  if (!Array.isArray(added) || !added.every((line) => typeof line === 'string')) {
+  if (!Array.isArray(added) || !isStringArray(added)) {
     return { ok: false, error: 'PATCH_FORMAT_INVALID', detail: 'patch.added must be an array of strings' };
   }
   if (typeof baseSha !== 'string' || !BASE_SHA_PATTERN.test(baseSha)) {
@@ -116,35 +123,88 @@ export function validateMutantRepresentation(mutant: unknown): MutantUnionValida
   return { ok: true, representation: 'patch' };
 }
 
-export function applyMutantPatch(base: string, patch: unknown): MutantPatchResult {
-  if (typeof base !== 'string') {
-    return { ok: false, error: 'PATCH_FORMAT_INVALID', detail: 'base must be a string' };
+export interface PreparedMutantBase {
+  readonly base: string;
+  /** Start offset of each `\n`-split line; last line ends at base.length. */
+  readonly offsets: number[];
+  readonly baseSha: string;
+}
+
+function computeLineOffsets(base: string): number[] {
+  const offsets: number[] = [0];
+  for (let i = 0; i < base.length; i++) {
+    if (base.charCodeAt(i) === 10) offsets.push(i + 1);
   }
+  return offsets;
+}
+
+export function prepareMutantPatchBase(base: string): PreparedMutantBase {
+  return { base, offsets: computeLineOffsets(base), baseSha: sha256Base16(base) };
+}
+
+function spliceLineRange(
+  base: string,
+  offsets: number[],
+  start: number,
+  end: number,
+  added: string[]
+): string {
+  const lineCount = offsets.length;
+  const hasPrefix = start > 0;
+  let content = hasPrefix ? (start === lineCount ? base : base.slice(0, offsets[start] - 1)) : '';
+  let needsSeparator = hasPrefix;
+  if (added.length > 0) {
+    if (needsSeparator) content += '\n';
+    for (let i = 0; i < added.length; i++) {
+      if (i > 0) content += '\n';
+      content += added[i];
+    }
+    needsSeparator = true;
+  }
+  if (end < lineCount) {
+    if (needsSeparator) content += '\n';
+    content += base.slice(offsets[end]);
+  }
+  return content;
+}
+
+export function applyMutantPatchPrepared(
+  prepared: PreparedMutantBase,
+  patch: unknown
+): MutantPatchResult {
   const shape = validatePatchShape(patch);
   if (!shape.ok) return shape;
   const valid = shape.patch;
 
-  if (sha256Base16(base) !== valid.baseSha) {
+  if (prepared.baseSha !== valid.baseSha) {
     return { ok: false, error: 'PATCH_BASE_SHA_MISMATCH', detail: 'base hash does not equal patch.baseSha' };
   }
 
-  const baseLines = base.split('\n');
+  const offsets = prepared.offsets;
+  const lineCount = offsets.length;
   const end = valid.start + valid.removed.length;
-  if (!Number.isInteger(valid.start) || valid.start < 0 || end > baseLines.length) {
-    return { ok: false, error: 'PATCH_RANGE_OUT_OF_BOUNDS', detail: `range [${valid.start}, ${end}) exceeds ${baseLines.length} lines` };
+  if (!Number.isInteger(valid.start) || valid.start < 0 || end > lineCount) {
+    return { ok: false, error: 'PATCH_RANGE_OUT_OF_BOUNDS', detail: `range [${valid.start}, ${end}) exceeds ${lineCount} lines` };
   }
 
   for (let i = 0; i < valid.removed.length; i++) {
-    if (baseLines[valid.start + i] !== valid.removed[i]) {
-      return { ok: false, error: 'PATCH_CONTEXT_MISMATCH', detail: `removed line ${i} does not equal base line ${valid.start + i}` };
+    const lineIndex = valid.start + i;
+    const lineStart = offsets[lineIndex];
+    const lineEnd = lineIndex === lineCount - 1 ? prepared.base.length : offsets[lineIndex + 1] - 1;
+    if (prepared.base.slice(lineStart, lineEnd) !== valid.removed[i]) {
+      return { ok: false, error: 'PATCH_CONTEXT_MISMATCH', detail: `removed line ${i} does not equal base line ${lineIndex}` };
     }
   }
 
-  const content = baseLines
-    .slice(0, valid.start)
-    .concat(valid.added, baseLines.slice(end))
-    .join('\n');
+  const content = spliceLineRange(prepared.base, offsets, valid.start, end, valid.added);
   return { ok: true, content };
+}
+
+export function applyMutantPatch(base: string, patch: unknown): MutantPatchResult {
+  if (typeof base !== 'string') {
+    return { ok: false, error: 'PATCH_FORMAT_INVALID', detail: 'base must be a string' };
+  }
+  return applyMutantPatchPrepared(prepareMutantPatchBase(base), patch);
 }
 
 /** Authoring/preview helper: produces canonical full content from a validated mutant. */

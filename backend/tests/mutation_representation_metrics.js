@@ -4,16 +4,22 @@
  * Measurement-only: reads the real catalog shards, computes chosen-format (strict
  * break-even mixed full/patch) bytes and parse/latency timings. Never writes files.
  * The prepared-base timing method matches the T10 measurement baseline (hash each
- * distinct base file once per kata per sweep), and a real-decoder sweep is reported
- * alongside it. The latency budget is normalized to the T10 calibrated per-mutant
- * rate (0.5 ms / 162 mutants, Spec 77 amendment 2026-12-24): targetMs scales
- * linearly with catalog mutant count. Cognitive limit: <= 350 lines.
+ * distinct base file once per kata per sweep) and uses the production offset-indexed
+ * prepared decoder (`prepareMutantPatchBase` / `applyMutantPatchPrepared`); a
+ * real-decoder sweep is reported alongside it. The latency budget is normalized to
+ * the T10 calibrated per-mutant rate (0.5 ms / 162 mutants, Spec 77 amendment
+ * 2026-12-24): targetMs scales linearly with catalog mutant count. Cognitive limit:
+ * <= 350 lines.
  */
 'use strict';
 
 const { ChallengeCatalogLoader } = require('../dist/services/db/ChallengeCatalogLoader');
-const { reconstructMutantContent } = require('../dist/services/sandbox/MutantPatchDecoder');
-const { shortSha, serializedBytes } = require('./mutation_representation_tooling');
+const {
+  applyMutantPatchPrepared,
+  prepareMutantPatchBase,
+  reconstructMutantContent
+} = require('../dist/services/sandbox/MutantPatchDecoder');
+const { serializedBytes } = require('./mutation_representation_tooling');
 
 const PARSE_WARMUP = 3;
 const SHARD_PARSE_ITERATIONS = 15;
@@ -190,24 +196,6 @@ function measureCatalogAndPayloads(katas, plan) {
   };
 }
 
-function prepareBase(base) {
-  return { lines: base.split('\n'), sha: shortSha(base) };
-}
-
-function applyToPrepared(prepared, patch) {
-  if (prepared.sha !== patch.baseSha) throw new Error('PATCH_BASE_SHA_MISMATCH');
-  const end = patch.start + patch.removed.length;
-  if (!Number.isInteger(patch.start) || patch.start < 0 || end > prepared.lines.length) {
-    throw new Error('PATCH_RANGE_OUT_OF_BOUNDS');
-  }
-  for (let i = 0; i < patch.removed.length; i++) {
-    if (prepared.lines[patch.start + i] !== patch.removed[i]) {
-      throw new Error('PATCH_CONTEXT_MISMATCH');
-    }
-  }
-  return prepared.lines.slice(0, patch.start).concat(patch.added, prepared.lines.slice(end)).join('\n');
-}
-
 function measureApplyLatency(katas, plan) {
   const entryByKey = new Map(plan.entries.map((entry) => [`${entry.kataId}::${entry.mutantId}`, entry]));
   const groups = katas.map((kata) => ({
@@ -222,11 +210,15 @@ function measureApplyLatency(katas, plan) {
       const started = process.hrtime.bigint();
       const prepared = new Map();
       for (const entry of group.entries) {
-        if (!prepared.has(entry.file)) prepared.set(entry.file, prepareBase(entry.base));
+        if (!prepared.has(entry.file)) {
+          prepared.set(entry.file, prepareMutantPatchBase(entry.base));
+        }
       }
       for (const entry of group.entries) {
         if (entry.chosenRepresentation === 'patch') {
-          sink += applyToPrepared(prepared.get(entry.file), entry.patch).length;
+          const decoded = applyMutantPatchPrepared(prepared.get(entry.file), entry.patch);
+          if (!decoded.ok) throw new Error(decoded.error);
+          sink += decoded.content.length;
         } else {
           sink += entry.canonicalContent.length;
         }
