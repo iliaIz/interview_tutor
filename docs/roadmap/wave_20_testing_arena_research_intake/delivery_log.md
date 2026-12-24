@@ -399,3 +399,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: fixed `LocalVerifyProfiles` to mirror workflow S3 build/test commands in order (build count 5); synced `kata_test_vthread_worker_coordinator` fixture witness source with dual-invocation-free deterministic golden test; optimized production decoder (`prepareMutantPatchBase` offsets + `applyMutantPatchPrepared` rope concat) and switched representation metrics to production prepared API without touching threshold (0.5 ms / 162 mutants -> 0.9475 ms at 307) or proof semantics; all 307 lossless reconstructions, negative controls (285 context, 921 format, 307 drift/sha/range), 17 TS/Java shared vectors, and `test_mutant_patch_codec.js` PASS; local representation `0.8229 ms`. ADR-0009 flipped to `verification: verified` with run `51628331157`/commit `35de440` evidence; ADR-0007 remains `verification: pending`. No kata/snapshot/runtime/envelope/threshold changes beyond the listed CI fixes and decoder optimization.
 - Metrics: remote run `51628331157` (above); local Node v24.18.0 - `test_mutant_patch_codec.js` PASS, `measure_mutation_representation.js` ALL PROOFS PASSED (`0.8229 ms <= 0.9475 ms`), `test_verify_local.js` PASS (after S3 commands added to full/mutation profiles).
 - Log appended: 2026-12-24 (remote green, ADR-0009 verified, issues #345-#351 closed).
+### 2026-12-24 - Production CI/CD deploy.yml S1/S3 Runtime Build Parity
+- Tickets: none (CI/CD hotfix on main)
+- Katas: none
+- Commits: `9ab5fca` (`fix(ci): build S1/S3 real-classpath runtimes before golden gate in deploy workflow`)
+- Remote CI: **GREEN** - `deploy.yml` run `51637226165` on commit `9ab5fca979413779848023c99053248a3dc1c8b9` (quality gate, backend/frontend/sandbox image build & push, Deploy to VPS via SSH & Verify). Failed predecessor: `51635347802` on `06a72e0` (10/71 golden katas failed with `REAL_CLASSPATH_LIBS_UNAVAILABLE: Missing S1/S3 manifest lock`).
+- Deviations / decisions: added `build:s1-runtime` and `build:s3-runtime` steps to `deploy.yml` before `build:sandbox` / golden gate to match `ai-verify.yml`; no test, threshold, snapshot, kata, or app-code changes.
+- Metrics: S1/S3 runtime builds ~2-3 s each; golden gate 71/71 PASS in deploy run `51637226165`.
+- Log appended: 2026-12-24 (deploy CI/CD green after workflow parity fix).
