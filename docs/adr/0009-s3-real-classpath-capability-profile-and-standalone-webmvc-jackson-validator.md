@@ -1,6 +1,6 @@
 ---
 status: accepted
-verification: pending
+verification: verified
 date: 2026-12-24
 ---
 
@@ -94,7 +94,7 @@ Any future heap/flag/timeout change, S2b re-spike, or additional real-classpath 
 
 ## Verification & Guardrail
 
-`verification: pending`. Status flips to `verified` only after all evidence below is committed and green on remote `ai-verify.yml`:
+`verification: verified` (2026-12-24). Verified after all evidence below was committed and remote `ai-verify.yml` run `51628331157` on commit `35de44065886ed453fba56113658b578a61606df` (`feat/wave-20-specs-74-79`) completed green (job `159581128110`, all 40 steps):
 
 - real-wire tests (`backend/tests/test_sandbox_real_classpath_s3.js`) proving standalone MockMvc + Hibernate Validator `ParameterMessageInterpolator` + single Jackson 2.22.1 + offline schema validation work through the S3 profile, stub-baseline compile failure negative control, S3/S1 classpath isolation and fail-closed profile/missing-jar errors, per-test mapper/validator lifecycle and cache/classloader/TCCL/thread cleanup, forbidden bytecode rejection, and mutation baseline/explicit/crash/timeout/stillborn attribution;
 - existing stub/legacy tests, S1 real-wire tests, and golden/authoring gates stay green (S1, stub path, and production envelope unchanged);
@@ -111,8 +111,14 @@ Any future heap/flag/timeout change, S2b re-spike, or additional real-classpath 
 - Real-wire `test_sandbox_real_classpath_s1.js` and `test_sandbox_real_classpath_s3.js` PASS; core sandbox/mutation regression suite (`test_mutation_runner`, `test_static_seam_transform`, `test_evaluation_core_counters`, `test_stillborn_mutant_handling`, `test_sandbox_inner_class`, `test_sandbox_infinite_loop_timeout`, `test_compiler_service_json_unicode`, `test_parameterized_tests`, `test_sandbox_runner`, `test_sandbox_build_daemon_lifecycle`) PASS.
 - `verify-hygiene`, `test:practice:task-codes` (101/101 starter workspaces; seeder contiguous TST-01..TST-71), `test:catalog-paths`, `test:prompts`, `test:practice:scanner` (71 golden suites, 0 ERROR, 65 warnings), `test:practice:resilience`, `test:practice:jfr-pinning`, `test:practice:ast-verifier`, `test:mutation:stubs` PASS.
 - Frontend `typecheck:tests` + `test:catalog-contract` PASS (`practiceCatalogContract`: shards=15, total=71, archetypes=15; `practiceSemanticTelemetryContract`: OK); `boundary_slices` presentation added and contract-covered. `test:navigation` has a pre-existing Windows CRLF-only failure in `practiceCatalogQueue.test.ts` (source-string witness searches for an LF substring; normalizing CRLF makes the assertion pass) and is unrelated to S3.
-- Local representation deviation: `measure_mutation_representation.js` passes catalog/proofs/negatives/scanner/tooling/golden-gate handoff (71/71 matched), but `compactApplyTotalMsMedian` measured 1.1443 ms > scaled target 0.9475 ms on the local Node 24.18.0 workstation (CI runs Node 22; threshold and code unchanged). This is treated as a local performance deviation, not a content regression.
-- **Pending blocker:** `gh` is unauthenticated (`gh auth status` fails) and no authenticated GitHub browser session is available, so remote `ai-verify.yml` dispatch/run ID, issue comments/closures `#345-#351`, and the final `verification: verified` flip remain pending. Frontmatter intentionally stays `verification: pending`; ADR-0007 remains `verification: pending`.
+- Local representation deviation (resolved): `measure_mutation_representation.js` originally failed only local latency (`1.1443 ms > 0.9475 ms` target; all proofs/tooling/golden handoff 71/71 true). Resolved without touching the threshold or semantics by optimizing the production line-hunk apply path (`prepareMutantPatchBase` line offsets + `applyMutantPatchPrepared` rope concatenation; measurement uses that production API) in commit `35de440`; local re-run: `0.8229 ms <= 0.9475 ms` target, ALL PROOFS PASSED.
+
+### T58 remote verification evidence (2026-12-24, `feat/wave-20-specs-74-79`, commit `35de44065886ed453fba56113658b578a61606df`)
+
+- Remote `ai-verify.yml` run `51628331157` (job `159581128110`): **GREEN** on `35de440`, all steps passed — backend build, S1 and S3 real-classpath builds, golden gate, authoring gates, representation proof gate, catalog/scanner/AST/frontend checks, frontend production build.
+- Remote golden gate: 71/71 baseline matched (wall 83,283 ms); authoring gates: 40/40 fixtures/controls PASSED, 0 failed; representation gate: ALL PROOFS PASSED, `compactApplyTotalMsMedian=0.5378 ms` (`1.75 us/mutant`) `<= 0.9475 ms` scaled target, golden handoff 71/71 matched.
+- Follow-up commits that made remote gates green on top of the T58 content commit `27c76f2`: `19e792c` (T58 snapshots/frontend/docs), `3815f93` (`LocalVerifyProfiles` mirrors S3 build + real-classpath test), `18075de` (authoring witness fixture synced with deterministic golden test), `35de440` (prepared decoder latency optimization).
+- Issues `#345-#351` (T52-T58) closed with per-ticket commits and remote run evidence; `#302` remains open for the legacy-42 `semantic_v2` migration / `#12` DEFERRED decision gate. ADR-0007 frontmatter remains `verification: pending`.
 
 ## Consequences
 
