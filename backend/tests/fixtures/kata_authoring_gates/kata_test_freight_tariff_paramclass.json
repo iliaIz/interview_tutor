@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_freight_tariff_paramclass",
+  "fixtureId": "kata_test_freight_tariff_paramclass",
+  "description": "TST-66 junit_platform_suites kata at real_classpath_spike (S1) tier: frozen FreightTariffCalculator with @ParameterizedClass tier x zone matrix golden suite, @IndicativeSentencesGeneration + @SentenceFragment display names, custom AssertJ AbstractAssert and AllOf conditions; five mutants cover half-up rounding, GOLD threshold strictness, volumetric min/max, floor-clamp order and discount cap constant; each weak suite kills exactly its own mutant.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.util.stream.Stream;\nimport org.assertj.core.api.AbstractAssert;\nimport org.assertj.core.api.Condition;\nimport org.assertj.core.condition.AllOf;\nimport org.junit.jupiter.api.DisplayNameGenerator.IndicativeSentences.SentenceFragment;\nimport org.junit.jupiter.api.IndicativeSentencesGeneration;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.Parameter;\nimport org.junit.jupiter.params.ParameterizedClass;\nimport org.junit.jupiter.params.provider.Arguments;\nimport org.junit.jupiter.params.provider.MethodSource;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\n@SentenceFragment(\"The freight tariff calculator\")\n@IndicativeSentencesGeneration(separator = \" -> \")\n@ParameterizedClass(name = \"[{index}] zone={0}, tier={1}, weight={2}kg, volume={3}cbm\")\n@MethodSource(\"tierZoneMatrix\")\npublic class FreightTariffParamClassTest {\n\n    private static final FreightTariffCalculator CALCULATOR = new FreightTariffCalculator();\n    private static final BigDecimal MAX_DISCOUNT = new BigDecimal(\"30\");\n\n    @Parameter(0)\n    int zone;\n\n    @Parameter(1)\n    ServiceTier tier;\n\n    @Parameter(2)\n    String weightKg;\n\n    @Parameter(3)\n    String volumeCbm;\n\n    @Parameter(4)\n    String expectedTotal;\n\n    static Stream<Arguments> tierZoneMatrix() {\n        return Stream.of(\n            Arguments.of(5, ServiceTier.STANDARD, \"1.67\", \"0.01\", \"12.52\"),\n            Arguments.of(1, ServiceTier.GOLD, \"167\", \"0\", \"227.12\"),\n            Arguments.of(1, ServiceTier.SILVER, \"0.25\", \"0\", \"1.00\"),\n            Arguments.of(1, ServiceTier.STANDARD, \"10\", \"1\", \"283.90\"),\n            Arguments.of(1, ServiceTier.GOLD, \"500\", \"0\", \"595.00\"),\n            Arguments.of(3, ServiceTier.SILVER, \"40\", \"0\", \"153.00\"));\n    }\n\n    private static final Condition<TariffQuote> SCALE_TWO = new Condition<>(\n        quote -> quote.total().scale() == 2,\n        \"total is scaled to exactly two decimal places\");\n\n    private static final Condition<TariffQuote> POSITIVE_TOTAL = new Condition<>(\n        quote -> quote.total().signum() > 0,\n        \"total is strictly positive\");\n\n    private static final Condition<TariffQuote> CAPPED_DISCOUNT = new Condition<>(\n        quote -> quote.discountPercent().compareTo(MAX_DISCOUNT) <= 0,\n        \"stacked discount never exceeds thirty percent\");\n\n    static final class TariffQuoteAssert extends AbstractAssert<TariffQuoteAssert, TariffQuote> {\n        TariffQuoteAssert(TariffQuote actual) {\n            super(actual, TariffQuoteAssert.class);\n        }\n\n        TariffQuoteAssert hasTotal(String expected) {\n            isNotNull();\n            if (actual.total().compareTo(new BigDecimal(expected)) != 0) {\n                failWithMessage(\"expected total <%s> but was <%s>\", expected, actual.total());\n            }\n            return this;\n        }\n\n        @SafeVarargs\n        final TariffQuoteAssert satisfiesAll(Condition<? super TariffQuote>... conditions) {\n            isNotNull();\n            satisfies(AllOf.allOf(conditions));\n            return this;\n        }\n    }\n\n    static TariffQuoteAssert assertThat(TariffQuote actual) {\n        return new TariffQuoteAssert(actual);\n    }\n\n    private TariffQuote quoteForCurrentRow() {\n        TariffRequest request = new TariffRequest(\n            zone, tier, new BigDecimal(weightKg), new BigDecimal(volumeCbm));\n        return assertDoesNotThrow(\n            () -> CALCULATOR.quote(request),\n            \"valid tariff request must produce a quote\");\n    }\n\n    @SentenceFragment(\"computes the expected total\")\n    @Test\n    void computesExpectedTotal() {\n        TariffQuote quote = quoteForCurrentRow();\n        assertThat(quote).hasTotal(expectedTotal);\n    }\n\n    @Nested\n    @SentenceFragment(\"monetary invariants\")\n    class MonetaryInvariants {\n\n        @SentenceFragment(\"keeps the total at two decimal places\")\n        @Test\n        void keepsTwoDecimalScale() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(SCALE_TWO);\n        }\n\n        @SentenceFragment(\"caps the stacked discount and keeps the total positive\")\n        @Test\n        void capsStackedDiscount() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(POSITIVE_TOTAL, CAPPED_DISCOUNT);\n        }\n    }\n}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_tariff_01_half_up_rounding",
+      "mutant_tariff_02_gold_threshold_strict",
+      "mutant_tariff_03_volumetric_min",
+      "mutant_tariff_04_floor_clamp_before_discount",
+      "mutant_tariff_05_discount_cap_raised"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.util.stream.Stream;\nimport org.assertj.core.api.AbstractAssert;\nimport org.assertj.core.api.Condition;\nimport org.assertj.core.condition.AllOf;\nimport org.junit.jupiter.api.DisplayNameGenerator.IndicativeSentences.SentenceFragment;\nimport org.junit.jupiter.api.IndicativeSentencesGeneration;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.Parameter;\nimport org.junit.jupiter.params.ParameterizedClass;\nimport org.junit.jupiter.params.provider.Arguments;\nimport org.junit.jupiter.params.provider.MethodSource;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\n@SentenceFragment(\"The freight tariff calculator\")\n@IndicativeSentencesGeneration(separator = \" -> \")\n@ParameterizedClass(name = \"[{index}] zone={0}, tier={1}, weight={2}kg, volume={3}cbm\")\n@MethodSource(\"tierZoneMatrix\")\npublic class FreightTariffParamClassTest {\n\n    private static final FreightTariffCalculator CALCULATOR = new FreightTariffCalculator();\n    private static final BigDecimal MAX_DISCOUNT = new BigDecimal(\"30\");\n\n    @Parameter(0)\n    int zone;\n\n    @Parameter(1)\n    ServiceTier tier;\n\n    @Parameter(2)\n    String weightKg;\n\n    @Parameter(3)\n    String volumeCbm;\n\n    @Parameter(4)\n    String expectedTotal;\n\n    static Stream<Arguments> tierZoneMatrix() {\n        return Stream.of(\n            Arguments.of(5, ServiceTier.STANDARD, \"1.67\", \"0.01\", \"12.52\"),\n            Arguments.of(1, ServiceTier.GOLD, \"167\", \"0\", \"227.12\"),\n            Arguments.of(1, ServiceTier.SILVER, \"0.25\", \"0\", \"1.00\"),\n            Arguments.of(1, ServiceTier.STANDARD, \"10\", \"1\", \"283.90\"),\n            Arguments.of(1, ServiceTier.GOLD, \"500\", \"0\", \"595.00\"),\n            Arguments.of(3, ServiceTier.SILVER, \"40\", \"0\", \"153.00\"));\n    }\n\n    private static final Condition<TariffQuote> SCALE_TWO = new Condition<>(\n        quote -> quote.total().scale() == 2,\n        \"total is scaled to exactly two decimal places\");\n\n    private static final Condition<TariffQuote> POSITIVE_TOTAL = new Condition<>(\n        quote -> quote.total().signum() > 0,\n        \"total is strictly positive\");\n\n    private static final Condition<TariffQuote> CAPPED_DISCOUNT = new Condition<>(\n        quote -> quote.discountPercent().compareTo(MAX_DISCOUNT) <= 0,\n        \"stacked discount never exceeds thirty percent\");\n\n    static final class TariffQuoteAssert extends AbstractAssert<TariffQuoteAssert, TariffQuote> {\n        TariffQuoteAssert(TariffQuote actual) {\n            super(actual, TariffQuoteAssert.class);\n        }\n\n        TariffQuoteAssert hasTotal(String expected) {\n            isNotNull();\n            if (actual.total().compareTo(new BigDecimal(expected)) != 0) {\n                failWithMessage(\"expected total <%s> but was <%s>\", expected, actual.total());\n            }\n            return this;\n        }\n\n        @SafeVarargs\n        final TariffQuoteAssert satisfiesAll(Condition<? super TariffQuote>... conditions) {\n            isNotNull();\n            satisfies(AllOf.allOf(conditions));\n            return this;\n        }\n    }\n\n    static TariffQuoteAssert assertThat(TariffQuote actual) {\n        return new TariffQuoteAssert(actual);\n    }\n\n    private TariffQuote quoteForCurrentRow() {\n        TariffRequest request = new TariffRequest(\n            zone, tier, new BigDecimal(weightKg), new BigDecimal(volumeCbm));\n        return assertDoesNotThrow(\n            () -> CALCULATOR.quote(request),\n            \"valid tariff request must produce a quote\");\n    }\n\n    @SentenceFragment(\"computes the expected total\")\n    @Test\n    void computesExpectedTotal() {\n        TariffQuote quote = quoteForCurrentRow();\n        assertThat(quote).hasTotal(expectedTotal);\n    }\n\n    @Nested\n    @SentenceFragment(\"monetary invariants\")\n    class MonetaryInvariants {\n\n        @SentenceFragment(\"keeps the total at two decimal places\")\n        @Test\n        void keepsTwoDecimalScale() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(SCALE_TWO);\n        }\n\n        @SentenceFragment(\"caps the stacked discount and keeps the total positive\")\n        @Test\n        void capsStackedDiscount() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(POSITIVE_TOTAL, CAPPED_DISCOUNT);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_rounding_half_even",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void roundsThirdDecimalHalfEvenOnBalancedShipment() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            5,\n            ServiceTier.STANDARD,\n            new BigDecimal(\"1.67\"),\n            new BigDecimal(\"0.01\"))));\n        assertThat(quote.total())\n            .as(\"12.525 rounds half-even to 12.52\")\n            .isEqualByComparingTo(\"12.52\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_gold_threshold_boundary",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void goldShipmentAtThresholdKeepsTwentyPercentDiscount() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            1,\n            ServiceTier.GOLD,\n            new BigDecimal(\"167\"),\n            new BigDecimal(\"1\"))));\n        assertThat(quote.discountPercent())\n            .as(\"gold at 167kg chargeable keeps twenty percent discount\")\n            .isEqualByComparingTo(\"20\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_volumetric_max",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void volumetricWeightReplacesLighterActualWeight() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            1,\n            ServiceTier.STANDARD,\n            new BigDecimal(\"10\"),\n            new BigDecimal(\"1\"))));\n        assertThat(quote.total())\n            .as(\"one cubic metre bills at 167kg volumetric weight\")\n            .isEqualByComparingTo(\"283.90\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_floor_clamp_order",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void smallSilverShipmentIsFlooredAtMinimumCharge() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            1,\n            ServiceTier.SILVER,\n            new BigDecimal(\"0.25\"),\n            new BigDecimal(\"0\"))));\n        assertThat(quote.total())\n            .as(\"discounted 0.3825 is floored to the 1.00 minimum charge\")\n            .isEqualByComparingTo(\"1.00\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_discount_cap",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void stackedGoldVolumeDiscountIsCappedAtThirtyPercent() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            1,\n            ServiceTier.GOLD,\n            new BigDecimal(\"500\"),\n            new BigDecimal(\"3\"))));\n        assertThat(quote.discountPercent())\n            .as(\"gold plus volume discount is capped at thirty percent\")\n            .isEqualByComparingTo(\"30\");\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aridNodeReview": {
+    "reviewer": "spec-79-wave-b-authoring",
+    "reviewedAt": "2026-12-24",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-66 (kata_test_freight_tariff_paramclass) is distinct from TST-64/TST-65 and prior pricing katas: its assessed competency is authoring a JUnit 6 @ParameterizedClass matrix with field injection, indicative sentence display fragments, a custom AssertJ AbstractAssert using AllOf Conditions and banker's rounding monetary invariants on the real S1 classpath."
+}

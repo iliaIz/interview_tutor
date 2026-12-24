@@ -348,5 +348,355 @@
       "VALUE_STATE_EQUALITY",
       "TYPED_NEGATIVE_EXCEPTION"
     ]
+  },
+  {
+    "id": "kata_test_freight_tariff_paramclass",
+    "slug": "kata-test-freight-tariff-paramclass",
+    "title": "KATA-TEST-66: @ParameterizedClass Tier x Zone Matrix and Custom AssertJ Conditions for Freight Tariffs",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-66",
+    "curriculumOrder": 66,
+    "badge": "Freight Tariff Parameterized Class",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 6.1.3 @ParameterizedClass/@MethodSource/@Parameter, @IndicativeSentencesGeneration + @SentenceFragment, AssertJ 3.27.7 AbstractAssert/AllOf, BigDecimal HALF_EVEN",
+    "timeLimitMinutes": 70,
+    "shortDescription": "Спроектируйте @ParameterizedClass матрицу tier x zone для расчёта фрахта с @SentenceFragment-именами, кастомным AssertJ AbstractAssert и составными Condition через AllOf; покройте банковское округление, границу GOLD, объёмный вес, минимальную плату и потолок скидок.",
+    "instructionsMarkdown": "### Задача\n\nВ пакете `com.enterprise.freight.tariff` реализован расчёт стоимости грузоперевозки: `FreightTariffCalculator.quote(TariffRequest)` возвращает `TariffQuote` с полями `chargeableWeight`, `baseCharge`, `discountPercent` и `total`.\n\nКонтракт production-кода:\n- Зоны 1–5 имеют ставки за кг: 1.70, 3.10, 4.25, 5.80, 7.50. Неизвестная зона приводит к `IllegalArgumentException`.\n- Объёмный вес = `volumeCbm * 167`. `chargeableWeight` — максимум из фактического `weightKg` и объёмного веса (округление не применяется к самому весу).\n- `baseCharge = chargeableWeight * zoneRate`.\n- Тарифная скидка: `STANDARD` — 0%, `SILVER` — 10%, `GOLD` — 20% при `chargeableWeight >= 167`, иначе 10% (как `SILVER`).\n- Дополнительная объёмная скидка 15% при `chargeableWeight >= 500`.\n- Суммарная скидка `discountPercent` ограничена сверху 30% и именно это значение возвращается в поле `discountPercent`.\n- `total = max(baseCharge * (1 - discountPercent/100), 1.00)` — минимальная плата 1.00 применяется ПОСЛЕ скидки; итог масштабируется до 2 знаков через `RoundingMode.HALF_EVEN` (банковское округление).\n\nВ workspace уже лежит starter `FreightTariffParamClassTest.java`: он проходит baseline, но проверяет только два нейтральных сбалансированных сценария; он не проверяет матрицу tier x zone, границу порога GOLD, объёмный вес, порядок минимальной платы, потолок скидки и банковское округление.\n\n### Что сделать\n\nДопишите тестовый класс `FreightTariffParamClassTest` (не меняя production-файлы), используя реальный рантайм JUnit 6.1.3 + AssertJ 3.27.7 (S1 real classpath, без jqwik и без моков):\n- оформите корневой класс как `@ParameterizedClass` с `@MethodSource` (имя метода-источника обязательно) и матрицей tier x zone из нескольких строк `Arguments.of(zone, tier, weightKg, volumeCbm, expectedTotal)`; параметры внедряйте через `@Parameter` поля с индексами 0..4;\n- настройте читаемые имена через `@IndicativeSentencesGeneration` и `@SentenceFragment` (на корневом классе, вложенном классе и тестовых методах);\n- добавьте `@Nested`-класс с проверками денежных инвариантов: масштаб итога ровно 2 знака, положительный итог, скидка не превышает 30%;\n- реализуйте собственный кастомный AssertJ-ассерт, наследующий `AbstractAssert`, с проверкой итога через `failWithMessage` и составными условиями `Condition` через `AllOf.allOf(...)` и `satisfies(Condition)`;\n- покройте матрицу так, чтобы она различала: банковское округление HALF_EVEN (например, 12.525 -> 12.52), точную границу порога GOLD (chargeableWeight == 167), выбор максимума из фактического и объёмного веса, порядок применения минимальной платы 1.00 (например, SILVER 0.25 кг -> 1.00, а не 0.90) и потолок суммы скидок 30% (GOLD 500 кг -> 30%, а не 35%);\n- вызовы `calculator.quote(...)` оборачивайте в `assertDoesNotThrow`, чтобы исключение было явной ошибкой выполнения, а не «тихим» падением; все AssertJ-проверки сопровождайте `.as(...)` / осмысленными сообщениями.\n\nGolden/final решение обязано иметь 0 scanner ERROR и score 100, убивая явно (AssertionError) все 5 мутантов; starter проходит baseline и остаётся ниже порога 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только штатный JUnit 6.1.3 + AssertJ 3.27.7 на S1 classpath; новые JAR не добавлять.\n- Запрещены `Thread.sleep`, зависимости от текущего времени, `@Disabled`/`@Ignore`, try/catch вокруг `@Test` и проверки `RuntimeException`/`Exception`/`Throwable` в `assertThrows`.\n- Не меняйте production-файлы; готовый файл ровно один — `FreightTariffParamClassTest.java`.\n- Класс не должен использовать `Thread`, рефлексию, файловые операции или сетевые вызовы; никаких top-level helper-классов с суффиксом Test.\n\n### P8-критерии (обязательные якоря)\n\n- Runtime tier: real_classpath_spike — JUnit 6.1.3 + AssertJ 3.27.7 на закреплённом offline S1-контуре, resident parent loader + disposable child loader per variant, без stub-аппроксимаций.\n- RIPR: каждая проверка должна демонстрировать Reachability -> Infection -> Propagation до наблюдаемого AssertionError на мутанте, а не только падение кода.\n- Test-double discipline: только реальный `FreightTariffCalculator` и value-объекты; моки не нужны; проверяйте наблюдаемые поля `TariffQuote` и денежные инварианты.\n- Maintainability & determinism: AAA, единый `@ParameterizedClass`-источник, внятные `@SentenceFragment`-имена, `.as(...)` на утверждениях, детерминированные BigDecimal-значения, без `Thread.sleep` и системного времени; повторяемое чтение условий.\n- AI-audit: решение AI-ревьюится на coverage illusion, тавтологии, пропущенные ветки и нестабильность; приветствуется читаемый кастомный ассерт и явная матрица граничных значений; suite обязан проходить S1 real-classpath execution.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/freight/tariff/ServiceTier.java",
+        "content": "package com.enterprise.freight.tariff;\n\npublic enum ServiceTier {\n    STANDARD,\n    SILVER,\n    GOLD\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/freight/tariff/TariffRequest.java",
+        "content": "package com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record TariffRequest(\n        int zone,\n        ServiceTier tier,\n        BigDecimal weightKg,\n        BigDecimal volumeCbm) {\n    public TariffRequest {\n        Objects.requireNonNull(tier, \"tier\");\n        Objects.requireNonNull(weightKg, \"weightKg\");\n        Objects.requireNonNull(volumeCbm, \"volumeCbm\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/freight/tariff/TariffQuote.java",
+        "content": "package com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.util.Objects;\n\npublic record TariffQuote(\n        BigDecimal chargeableWeight,\n        BigDecimal baseCharge,\n        BigDecimal discountPercent,\n        BigDecimal total) {\n    public TariffQuote {\n        Objects.requireNonNull(chargeableWeight, \"chargeableWeight\");\n        Objects.requireNonNull(baseCharge, \"baseCharge\");\n        Objects.requireNonNull(discountPercent, \"discountPercent\");\n        Objects.requireNonNull(total, \"total\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "content": "package com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.math.RoundingMode;\nimport java.util.Map;\n\npublic final class FreightTariffCalculator {\n    public static final BigDecimal DIMENSIONAL_FACTOR = new BigDecimal(\"167\");\n    public static final BigDecimal MINIMUM_CHARGE = new BigDecimal(\"1.00\");\n    public static final BigDecimal GOLD_WEIGHT_THRESHOLD = new BigDecimal(\"167\");\n    public static final BigDecimal VOLUME_DISCOUNT_THRESHOLD = new BigDecimal(\"500\");\n    public static final BigDecimal MAX_STACKED_DISCOUNT_PERCENT = new BigDecimal(\"30\");\n\n    private static final BigDecimal VOLUME_DISCOUNT_PERCENT = new BigDecimal(\"15\");\n    private static final BigDecimal GOLD_DISCOUNT_PERCENT = new BigDecimal(\"20\");\n    private static final BigDecimal SILVER_DISCOUNT_PERCENT = new BigDecimal(\"10\");\n\n    private static final Map<Integer, BigDecimal> ZONE_RATES = Map.of(\n        1, new BigDecimal(\"1.70\"),\n        2, new BigDecimal(\"3.10\"),\n        3, new BigDecimal(\"4.25\"),\n        4, new BigDecimal(\"5.80\"),\n        5, new BigDecimal(\"7.50\"));\n\n    public TariffQuote quote(TariffRequest request) {\n        BigDecimal zoneRate = ZONE_RATES.get(request.zone());\n        if (zoneRate == null) {\n            throw new IllegalArgumentException(\"Unsupported zone: \" + request.zone());\n        }\n        BigDecimal dimensionalWeight = request.volumeCbm().multiply(DIMENSIONAL_FACTOR);\n        BigDecimal chargeableWeight = request.weightKg().max(dimensionalWeight);\n        BigDecimal baseCharge = chargeableWeight.multiply(zoneRate);\n        BigDecimal discountPercent = tierDiscount(request.tier(), chargeableWeight);\n        if (chargeableWeight.compareTo(VOLUME_DISCOUNT_THRESHOLD) >= 0) {\n            discountPercent = discountPercent.add(VOLUME_DISCOUNT_PERCENT);\n        }\n        discountPercent = discountPercent.min(MAX_STACKED_DISCOUNT_PERCENT);\n        BigDecimal discountFactor = BigDecimal.ONE.subtract(discountPercent.movePointLeft(2));\n        BigDecimal discounted = baseCharge.multiply(discountFactor);\n        BigDecimal payable = discounted.max(MINIMUM_CHARGE);\n        BigDecimal total = payable.setScale(2, RoundingMode.HALF_EVEN);\n        return new TariffQuote(chargeableWeight, baseCharge, discountPercent, total);\n    }\n\n    private static BigDecimal tierDiscount(ServiceTier tier, BigDecimal chargeableWeight) {\n        return switch (tier) {\n            case STANDARD -> BigDecimal.ZERO;\n            case SILVER -> SILVER_DISCOUNT_PERCENT;\n            case GOLD -> chargeableWeight.compareTo(GOLD_WEIGHT_THRESHOLD) >= 0\n                ? GOLD_DISCOUNT_PERCENT\n                : SILVER_DISCOUNT_PERCENT;\n        };\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+        "content": "package com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\npublic class FreightTariffParamClassTest {\n\n    private final FreightTariffCalculator calculator = new FreightTariffCalculator();\n\n    @Test\n    void standardShipmentWithBalancedWeightAndVolume() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            2,\n            ServiceTier.STANDARD,\n            new BigDecimal(\"16.7\"),\n            new BigDecimal(\"0.1\"))));\n        assertThat(quote.total())\n            .as(\"standard zone 2 balanced shipment totals 51.77\")\n            .isEqualByComparingTo(\"51.77\");\n    }\n\n    @Test\n    void silverShipmentWithBalancedWeightAndVolume() {\n        TariffQuote quote = assertDoesNotThrow(() -> calculator.quote(new TariffRequest(\n            3,\n            ServiceTier.SILVER,\n            new BigDecimal(\"16.7\"),\n            new BigDecimal(\"0.1\"))));\n        assertThat(quote.total())\n            .as(\"silver zone 3 balanced shipment totals 63.88\")\n            .isEqualByComparingTo(\"63.88\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_tariff_01_half_up_rounding",
+        "name": "Total rounds half-up instead of banker's half-even",
+        "description": "Replaces RoundingMode.HALF_EVEN with RoundingMode.HALF_UP so 12.525 becomes 12.53 instead of 12.52.",
+        "mutatorType": "RoundingModeSwapMutator",
+        "file": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "line": 41,
+        "riprStage": "RIPR_2",
+        "faultClass": "ROUNDING_MODE_HALF_UP",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 40,
+          "removed": [
+            "        BigDecimal total = payable.setScale(2, RoundingMode.HALF_EVEN);"
+          ],
+          "added": [
+            "        BigDecimal total = payable.setScale(2, RoundingMode.HALF_UP);"
+          ],
+          "baseSha": "6bb4bfd8f348e331"
+        }
+      },
+      {
+        "id": "mutant_tariff_02_gold_threshold_strict",
+        "name": "Gold weight threshold excludes its exact boundary",
+        "description": "Changes >= 0 to > 0 on the GOLD threshold comparison, so a chargeable weight of exactly 167kg drops from 20% to 10% discount.",
+        "mutatorType": "ThresholdBoundaryMutator",
+        "file": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "line": 49,
+        "riprStage": "RIPR_2",
+        "faultClass": "GOLD_THRESHOLD_BOUNDARY_EXCLUDED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 48,
+          "removed": [
+            "            case GOLD -> chargeableWeight.compareTo(GOLD_WEIGHT_THRESHOLD) >= 0"
+          ],
+          "added": [
+            "            case GOLD -> chargeableWeight.compareTo(GOLD_WEIGHT_THRESHOLD) > 0"
+          ],
+          "baseSha": "6bb4bfd8f348e331"
+        }
+      },
+      {
+        "id": "mutant_tariff_03_volumetric_min",
+        "name": "Chargeable weight takes minimum instead of maximum",
+        "description": "Replaces weightKg().max(dimensionalWeight) with weightKg().min(dimensionalWeight), billing light bulky freight on actual weight.",
+        "mutatorType": "MaxMinSwapMutator",
+        "file": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "line": 31,
+        "riprStage": "RIPR_1",
+        "faultClass": "VOLUMETRIC_MIN_INSTEAD_OF_MAX",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 30,
+          "removed": [
+            "        BigDecimal chargeableWeight = request.weightKg().max(dimensionalWeight);"
+          ],
+          "added": [
+            "        BigDecimal chargeableWeight = request.weightKg().min(dimensionalWeight);"
+          ],
+          "baseSha": "6bb4bfd8f348e331"
+        }
+      },
+      {
+        "id": "mutant_tariff_04_floor_clamp_before_discount",
+        "name": "Minimum charge floor is applied before the discount",
+        "description": "Applies the minimum charge to baseCharge and multiplies by discountFactor, so small silver shipments fall below 1.00 instead of being floored after discount.",
+        "mutatorType": "FloorClampOrderMutator",
+        "file": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "line": 40,
+        "riprStage": "RIPR_2",
+        "faultClass": "FLOOR_CLAMP_BEFORE_DISCOUNT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 39,
+          "removed": [
+            "        BigDecimal payable = discounted.max(MINIMUM_CHARGE);"
+          ],
+          "added": [
+            "        BigDecimal payable = baseCharge.max(MINIMUM_CHARGE).multiply(discountFactor);"
+          ],
+          "baseSha": "6bb4bfd8f348e331"
+        }
+      },
+      {
+        "id": "mutant_tariff_05_discount_cap_raised",
+        "name": "Stacked discount cap is raised from 30 to 100 percent",
+        "description": "Changes MAX_STACKED_DISCOUNT_PERCENT from 30 to 100, so a 35% stacked GOLD plus volume discount is no longer capped at 30%.",
+        "mutatorType": "DiscountCapConstantMutator",
+        "file": "src/main/java/com/enterprise/freight/tariff/FreightTariffCalculator.java",
+        "line": 12,
+        "riprStage": "RIPR_1",
+        "faultClass": "DISCOUNT_CAP_RAISED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 11,
+          "removed": [
+            "    public static final BigDecimal MAX_STACKED_DISCOUNT_PERCENT = new BigDecimal(\"30\");"
+          ],
+          "added": [
+            "    public static final BigDecimal MAX_STACKED_DISCOUNT_PERCENT = new BigDecimal(\"100\");"
+          ],
+          "baseSha": "6bb4bfd8f348e331"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/freight/tariff/FreightTariffParamClassTest.java",
+        "content": "package com.enterprise.freight.tariff;\n\nimport java.math.BigDecimal;\nimport java.util.stream.Stream;\nimport org.assertj.core.api.AbstractAssert;\nimport org.assertj.core.api.Condition;\nimport org.assertj.core.condition.AllOf;\nimport org.junit.jupiter.api.DisplayNameGenerator.IndicativeSentences.SentenceFragment;\nimport org.junit.jupiter.api.IndicativeSentencesGeneration;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.Parameter;\nimport org.junit.jupiter.params.ParameterizedClass;\nimport org.junit.jupiter.params.provider.Arguments;\nimport org.junit.jupiter.params.provider.MethodSource;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\n@SentenceFragment(\"The freight tariff calculator\")\n@IndicativeSentencesGeneration(separator = \" -> \")\n@ParameterizedClass(name = \"[{index}] zone={0}, tier={1}, weight={2}kg, volume={3}cbm\")\n@MethodSource(\"tierZoneMatrix\")\npublic class FreightTariffParamClassTest {\n\n    private static final FreightTariffCalculator CALCULATOR = new FreightTariffCalculator();\n    private static final BigDecimal MAX_DISCOUNT = new BigDecimal(\"30\");\n\n    @Parameter(0)\n    int zone;\n\n    @Parameter(1)\n    ServiceTier tier;\n\n    @Parameter(2)\n    String weightKg;\n\n    @Parameter(3)\n    String volumeCbm;\n\n    @Parameter(4)\n    String expectedTotal;\n\n    static Stream<Arguments> tierZoneMatrix() {\n        return Stream.of(\n            Arguments.of(5, ServiceTier.STANDARD, \"1.67\", \"0.01\", \"12.52\"),\n            Arguments.of(1, ServiceTier.GOLD, \"167\", \"0\", \"227.12\"),\n            Arguments.of(1, ServiceTier.SILVER, \"0.25\", \"0\", \"1.00\"),\n            Arguments.of(1, ServiceTier.STANDARD, \"10\", \"1\", \"283.90\"),\n            Arguments.of(1, ServiceTier.GOLD, \"500\", \"0\", \"595.00\"),\n            Arguments.of(3, ServiceTier.SILVER, \"40\", \"0\", \"153.00\"));\n    }\n\n    private static final Condition<TariffQuote> SCALE_TWO = new Condition<>(\n        quote -> quote.total().scale() == 2,\n        \"total is scaled to exactly two decimal places\");\n\n    private static final Condition<TariffQuote> POSITIVE_TOTAL = new Condition<>(\n        quote -> quote.total().signum() > 0,\n        \"total is strictly positive\");\n\n    private static final Condition<TariffQuote> CAPPED_DISCOUNT = new Condition<>(\n        quote -> quote.discountPercent().compareTo(MAX_DISCOUNT) <= 0,\n        \"stacked discount never exceeds thirty percent\");\n\n    static final class TariffQuoteAssert extends AbstractAssert<TariffQuoteAssert, TariffQuote> {\n        TariffQuoteAssert(TariffQuote actual) {\n            super(actual, TariffQuoteAssert.class);\n        }\n\n        TariffQuoteAssert hasTotal(String expected) {\n            isNotNull();\n            if (actual.total().compareTo(new BigDecimal(expected)) != 0) {\n                failWithMessage(\"expected total <%s> but was <%s>\", expected, actual.total());\n            }\n            return this;\n        }\n\n        @SafeVarargs\n        final TariffQuoteAssert satisfiesAll(Condition<? super TariffQuote>... conditions) {\n            isNotNull();\n            satisfies(AllOf.allOf(conditions));\n            return this;\n        }\n    }\n\n    static TariffQuoteAssert assertThat(TariffQuote actual) {\n        return new TariffQuoteAssert(actual);\n    }\n\n    private TariffQuote quoteForCurrentRow() {\n        TariffRequest request = new TariffRequest(\n            zone, tier, new BigDecimal(weightKg), new BigDecimal(volumeCbm));\n        return assertDoesNotThrow(\n            () -> CALCULATOR.quote(request),\n            \"valid tariff request must produce a quote\");\n    }\n\n    @SentenceFragment(\"computes the expected total\")\n    @Test\n    void computesExpectedTotal() {\n        TariffQuote quote = quoteForCurrentRow();\n        assertThat(quote).hasTotal(expectedTotal);\n    }\n\n    @Nested\n    @SentenceFragment(\"monetary invariants\")\n    class MonetaryInvariants {\n\n        @SentenceFragment(\"keeps the total at two decimal places\")\n        @Test\n        void keepsTwoDecimalScale() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(SCALE_TWO);\n        }\n\n        @SentenceFragment(\"caps the stacked discount and keeps the total positive\")\n        @Test\n        void capsStackedDiscount() {\n            TariffQuote quote = quoteForCurrentRow();\n            assertThat(quote).satisfiesAll(POSITIVE_TOTAL, CAPPED_DISCOUNT);\n        }\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "junit_platform_suites",
+    "capabilityTier": "real_classpath_spike",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  },
+  {
+    "id": "kata_test_compliance_dynamic_pipeline",
+    "slug": "kata-test-compliance-dynamic-pipeline",
+    "title": "KATA-TEST-67: @TestFactory Dynamic Container Tree, Ordered @RegisterExtension Lifecycle and Deep Cause-Chain Assertions for a Compliance Pipeline",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-67",
+    "curriculumOrder": 67,
+    "badge": "Compliance Dynamic Pipeline",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 6.1.3 @TestFactory DynamicContainer/DynamicTest, @RegisterExtension + @Order, ExtensionContext.Store AutoCloseable, TestExecutionExceptionHandler, AssertJ 3.27.7 cause-chain assertions",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Спроектируйте динамическое дерево @TestFactory для комплаенс-конвейера, статические @RegisterExtension-расширения с явным @Order, очистку AutoCloseable-ресурсов через ExtensionContext.Store, непроглатывающий TestExecutionExceptionHandler и глубокие проверки cause-цепочки; покройте накопление находок, порядок DENY/ALLOW, закрытие сессии при сбое и учёт WARNING.",
+    "instructionsMarkdown": "### Задача\n\nВ пакете `com.enterprise.compliance.pipeline` реализован конвейер комплаенс-проверок: `CompliancePipeline` выполняет список `RuleCheck` над `ComplianceContext` и возвращает `ComplianceReport` с накопленными `Finding` и итоговым `Decision`. Дополнительно есть `ComplianceSession` (журнал аудита с жизненным циклом `start()` / `record(...)` / `close()` / `auditLog()`) и исключения `ComplianceCheckException` / `CompliancePipelineException`.\n\nКонтракт production-кода:\n- `evaluate(...)` последовательно вызывает ВСЕ проверки, даже если одна из них вернула `BLOCKING`: находки всех правил накапливаются в порядке проверок.\n- Если проверка бросает `RuntimeException`, конвейер оборачивает её в `CompliancePipelineException` с сообщением `\"compliance check failed: <code>\"` и сохраняет исходную причину (цепочка cause не обрезается).\n- `runSession(...)` вызывает `session.start()`, записывает `record(code)` для каждой проверки, затем `session.close()`; сессия закрывается и при нормальном завершении, и при аварийном прерывании (в журнале появляется `session-closed`).\n- `Decision` агрегируется по всем находкам: `BLOCKING` даёт `DENY` и не может быть сброшен последующим `WARNING` или `ALLOW`; `WARNING` сам по себе НЕ делает решение `DENY` (остаётся `ALLOW`), он лишь информационный.\n- `ComplianceSession` после `close()` идемпотентно закрыта; `auditLog()` возвращает копию журнала.\n\nВ workspace уже лежит starter `ComplianceDynamicPipelineTest.java`: он проходит baseline, но проверяет только один простой `ALLOW`-сценарий; он не проверяет накопление находок после `BLOCKING`, порядок расширения, причинную цепочку, закрытие сессии при сбое и семантику `DENY`/`ALLOW`.\n\n### Что сделать\n\nДопишите тестовый класс `ComplianceDynamicPipelineTest` (не меняя production-файлы), используя реальный рантайм JUnit 6.1.3 + AssertJ 3.27.7 (S1 real classpath, без jqwik и без моков):\n- оформите набор динамических сценариев как `@TestFactory`, возвращающий дерево `Stream<DynamicNode>` из `DynamicContainer` и `DynamicTest`: минимум три контейнера (накопление находок, сходимость решения, жизненный цикл сессии и цепочка причин), у каждого узла — собственные фикстуры (собственные `RuleCheck`/`Finding`/сессия), без разделяемого изменяемого состояния между узлами;\n- зарегистрируйте статические расширения через `@RegisterExtension` с явным порядком через `@Order`: два `BeforeAllCallback`-расширения (фиксируют порядок вызова), `BeforeEachCallback`-расширение, кладущее в `ExtensionContext.Store` ресурс, реализующий `AutoCloseable` (фиксирует закрытие ресурса при завершении контекста), и `TestExecutionExceptionHandler`, который не проглатывает исключение (пробрасывает тот же экземпляр `Throwable`);\n- используйте `@TestMethodOrder(MethodOrderer.OrderAnnotation.class)` и упорядоченные `@Test`-методы, чтобы доказать: порядок расширений соблюдён, `AutoCloseable` из `Store` предыдущего метода реально закрыт к началу следующего теста, а обработчик исключений возвращает исходный экземпляр ошибки;\n- проверьте глубокие цепочки причин через AssertJ (`hasCause(...)`, `hasRootCauseMessage(...)`): проверка бросает `ComplianceCheckException` с вложенными `IllegalArgumentException` и `IOException`;\n- покройте все пять семантических дефектов: ранний выход после `BLOCKING` (теряются находки следующих правил), обрезанная цепочка cause, незакрытая сессия при аварийном завершении, сброс `DENY` в `ALLOW` последующим `WARNING`, и ошибочный учёт `WARNING` как `BLOCKING`;\n- вызовы production-методов в позитивных сценариях оборачивайте в `assertDoesNotThrow`, все AssertJ-проверки сопровождайте `.as(...)`; в теле `@TestFactory`-метода также должно быть явное утверждение о структуре дерева сценариев.\n\nGolden/final решение обязано иметь 0 scanner ERROR и score 100, убивая явно (AssertionError) все 5 мутантов; starter проходит baseline и остаётся ниже порога 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только штатный JUnit 6.1.3 + AssertJ 3.27.7 на S1 classpath; новые JAR не добавлять.\n- Запрещены `Thread.sleep`, зависимости от текущего времени, `@Disabled`/`@Ignore`, `new Thread(...)`, try/catch вокруг `@Test` и проверки `RuntimeException`/`Exception`/`Throwable` в `assertThrows` (используйте конкретные типы исключений).\n- Не меняйте production-файлы; готовый файл ровно один — `ComplianceDynamicPipelineTest.java`.\n- Не создавайте top-level helper-классы с `Test` в имени (внутренние/вложенные классы расширений должны быть `static` и вложенными в тестовый класс); не используйте рефлексию, файловые и сетевые вызовы.\n\n### P8-критерии (обязательные якоря)\n\n- Runtime tier: real_classpath_spike — JUnit 6.1.3 + AssertJ 3.27.7 на закреплённом offline S1-контуре, resident parent loader + disposable child loader per variant, без stub-аппроксимаций.\n- RIPR: каждая проверка должна демонстрировать Reachability -> Infection -> Propagation до наблюдаемого AssertionError на мутанте, а не только падение кода.\n- Test-double discipline: только реальный `CompliancePipeline` и value-объекты `Finding`/`ComplianceContext`; моки не нужны; для сбойных сценариев используются реальные `RuleCheck`, бросающие конкретные исключения.\n- Maintainability & determinism: AAA, явное дерево `DynamicContainer`/`DynamicTest` с изолированными фикстурами, детерминированные расширения с `@Order`, `.as(...)` на утверждениях, без `Thread.sleep` и системного времени; аудит-журнал проверяется целиком.\n- AI-audit: решение AI-ревьюится на coverage illusion, тавтологии, проглоченные исключения, утечки ресурсов и нестабильность; приветствуется доказательство порядка расширений и закрытия `Store`-ресурсов; suite обязан проходить S1 real-classpath execution.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/Severity.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\npublic enum Severity {\n    ALLOW,\n    WARNING,\n    BLOCKING\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/Decision.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\npublic enum Decision {\n    ALLOW,\n    DENY\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/Finding.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.Objects;\n\npublic record Finding(String ruleCode, Severity severity, String message) {\n    public Finding {\n        Objects.requireNonNull(ruleCode, \"ruleCode\");\n        Objects.requireNonNull(severity, \"severity\");\n        Objects.requireNonNull(message, \"message\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/ComplianceContext.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.Objects;\n\npublic record ComplianceContext(String applicantId, String jurisdiction) {\n    public ComplianceContext {\n        Objects.requireNonNull(applicantId, \"applicantId\");\n        Objects.requireNonNull(jurisdiction, \"jurisdiction\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/RuleCheck.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.List;\n\npublic interface RuleCheck {\n    String code();\n\n    List<Finding> evaluate(ComplianceContext context);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/ComplianceCheckException.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\npublic class ComplianceCheckException extends RuntimeException {\n    public ComplianceCheckException(String message) {\n        super(message);\n    }\n\n    public ComplianceCheckException(String message, Throwable cause) {\n        super(message, cause);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipelineException.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\npublic class CompliancePipelineException extends RuntimeException {\n    public CompliancePipelineException(String message) {\n        super(message);\n    }\n\n    public CompliancePipelineException(String message, Throwable cause) {\n        super(message, cause);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/ComplianceSession.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Objects;\n\npublic final class ComplianceSession implements AutoCloseable {\n    private final List<String> entries = new ArrayList<>();\n    private boolean closed;\n\n    public void start() {\n        if (closed) {\n            throw new IllegalStateException(\"compliance session already closed\");\n        }\n        entries.add(\"session-started\");\n    }\n\n    public void record(String ruleCode) {\n        Objects.requireNonNull(ruleCode, \"ruleCode\");\n        if (closed) {\n            throw new IllegalStateException(\"compliance session is closed\");\n        }\n        entries.add(\"checked:\" + ruleCode);\n    }\n\n    @Override\n    public void close() {\n        if (!closed) {\n            closed = true;\n            entries.add(\"session-closed\");\n        }\n    }\n\n    public boolean isClosed() {\n        return closed;\n    }\n\n    public List<String> auditLog() {\n        return List.copyOf(entries);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/ComplianceReport.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.List;\nimport java.util.Objects;\n\npublic record ComplianceReport(List<Finding> findings, Decision decision) {\n    public ComplianceReport {\n        findings = List.copyOf(Objects.requireNonNull(findings, \"findings\"));\n        Objects.requireNonNull(decision, \"decision\");\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Objects;\n\npublic final class CompliancePipeline {\n\n    public ComplianceReport evaluate(List<RuleCheck> checks, ComplianceContext context) {\n        return evaluate(null, checks, context);\n    }\n\n    public ComplianceReport evaluate(ComplianceSession session, List<RuleCheck> checks, ComplianceContext context) {\n        Objects.requireNonNull(checks, \"checks\");\n        Objects.requireNonNull(context, \"context\");\n        List<Finding> findings = new ArrayList<>();\n        for (RuleCheck check : checks) {\n            if (session != null) {\n                session.record(check.code());\n            }\n            List<Finding> produced;\n            try {\n                produced = check.evaluate(context);\n            } catch (RuntimeException error) {\n                throw new CompliancePipelineException(\"compliance check failed: \" + check.code(), error);\n            }\n            if (produced == null) {\n                throw new CompliancePipelineException(\"compliance check returned null findings: \" + check.code());\n            }\n            findings.addAll(produced);\n        }\n        return new ComplianceReport(findings, decide(findings));\n    }\n\n    public ComplianceReport runSession(ComplianceSession session, List<RuleCheck> checks, ComplianceContext context) {\n        Objects.requireNonNull(session, \"session\");\n        session.start();\n        try {\n            ComplianceReport report = evaluate(session, checks, context);\n            session.close();\n            return report;\n        } catch (RuntimeException error) {\n            session.close();\n            throw error;\n        }\n    }\n\n    Decision decide(List<Finding> findings) {\n        Objects.requireNonNull(findings, \"findings\");\n        Decision decision = Decision.ALLOW;\n        for (Finding finding : findings) {\n            decision = merge(decision, finding.severity());\n        }\n        return decision;\n    }\n\n    static Decision merge(Decision current, Severity severity) {\n        if (severity == Severity.BLOCKING) {\n            return Decision.DENY;\n        }\n        return current;\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/compliance/pipeline/ComplianceDynamicPipelineTest.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\npublic class ComplianceDynamicPipelineTest {\n\n    private final CompliancePipeline pipeline = new CompliancePipeline();\n\n    @Test\n    void allowsCleanApplicantThroughSimpleCheck() {\n        RuleCheck clean = new RuleCheck() {\n            @Override\n            public String code() {\n                return \"CLEAN-1\";\n            }\n\n            @Override\n            public List<Finding> evaluate(ComplianceContext context) {\n                return List.of(new Finding(\"CLEAN-1\", Severity.ALLOW, \"no issues\"));\n            }\n        };\n        ComplianceReport report = assertDoesNotThrow(() -> pipeline.evaluate(\n            List.of(clean), new ComplianceContext(\"starter-applicant\", \"EU\")));\n        assertThat(report.decision())\n            .as(\"a single allow finding produces ALLOW\")\n            .isEqualTo(Decision.ALLOW);\n        assertThat(report.findings())\n            .as(\"the clean check reports one finding\")\n            .hasSize(1);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_pipeline_01_accumulate_short_circuit",
+        "name": "Pipeline stops accumulating findings after the first blocking finding",
+        "description": "Breaks out of the check loop once any BLOCKING finding was collected, so later rules are skipped and their findings disappear.",
+        "mutatorType": "LoopShortCircuitMutator",
+        "file": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "line": 31,
+        "riprStage": "RIPR_1",
+        "faultClass": "ACCUMULATE_SHORT_CIRCUIT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 30,
+          "removed": [],
+          "added": [
+            "            if (findings.stream().anyMatch(finding -> finding.severity() == Severity.BLOCKING)) {",
+            "                break;",
+            "            }"
+          ],
+          "baseSha": "1a4fe9817d78ac70"
+        }
+      },
+      {
+        "id": "mutant_pipeline_02_truncated_cause_chain",
+        "name": "Pipeline exception drops its cause when a check throws",
+        "description": "Constructs CompliancePipelineException without the original error cause, truncating the deep cause chain.",
+        "mutatorType": "CauseChainDropMutator",
+        "file": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "line": 25,
+        "riprStage": "RIPR_2",
+        "faultClass": "TRUNCATED_CAUSE_CHAIN",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 24,
+          "removed": [
+            "                throw new CompliancePipelineException(\"compliance check failed: \" + check.code(), error);"
+          ],
+          "added": [
+            "                throw new CompliancePipelineException(\"compliance check failed: \" + check.code());"
+          ],
+          "baseSha": "1a4fe9817d78ac70"
+        }
+      },
+      {
+        "id": "mutant_pipeline_03_unclosed_session_on_abort",
+        "name": "Pipeline leaves the session open when evaluation aborts",
+        "description": "Removes the close call from the catch block of runSession so an exception path leaks an open session without session-closed audit entry.",
+        "mutatorType": "ResourceCloseRemovalMutator",
+        "file": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "line": 43,
+        "riprStage": "RIPR_2",
+        "faultClass": "UNCLOSED_SESSION_ON_ABORT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 42,
+          "removed": [
+            "            session.close();"
+          ],
+          "added": [],
+          "baseSha": "1a4fe9817d78ac70"
+        }
+      },
+      {
+        "id": "mutant_pipeline_04_deny_order_override",
+        "name": "Warning after blocking resets the decision to ALLOW",
+        "description": "Returns ALLOW instead of the current decision for non-blocking findings, so DENY is lost when a warning follows a blocking finding.",
+        "mutatorType": "DecisionOrderingMutator",
+        "file": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "line": 61,
+        "riprStage": "RIPR_2",
+        "faultClass": "DENY_ALLOW_ORDERING",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 60,
+          "removed": [
+            "        return current;"
+          ],
+          "added": [
+            "        return Decision.ALLOW;"
+          ],
+          "baseSha": "1a4fe9817d78ac70"
+        }
+      },
+      {
+        "id": "mutant_pipeline_05_warning_counted_blocking",
+        "name": "Warning findings are counted as blocking",
+        "description": "Treats WARNING like BLOCKING in merge, so a warning-only report becomes DENY instead of ALLOW.",
+        "mutatorType": "SeverityThresholdMutator",
+        "file": "src/main/java/com/enterprise/compliance/pipeline/CompliancePipeline.java",
+        "line": 58,
+        "riprStage": "RIPR_2",
+        "faultClass": "WARNING_COUNTED_BLOCKING",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 57,
+          "removed": [
+            "        if (severity == Severity.BLOCKING) {"
+          ],
+          "added": [
+            "        if (severity == Severity.BLOCKING || severity == Severity.WARNING) {"
+          ],
+          "baseSha": "1a4fe9817d78ac70"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/compliance/pipeline/ComplianceDynamicPipelineTest.java",
+        "content": "package com.enterprise.compliance.pipeline;\n\nimport java.io.IOException;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.stream.Stream;\nimport org.junit.jupiter.api.DynamicContainer;\nimport org.junit.jupiter.api.DynamicNode;\nimport org.junit.jupiter.api.DynamicTest;\nimport org.junit.jupiter.api.MethodOrderer;\nimport org.junit.jupiter.api.Order;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.TestFactory;\nimport org.junit.jupiter.api.TestMethodOrder;\nimport org.junit.jupiter.api.extension.BeforeAllCallback;\nimport org.junit.jupiter.api.extension.BeforeEachCallback;\nimport org.junit.jupiter.api.extension.ExtensionContext;\nimport org.junit.jupiter.api.extension.RegisterExtension;\nimport org.junit.jupiter.api.extension.TestExecutionExceptionHandler;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n@TestMethodOrder(MethodOrderer.OrderAnnotation.class)\npublic class ComplianceDynamicPipelineTest {\n\n    private static final CompliancePipeline PIPELINE = new CompliancePipeline();\n    private static final ComplianceContext CONTEXT = new ComplianceContext(\"applicant-7\", \"EU\");\n    private static final List<String> EXTENSION_EVENTS = new ArrayList<>();\n    private static final List<String> CLOSED_SESSION_RESOURCES = new ArrayList<>();\n    private static final List<String> STORED_KEYS = new ArrayList<>();\n\n    @Order(1)\n    @RegisterExtension\n    static final BeforeAllCallback FIRST_EXTENSION = context -> EXTENSION_EVENTS.add(\"first\");\n\n    @Order(2)\n    @RegisterExtension\n    static final BeforeAllCallback SECOND_EXTENSION = context -> EXTENSION_EVENTS.add(\"second\");\n\n    @Order(3)\n    @RegisterExtension\n    static final SessionResourceExtension SESSION_EXTENSION = new SessionResourceExtension();\n\n    @Order(4)\n    @RegisterExtension\n    static final TestExecutionExceptionHandler RETHROWING_HANDLER = (context, throwable) -> {\n        throw throwable;\n    };\n\n    static final class SessionResourceExtension implements BeforeEachCallback {\n        static final ExtensionContext.Namespace NAMESPACE =\n            ExtensionContext.Namespace.create(SessionResourceExtension.class);\n\n        @Override\n        public void beforeEach(ExtensionContext context) {\n            String key = \"session-\" + context.getUniqueId();\n            context.getStore(NAMESPACE).put(key, new TestSessionResource(key));\n            STORED_KEYS.add(key);\n        }\n    }\n\n    static final class TestSessionResource implements AutoCloseable {\n        private final String key;\n\n        TestSessionResource(String key) {\n            this.key = key;\n        }\n\n        @Override\n        public void close() {\n            CLOSED_SESSION_RESOURCES.add(key);\n        }\n    }\n\n    private static RuleCheck check(String code, Severity severity, String message) {\n        return new RuleCheck() {\n            @Override\n            public String code() {\n                return code;\n            }\n\n            @Override\n            public List<Finding> evaluate(ComplianceContext context) {\n                return List.of(new Finding(code, severity, message));\n            }\n        };\n    }\n\n    private static RuleCheck throwingCheck(String code, RuntimeException failure) {\n        return new RuleCheck() {\n            @Override\n            public String code() {\n                return code;\n            }\n\n            @Override\n            public List<Finding> evaluate(ComplianceContext context) {\n                throw failure;\n            }\n        };\n    }\n\n    @Order(1)\n    @Test\n    void registersOrderedExtensionsBeforeAnyTestExecutes() {\n        assertThat(EXTENSION_EVENTS)\n            .as(\"static @RegisterExtension fields execute in @Order sequence\")\n            .containsExactly(\"first\", \"second\");\n        assertThat(STORED_KEYS)\n            .as(\"beforeEach stores one session resource for the first test\")\n            .hasSize(1);\n        assertThat(CLOSED_SESSION_RESOURCES)\n            .as(\"the first session resource is still open while the test body runs\")\n            .isEmpty();\n    }\n\n    @Order(2)\n    @Test\n    void closesStoreAutoCloseableWhenPreviousMethodContextEnds() {\n        assertThat(STORED_KEYS)\n            .as(\"each method stores its own session resource key\")\n            .hasSize(2);\n        assertThat(CLOSED_SESSION_RESOURCES)\n            .as(\"the previous method resource is closed when its ExtensionContext closes\")\n            .containsExactly(STORED_KEYS.get(0));\n    }\n\n    @Order(3)\n    @Test\n    void rethrowingHandlerPropagatesOriginalFailureInstance() {\n        ComplianceCheckException failure = new ComplianceCheckException(\"model rejected payload\");\n        ComplianceCheckException propagated = assertThrows(\n            ComplianceCheckException.class,\n            () -> RETHROWING_HANDLER.handleTestExecutionException(null, failure));\n        assertThat(propagated)\n            .as(\"TestExecutionExceptionHandler rethrows the same failure instance\")\n            .isSameAs(failure)\n            .hasMessage(\"model rejected payload\");\n    }\n\n    @Order(4)\n    @TestFactory\n    Stream<DynamicNode> dynamicComplianceScenarios() {\n        DynamicContainer accumulation = DynamicContainer.dynamicContainer(\n            \"finding accumulation\",\n            Stream.of(\n                DynamicTest.dynamicTest(\"accumulates findings from every rule check\", () -> {\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.evaluate(\n                        List.of(\n                            check(\"BLOCK-1\", Severity.BLOCKING, \"sanctions hit\"),\n                            check(\"WARN-2\", Severity.WARNING, \"pep exposure\")),\n                        CONTEXT));\n                    assertThat(report.findings())\n                        .as(\"all rules contribute findings even after a blocking rule\")\n                        .hasSize(2)\n                        .extracting(Finding::ruleCode)\n                        .containsExactly(\"BLOCK-1\", \"WARN-2\");\n                }),\n                DynamicTest.dynamicTest(\"keeps finding payload attached to its rule\", () -> {\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.evaluate(\n                        List.of(check(\"ALLOW-1\", Severity.ALLOW, \"jurisdiction accepted\")),\n                        new ComplianceContext(\"applicant-9\", \"CH\")));\n                    Finding finding = report.findings().get(0);\n                    assertThat(finding.ruleCode())\n                        .as(\"finding keeps its rule code\")\n                        .isEqualTo(\"ALLOW-1\");\n                    assertThat(finding.severity())\n                        .as(\"finding keeps its severity\")\n                        .isEqualTo(Severity.ALLOW);\n                    assertThat(finding.message())\n                        .as(\"finding keeps its message\")\n                        .isEqualTo(\"jurisdiction accepted\");\n                })));\n\n        DynamicContainer decisions = DynamicContainer.dynamicContainer(\n            \"decision convergence\",\n            Stream.of(\n                DynamicTest.dynamicTest(\"allows when every finding is allow\", () -> {\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.evaluate(\n                        List.of(\n                            check(\"A-1\", Severity.ALLOW, \"ok\"),\n                            check(\"A-2\", Severity.ALLOW, \"also ok\")),\n                        CONTEXT));\n                    assertThat(report.decision())\n                        .as(\"allow-only findings keep the ALLOW decision\")\n                        .isEqualTo(Decision.ALLOW);\n                }),\n                DynamicTest.dynamicTest(\"denies when blocking is followed by warning\", () -> {\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.evaluate(\n                        List.of(\n                            check(\"B-1\", Severity.BLOCKING, \"sanctions hit\"),\n                            check(\"W-1\", Severity.WARNING, \"pep exposure\")),\n                        CONTEXT));\n                    assertThat(report.decision())\n                        .as(\"DENY dominates a later warning instead of being reset to ALLOW\")\n                        .isEqualTo(Decision.DENY);\n                }),\n                DynamicTest.dynamicTest(\"allows when only warnings are present\", () -> {\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.evaluate(\n                        List.of(check(\"W-2\", Severity.WARNING, \"manual review suggested\")),\n                        CONTEXT));\n                    assertThat(report.decision())\n                        .as(\"warning alone does not become blocking\")\n                        .isEqualTo(Decision.ALLOW);\n                })));\n\n        DynamicContainer lifecycle = DynamicContainer.dynamicContainer(\n            \"session lifecycle and failure causes\",\n            Stream.of(\n                DynamicTest.dynamicTest(\"closes session and logs every evaluated rule\", () -> {\n                    ComplianceSession session = new ComplianceSession();\n                    ComplianceReport report = assertDoesNotThrow(() -> PIPELINE.runSession(\n                        session,\n                        List.of(\n                            check(\"S-1\", Severity.ALLOW, \"ok\"),\n                            check(\"S-2\", Severity.WARNING, \"warn\")),\n                        CONTEXT));\n                    assertThat(report.decision())\n                        .as(\"session report keeps warning-only decision ALLOW\")\n                        .isEqualTo(Decision.ALLOW);\n                    assertThat(session.isClosed())\n                        .as(\"session closes after a successful run\")\n                        .isTrue();\n                    assertThat(session.auditLog())\n                        .as(\"audit log records start, evaluated rules and close\")\n                        .containsExactly(\"session-started\", \"checked:S-1\", \"checked:S-2\", \"session-closed\");\n                }),\n                DynamicTest.dynamicTest(\"closes session and preserves deep cause chain on abort\", () -> {\n                    ComplianceSession session = new ComplianceSession();\n                    IllegalArgumentException root = new IllegalArgumentException(\n                        \"invalid payload\", new IOException(\"upstream reset\"));\n                    ComplianceCheckException failure = new ComplianceCheckException(\n                        \"verifier rejected payload\", root);\n                    assertThatThrownBy(() -> PIPELINE.runSession(\n                        session,\n                        List.of(\n                            check(\"OK-1\", Severity.ALLOW, \"ok\"),\n                            throwingCheck(\"BOOM-2\", failure)),\n                        CONTEXT))\n                        .as(\"aborted session surfaces pipeline exception\")\n                        .isInstanceOf(CompliancePipelineException.class)\n                        .hasMessage(\"compliance check failed: BOOM-2\")\n                        .hasCause(failure)\n                        .hasRootCauseMessage(\"upstream reset\");\n                    assertThat(session.isClosed())\n                        .as(\"aborted session is still closed\")\n                        .isTrue();\n                    assertThat(session.auditLog())\n                        .as(\"audit log closes after the failing rule\")\n                        .containsExactly(\"session-started\", \"checked:OK-1\", \"checked:BOOM-2\", \"session-closed\");\n                })));\n\n        List<DynamicNode> groups = List.of(accumulation, decisions, lifecycle);\n        assertThat(groups)\n            .as(\"dynamic compliance tree exposes three scenario containers\")\n            .hasSize(3);\n        return groups.stream();\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "junit_platform_suites",
+    "capabilityTier": "real_classpath_spike",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION"
+    ]
   }
 ]
