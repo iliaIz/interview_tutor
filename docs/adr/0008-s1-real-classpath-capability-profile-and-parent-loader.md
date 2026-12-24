@@ -1,6 +1,6 @@
 ---
 status: accepted
-verification: pending
+verification: verified
 date: 2026-12-24
 ---
 
@@ -103,7 +103,7 @@ Any future heap/flag/timeout change or additional real-classpath bundle (S2b re-
 
 ## Verification & Guardrail
 
-`verification: pending` until the integration and content evidence below is committed and green on remote `ai-verify.yml`:
+`verification: verified` (2026-12-24). All integration and content evidence below is committed on `feat/wave-20-specs-74-79` and green on remote `ai-verify.yml` run `51569833271` on commit `b87a549` (job `159385533118`, 42 steps success; S1 closure T51 #344):
 
 - real-wire tests (`backend/tests/test_sandbox_real_classpath_s1.js`) proving real JUnit 6/AssertJ features impossible on stubs (`@Nested`, `@ParameterizedTest` + `@CsvSource`/`@FieldSource`, `TypedArgumentConverter`/`SimpleArgumentsAggregator`, `@ParameterizedClass`, `@RegisterExtension` ordering + `ExtensionContext.Store` `AutoCloseable` cleanup + AssertJ `SoftAssertions`/`AbstractAssert`), stub-baseline compile failure negative control, stub-class invisibility from S1 child loader, TCCL restore + child-loader release, mutation baseline/explicit/crash/timeout-abort/stillborn attribution, and fail-closed unknown-profile/missing-jars errors;
 - existing stub/legacy tests and golden/authoring gates green (stub path unchanged);
@@ -112,7 +112,9 @@ Any future heap/flag/timeout change or additional real-classpath bundle (S2b re-
 - production envelope unchanged (flags, 2,500 ms timeout, 384 MB/512 PIDs/32 MB tmpfs/offline);
 - remote `ai-verify.yml` green on the feature branch.
 
-ADR-0007 frontmatter remains `verification: pending`; after S1 closure, status flips to `verified` only when the full ADR-0007 evidence list (including S3/U1/U2 and legacy-42 decisions) is satisfied.
+Evidence closure: local workstation gates (Node v24.18.0 / Java 21.0.8) — golden gate 68/68 with baseline equivalence 68/68 matched (`identicalForBaseline:true`), authoring gates 35/35, catalog/evaluation baselines 68/14 with 0 ADDED, starter-integrity 98/98, mutation-challenges 68/292, scanner 68 suites 0 ERROR (55 expected warnings), task-codes/catalog-paths/prompts/stubs/spike-gates green, frontend `test:catalog-contract` (`shards=14, total=68, archetypes=14`), `typecheck:tests`, `build` green. Remote run `51569833271` (job `159385533118`) confirms golden 68/68 (runtime 70.2 s), baseline equivalence 68/68 matched, authoring 35/35 (122.7 s), baselines 68/14, representation proofs all true with latency `0.5969 ms` (2.04 us/mutant <= `0.9012 ms` target, met=true), lossless 292/292, scanner/AST 68 suites / 292 mutants, `verify:spike-gates` 10/10, starter-integrity 98, real-classpath S1 test PASS, pre-flight and frontend checks green. Wave B S1 katas TST-64..TST-68 are delivered in shard `14_l3_wave_b_junit_platform.json` (`#23-#27`). TST-46 starter eviction test was made deterministic in `b87a549` after remote run `51565977662` exposed a completion/eviction race (`starterScore 48/2` vs expected `34/1`); the starter still baseline-passes and kills only `mutant_wc_03_missing_eviction`. Earlier remote failures `51561011657` (stale spike-gate verifier expectation, fixed `cb81dc1`) and `51562073805` (pre-T51 baseline shardCount 13 vs 14) were resolved before the green run. Production envelope, legacy/stub path, legacy 42, Wave A, `#12` (still DEFERRED), S3/U1/U2 remain unchanged.
+
+ADR-0007 frontmatter remains `verification: pending`; its status flips to `verified` only when the full ADR-0007 evidence list (including S3/U1/U2 and legacy-42 decisions) is satisfied.
 
 ## Consequences
 
