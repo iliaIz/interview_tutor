@@ -104,6 +104,10 @@ jobs:
         working-directory: backend
         run: npm run build:s1-runtime
 
+      - name: Build S3 Real-Classpath Runtime (Pinned Jars + Bridge)
+        working-directory: backend
+        run: npm run build:s3-runtime
+
       - name: Build Java Sandbox Runner
         working-directory: backend
         run: npm run build:sandbox
@@ -149,6 +153,7 @@ jobs:
           node tests/test_evaluation_core_counters.js
           node tests/test_sandbox_build_daemon_lifecycle.js
           node tests/test_sandbox_real_classpath_s1.js
+          node tests/test_sandbox_real_classpath_s3.js
           node tests/test_verify_local.js
 
       - name: Run Practice LLD Resilience & Fault-Injection Tests

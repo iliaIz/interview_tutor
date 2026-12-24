@@ -1,5 +1,9 @@
 package com.assessment.sandbox.realclasspath.s1;
 
+import com.assessment.sandbox.realclasspath.common.BridgeCleanup;
+import com.assessment.sandbox.realclasspath.common.BridgeCompiler;
+import com.assessment.sandbox.realclasspath.common.BridgeJson;
+import com.assessment.sandbox.realclasspath.common.BridgeJUnitRunner;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.net.URL;
@@ -18,14 +22,14 @@ import java.util.Set;
  * Boundary contract: JDK types only (String json -> String json).
  */
 public final class S1Bridge {
-    private static final long TEST_TIMEOUT_MS = S1JUnitRunner.DEFAULT_TIMEOUT_MS;
+    private static final long TEST_TIMEOUT_MS = BridgeJUnitRunner.DEFAULT_TIMEOUT_MS;
 
     private S1Bridge() {}
 
     public static synchronized String runVariant(String requestJson) {
         Map<String, Object> request;
         try {
-            Object parsed = S1Json.parse(requestJson);
+            Object parsed = BridgeJson.parse(requestJson);
             if (!(parsed instanceof Map<?, ?> map)) {
                 throw new IllegalArgumentException("Request must be a JSON object");
             }
@@ -36,18 +40,18 @@ public final class S1Bridge {
             return errorJson("REAL_CLASSPATH_REQUEST_INVALID: " + messageOf(t), cleanAudit());
         }
 
-        List<S1Compiler.SourceFile> files = extractFiles(request);
+        List<BridgeCompiler.SourceFile> files = extractFiles(request);
         if (files.isEmpty()) {
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("isCompilable", false);
             response.put("error", "No source files found in payload");
             response.put("runtimeProfile", "s1");
             response.put("cleanupAudit", cleanAudit());
-            return S1Json.stringify(response);
+            return BridgeJson.stringify(response);
         }
 
         Path classesDir = null;
-        S1Compiler.CompileOutcome compile = null;
+        BridgeCompiler.CompileOutcome compile = null;
         List<String> cleanupFailures = new ArrayList<>();
         boolean tcclRestored = true;
         boolean classloaderReleased = true;
@@ -58,31 +62,31 @@ public final class S1Bridge {
         try {
             classesDir = Files.createTempDirectory("s1-");
             String classpath = buildJarClasspath();
-            compile = S1Compiler.compile(files, classesDir, classpath);
+            compile = BridgeCompiler.compile(files, classesDir, classpath);
             if (compile.compilable) {
-                Set<Long> baselineThreads = S1Cleanup.snapshotThreadIds();
+                Set<Long> baselineThreads = BridgeCleanup.snapshotThreadIds();
                 runData = runTestsInChild(compile.classNames, classesDir, cleanupFailures);
                 tcclRestored = runData.tcclRestored;
                 assertjCleaned = runData.assertjCleaned;
                 if (runData.loaderRef != null) {
-                    classloaderReleased = S1Cleanup.awaitClassLoaderReleased(runData.loaderRef);
+                    classloaderReleased = BridgeCleanup.awaitClassLoaderReleased(runData.loaderRef);
                     if (!classloaderReleased) {
                         cleanupFailures.add("classloader-not-released");
                     }
                 }
-                leakedThreads = S1Cleanup.leakedThreadNames(baselineThreads);
+                leakedThreads = BridgeCleanup.leakedThreadNames(baselineThreads);
                 if (!leakedThreads.isEmpty()) {
                     cleanupFailures.add("leaked-threads: " + String.join(",", leakedThreads));
                 }
             } else {
-                String assertjFailure = S1Cleanup.clearAssertjCache(S1Bridge.class.getClassLoader());
+                String assertjFailure = S1AssertjCleanup.clearAssertjCache(S1Bridge.class.getClassLoader());
                 if (assertjFailure != null) cleanupFailures.add(assertjFailure);
                 assertjCleaned = assertjFailure == null;
             }
         } catch (Throwable t) {
             throw new IllegalStateException("S1 bridge execution failure: " + messageOf(t), t);
         } finally {
-            String deleteFailure = S1Cleanup.deleteRecursively(classesDir);
+            String deleteFailure = BridgeCleanup.deleteRecursively(classesDir);
             if (deleteFailure != null) cleanupFailures.add(deleteFailure);
         }
 
@@ -94,7 +98,7 @@ public final class S1Bridge {
             List<Object> errors = new ArrayList<>();
             for (String raw : compile.syntaxErrors) {
                 try {
-                    errors.add(S1Json.parse(raw));
+                    errors.add(BridgeJson.parse(raw));
                 } catch (Throwable ignored) {
                     Map<String, Object> fallback = new LinkedHashMap<>();
                     fallback.put("lineNumber", 1);
@@ -105,10 +109,10 @@ public final class S1Bridge {
             response.put("syntaxErrors", errors);
             response.put("runtimeProfile", "s1");
             response.put("cleanupAudit", audit);
-            return S1Json.stringify(response);
+            return BridgeJson.stringify(response);
         }
 
-        List<S1JUnitRunner.Outcome> outcomes = new ArrayList<>();
+        List<BridgeJUnitRunner.Outcome> outcomes = new ArrayList<>();
         if (runData != null) {
             outcomes.addAll(runData.loadFailures);
             outcomes.addAll(runData.outcomes);
@@ -117,13 +121,13 @@ public final class S1Bridge {
         int passed = 0;
         int failed = 0;
         int aborted = 0;
-        for (S1JUnitRunner.Outcome o : outcomes) {
+        for (BridgeJUnitRunner.Outcome o : outcomes) {
             if ("PASSED".equals(o.status)) passed++;
             else if ("FAILED".equals(o.status)) failed++;
             else if ("ABORTED".equals(o.status)) aborted++;
         }
         if (passed + failed + aborted + skippedCount == 0) {
-            S1JUnitRunner.Outcome synthetic = new S1JUnitRunner.Outcome();
+            BridgeJUnitRunner.Outcome synthetic = new BridgeJUnitRunner.Outcome();
             synthetic.testName = "S1_DISCOVERY";
             synthetic.status = "FAILED";
             synthetic.failureType = "NO_TESTS_DISCOVERED";
@@ -133,7 +137,7 @@ public final class S1Bridge {
         }
 
         List<Object> testResults = new ArrayList<>();
-        for (S1JUnitRunner.Outcome o : outcomes) {
+        for (BridgeJUnitRunner.Outcome o : outcomes) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("testName", o.testName != null ? o.testName : "");
             item.put("status", o.status);
@@ -160,13 +164,13 @@ public final class S1Bridge {
         response.put("concurrencyDiagnostics", concurrency);
         response.put("runtimeProfile", "s1");
         response.put("cleanupAudit", audit);
-        return S1Json.stringify(response);
+        return BridgeJson.stringify(response);
     }
 
     private static final class VariantRun {
         WeakReference<ClassLoader> loaderRef;
-        final List<S1JUnitRunner.Outcome> outcomes = new ArrayList<>();
-        final List<S1JUnitRunner.Outcome> loadFailures = new ArrayList<>();
+        final List<BridgeJUnitRunner.Outcome> outcomes = new ArrayList<>();
+        final List<BridgeJUnitRunner.Outcome> loadFailures = new ArrayList<>();
         int skippedCount;
         long executionMs;
         boolean tcclRestored = true;
@@ -179,7 +183,7 @@ public final class S1Bridge {
         List<String> cleanupFailures
     ) throws IOException {
         VariantRun out = new VariantRun();
-        S1JUnitRunner runner = new S1JUnitRunner(TEST_TIMEOUT_MS);
+        BridgeJUnitRunner runner = new BridgeJUnitRunner(TEST_TIMEOUT_MS, "s1-watchdog", "S1_TIMEOUT");
         S1ClassLoader loader = S1ClassLoader.create(classesDir, S1Bridge.class.getClassLoader());
         out.loaderRef = new WeakReference<>(loader);
         ClassLoader originalTccl = Thread.currentThread().getContextClassLoader();
@@ -194,18 +198,18 @@ public final class S1Bridge {
                     Class<?> cls = Class.forName(className, false, loader);
                     testClasses.add(cls);
                 } catch (Throwable t) {
-                    S1JUnitRunner.Outcome failure = new S1JUnitRunner.Outcome();
+                    BridgeJUnitRunner.Outcome failure = new BridgeJUnitRunner.Outcome();
                     failure.testName = "S1_LOAD_ERROR";
                     failure.status = "FAILED";
                     failure.failureType = t.getClass().getSimpleName() != null && !t.getClass().getSimpleName().isBlank()
                         ? t.getClass().getSimpleName() : t.getClass().getName();
-                    failure.failureReason = S1JUnitRunner.sanitize(
+                    failure.failureReason = BridgeJUnitRunner.sanitize(
                         className + ": " + (t.getMessage() != null ? t.getMessage() : failure.failureType));
                     out.loadFailures.add(failure);
                 }
             }
             if (!testClasses.isEmpty()) {
-                S1JUnitRunner.RunResult result = runner.run(testClasses);
+                BridgeJUnitRunner.RunResult result = runner.run(testClasses);
                 out.outcomes.addAll(result.outcomes);
                 out.skippedCount = result.skippedCount;
             }
@@ -214,7 +218,7 @@ public final class S1Bridge {
             Thread.currentThread().setContextClassLoader(originalTccl);
             out.tcclRestored = Thread.currentThread().getContextClassLoader() == originalTccl;
             if (!out.tcclRestored) cleanupFailures.add("tccl-not-restored");
-            String assertjFailure = S1Cleanup.clearAssertjCache(S1Bridge.class.getClassLoader());
+            String assertjFailure = S1AssertjCleanup.clearAssertjCache(S1Bridge.class.getClassLoader());
             if (assertjFailure != null) cleanupFailures.add(assertjFailure);
             out.assertjCleaned = assertjFailure == null;
             String watchdogFailure = runner.shutdownWithAudit();
@@ -222,15 +226,15 @@ public final class S1Bridge {
             try {
                 loader.close();
             } catch (IOException e) {
-                cleanupFailures.add("classloader-close: " + S1JUnitRunner.sanitize(
+                cleanupFailures.add("classloader-close: " + BridgeJUnitRunner.sanitize(
                     e.getMessage() != null ? e.getMessage() : e.toString()));
             }
         }
         return out;
     }
 
-    private static List<S1Compiler.SourceFile> extractFiles(Map<String, Object> request) {
-        List<S1Compiler.SourceFile> files = new ArrayList<>();
+    private static List<BridgeCompiler.SourceFile> extractFiles(Map<String, Object> request) {
+        List<BridgeCompiler.SourceFile> files = new ArrayList<>();
         Object rawFiles = request.get("files");
         if (!(rawFiles instanceof List<?> list)) return files;
         for (Object item : list) {
@@ -239,7 +243,7 @@ public final class S1Bridge {
             Object contentValue = map.get("content");
             if (!(pathValue instanceof String path) || !(contentValue instanceof String content)) continue;
             if (!path.endsWith(".java")) continue;
-            files.add(new S1Compiler.SourceFile(path, content));
+            files.add(new BridgeCompiler.SourceFile(path, content));
         }
         return files;
     }
@@ -290,7 +294,7 @@ public final class S1Bridge {
         response.put("error", error);
         response.put("runtimeProfile", "s1");
         response.put("cleanupAudit", audit);
-        return S1Json.stringify(response);
+        return BridgeJson.stringify(response);
     }
 
     private static String messageOf(Throwable t) {

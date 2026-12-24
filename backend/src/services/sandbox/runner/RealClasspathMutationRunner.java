@@ -7,37 +7,52 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * S1 mutation pipeline: baseline + every mutant run sequentially in fresh disposable child
- * loaders through the S1 bridge. Attribution and JSON contracts mirror MutationPipelineRunner.
+ * Profile-aware real-classpath mutation pipeline (Spec 79 T52):
+ * baseline + every mutant run sequentially in fresh disposable child loaders through the
+ * selected profile bridge (s1/s3). Attribution and JSON contracts mirror MutationPipelineRunner.
  */
-final class S1MutationRunner {
-    private static final String CLEAN_AUDIT =
+final class RealClasspathMutationRunner {
+    private static final String S1_CLEAN_AUDIT =
         "{\"classloaderReleased\":true,\"tcclRestored\":true,\"leakedThreads\":[],\"cleanupFailures\":[],\"assertjCleaned\":true}";
+    private static final String S3_CLEAN_AUDIT =
+        "{\"classloaderReleased\":true,\"tcclRestored\":true,\"leakedThreads\":[],\"cleanupFailures\":[],\"cachesCleared\":true}";
     private static final String PATCH_FORMAT_INVALID = "PATCH_FORMAT_INVALID";
 
-    private S1MutationRunner() {}
+    private RealClasspathMutationRunner() {}
 
-    static String execute(String inputJson, List<CompilerService.MutantSpec> mutants) {
+    private static String cleanAudit(String profileId) {
+        return "s3".equals(profileId) ? S3_CLEAN_AUDIT : S1_CLEAN_AUDIT;
+    }
+
+    private static String cleanupCode(String profileId) {
+        return "s3".equals(profileId) ? "S3_CLEANUP_FAILED" : "S1_CLEANUP_FAILED";
+    }
+
+    static String execute(String profileId, String inputJson, List<CompilerService.MutantSpec> mutants) {
         long startTime = System.currentTimeMillis();
+        String cleanAudit = cleanAudit(profileId);
+        String cleanupCode = cleanupCode(profileId);
         for (CompilerService.MutantSpec mutant : mutants) {
             if (mutant.formatError != null) {
-                return patchFormatErrorJson(mutant.formatError, mutants.size());
+                return patchFormatErrorJson(profileId, cleanAudit, mutant.formatError, mutants.size());
             }
         }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         String challengeMode = SandboxJsonCodec.extractTopLevelString(inputJson, "challengeMode");
-        String baselineRequest = buildVariantRequest(sources);
+        String baselineRequest = buildVariantRequest(profileId, sources);
 
-        S1Runtime.VariantCallResult baselineCall = S1Runtime.callBridge(baselineRequest);
+        RealClasspathRuntime.VariantCallResult baselineCall =
+            RealClasspathRuntime.callBridge(profileId, baselineRequest);
         if (baselineCall.errorCode != null) {
-            return S1Runtime.profileErrorJson(inputJson, baselineCall.errorCode, baselineCall.errorMessage);
+            return RealClasspathRuntime.profileErrorJson(
+                profileId, inputJson, baselineCall.errorCode, baselineCall.errorMessage);
         }
         String baselineResponse = baselineCall.responseJson;
-        String baselineAudit = S1Runtime.extractAuditJson(baselineResponse);
-        List<String> baselineCleanup = S1Runtime.extractCleanupFailures(baselineResponse);
+        String baselineAudit = RealClasspathRuntime.extractAuditJson(baselineResponse);
+        List<String> baselineCleanup = RealClasspathRuntime.extractCleanupFailures(baselineResponse);
         if (!baselineCleanup.isEmpty()) {
-            return S1Runtime.cleanupFailedMutationJson(
-                mutants.size(), "S1_CLEANUP_FAILED: " + String.join("; ", baselineCleanup),
+            return RealClasspathRuntime.cleanupFailedMutationJson(
+                profileId, mutants.size(), cleanupCode + ": " + String.join("; ", baselineCleanup),
                 baselineAudit, null, System.currentTimeMillis() - startTime);
         }
 
@@ -58,11 +73,11 @@ final class S1MutationRunner {
                     + "\"crashKills\":0,\"timedOutCount\":0,\"abortedCount\":0,\"mutationScore\":0.0,"
                     + "\"baselineExecutedTestCount\":%d,\"baselineSkippedCount\":%d,\"baselineAbortedCount\":%d,"
                     + "\"killMatrix\":{},\"executionTimeMs\":%d,\"mutantResults\":[],"
-                    + "\"runtimeProfile\":\"s1\",\"cleanupAudit\":%s}",
+                    + "\"runtimeProfile\":\"%s\",\"cleanupAudit\":%s}",
                 SandboxJsonCodec.escapeJson(err), mutants.size(), mutants.size(),
                 baseline.executedTestCount, baseline.skippedCount, baseline.abortedCount,
-                System.currentTimeMillis() - startTime,
-                baselineAudit != null ? baselineAudit : CLEAN_AUDIT);
+                System.currentTimeMillis() - startTime, profileId,
+                baselineAudit != null ? baselineAudit : cleanAudit);
         }
 
         List<MutationPipelineRunner.EvaluatedMutant> evaluated = new ArrayList<>();
@@ -77,16 +92,18 @@ final class S1MutationRunner {
                 evaluated.add(em);
                 continue;
             }
-            String mutantRequest = buildVariantRequest(applied.mutatedSources);
-            S1Runtime.VariantCallResult call = S1Runtime.callBridge(mutantRequest);
+            String mutantRequest = buildVariantRequest(profileId, applied.mutatedSources);
+            RealClasspathRuntime.VariantCallResult call =
+                RealClasspathRuntime.callBridge(profileId, mutantRequest);
             if (call.errorCode != null) {
-                return S1Runtime.profileErrorJson(inputJson, call.errorCode, call.errorMessage);
+                return RealClasspathRuntime.profileErrorJson(
+                    profileId, inputJson, call.errorCode, call.errorMessage);
             }
-            String mutantAudit = S1Runtime.extractAuditJson(call.responseJson);
-            List<String> cleanup = S1Runtime.extractCleanupFailures(call.responseJson);
+            String mutantAudit = RealClasspathRuntime.extractAuditJson(call.responseJson);
+            List<String> cleanup = RealClasspathRuntime.extractCleanupFailures(call.responseJson);
             if (!cleanup.isEmpty()) {
-                return S1Runtime.cleanupFailedMutationJson(
-                    mutants.size(), "S1_CLEANUP_FAILED: " + String.join("; ", cleanup),
+                return RealClasspathRuntime.cleanupFailedMutationJson(
+                    profileId, mutants.size(), cleanupCode + ": " + String.join("; ", cleanup),
                     mutantAudit, null, System.currentTimeMillis() - startTime);
             }
             ParsedVariant mutantRun = ParsedVariant.parse(call.responseJson);
@@ -143,11 +160,13 @@ final class S1MutationRunner {
         String resultJson = MutationPipelineRunner.formatResultJson(
             mutants.size(), evaluated, System.currentTimeMillis() - startTime, baselineForFormat);
         return resultJson.substring(0, resultJson.length() - 1)
-            + ",\"runtimeProfile\":\"s1\",\"cleanupAudit\":"
-            + (baselineAudit != null ? baselineAudit : CLEAN_AUDIT) + "}";
+            + ",\"runtimeProfile\":\"" + profileId + "\",\"cleanupAudit\":"
+            + (baselineAudit != null ? baselineAudit : cleanAudit) + "}";
     }
 
-    private static String patchFormatErrorJson(String formatError, int totalMutants) {
+    private static String patchFormatErrorJson(
+        String profileId, String cleanAudit, String formatError, int totalMutants
+    ) {
         return "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\""
             + SandboxJsonCodec.escapeJson(formatError)
             + "\",\"errorCode\":\"" + PATCH_FORMAT_INVALID + "\",\"totalMutants\":" + totalMutants
@@ -155,10 +174,10 @@ final class S1MutationRunner {
             + ",\"stillbornCount\":0,\"explicitKills\":0,\"crashKills\":0,"
             + "\"timedOutCount\":0,\"abortedCount\":0,\"mutationScore\":0.0,"
             + "\"killMatrix\":{},\"executionTimeMs\":0,\"mutantResults\":[],"
-            + "\"runtimeProfile\":\"s1\",\"cleanupAudit\":" + CLEAN_AUDIT + "}";
+            + "\"runtimeProfile\":\"" + profileId + "\",\"cleanupAudit\":" + cleanAudit + "}";
     }
 
-    private static String buildVariantRequest(Map<String, String> sources) {
+    private static String buildVariantRequest(String profileId, Map<String, String> sources) {
         StringBuilder sb = new StringBuilder("{\"files\":[");
         boolean first = true;
         for (Map.Entry<String, String> entry : sources.entrySet()) {
@@ -169,7 +188,7 @@ final class S1MutationRunner {
                 .append("\",\"content\":\"").append(SandboxJsonCodec.escapeJson(entry.getValue()))
                 .append("\"}");
         }
-        sb.append("],\"capabilityProfile\":\"s1\"}");
+        sb.append("],\"capabilityProfile\":\"").append(profileId).append("\"}");
         return sb.toString();
     }
 

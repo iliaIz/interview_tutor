@@ -68,4 +68,7 @@ vps_info.md
 /audio/
 ds_reports/
 test-results/
+bin-s3-libs/
+bin-s3-bridge/
+bin-s3-bridge.staging-*/
 playwright-report/

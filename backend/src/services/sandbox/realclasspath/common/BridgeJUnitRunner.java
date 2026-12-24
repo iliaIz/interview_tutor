@@ -1,4 +1,4 @@
-package com.assessment.sandbox.realclasspath.s1;
+package com.assessment.sandbox.realclasspath.common;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,26 +30,26 @@ import org.junit.platform.launcher.core.LauncherFactory;
  * direct selectClass discovery, CancellationToken wired to a 2500ms watchdog and fail-fast,
  * junit.platform.execution.memory.cleanup.enabled=true.
  */
-final class S1JUnitRunner implements AutoCloseable {
+public final class BridgeJUnitRunner implements AutoCloseable {
 
-    static final long DEFAULT_TIMEOUT_MS = 2500L;
-    static final String TIMEOUT_MESSAGE =
+    public static final long DEFAULT_TIMEOUT_MS = 2500L;
+    public static final String TIMEOUT_MESSAGE =
         "Превышен лимит времени выполнения (2500ms) / Execution timeout (2500ms)";
-    static final String TIMEOUT_TYPE = "TIMEOUT";
+    public static final String TIMEOUT_TYPE = "TIMEOUT";
 
-    static final class Outcome {
-        String uniqueId;
-        String testName;
-        String status;
-        String failureReason;
-        String failureType;
-        long durationMs;
+    public static final class Outcome {
+        public String uniqueId;
+        public String testName;
+        public String status;
+        public String failureReason;
+        public String failureType;
+        public long durationMs;
     }
 
-    static final class RunResult {
-        final List<Outcome> outcomes = new ArrayList<>();
-        int skippedCount;
-        boolean timedOut;
+    public static final class RunResult {
+        public final List<Outcome> outcomes = new ArrayList<>();
+        public int skippedCount;
+        public boolean timedOut;
 
         int passedCount() {
             int n = 0;
@@ -73,9 +73,11 @@ final class S1JUnitRunner implements AutoCloseable {
     private final Launcher launcher;
     private final ScheduledThreadPoolExecutor watchdogExecutor;
     private final long timeoutMs;
+    private final String timeoutLabel;
 
-    S1JUnitRunner(long timeoutMs) {
+    public BridgeJUnitRunner(long timeoutMs, String watchdogThreadName, String timeoutLabel) {
         this.timeoutMs = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+        this.timeoutLabel = timeoutLabel != null ? timeoutLabel : "TIMEOUT";
         LauncherConfig config = LauncherConfig.builder()
             .enableTestEngineAutoRegistration(false)
             .enableLauncherSessionListenerAutoRegistration(false)
@@ -86,7 +88,7 @@ final class S1JUnitRunner implements AutoCloseable {
             .build();
         this.launcher = LauncherFactory.create(config);
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, r -> {
-            Thread t = new Thread(r, "s1-watchdog");
+            Thread t = new Thread(r, watchdogThreadName);
             t.setDaemon(true);
             return t;
         });
@@ -95,7 +97,7 @@ final class S1JUnitRunner implements AutoCloseable {
         this.watchdogExecutor = executor;
     }
 
-    RunResult run(List<Class<?>> testClasses) {
+    public RunResult run(List<Class<?>> testClasses) {
         RunResult aggregate = new RunResult();
         for (Class<?> cls : testClasses) {
             if (aggregate.failedCount() > 0) break;
@@ -218,7 +220,7 @@ final class S1JUnitRunner implements AutoCloseable {
         }
         if (timeoutId != null && !attributed) {
             Outcome synthetic = new Outcome();
-            synthetic.testName = timedOutDisplayName.get() != null ? timedOutDisplayName.get() : "S1_TIMEOUT";
+            synthetic.testName = timedOutDisplayName.get() != null ? timedOutDisplayName.get() : timeoutLabel;
             synthetic.status = "FAILED";
             synthetic.failureType = TIMEOUT_TYPE;
             synthetic.failureReason = TIMEOUT_MESSAGE;
@@ -228,7 +230,7 @@ final class S1JUnitRunner implements AutoCloseable {
         }
         if (watchdogFired.get() && !attributed && outcomes.isEmpty() && skipped.get() > 0) {
             Outcome synthetic = new Outcome();
-            synthetic.testName = "S1_TIMEOUT";
+            synthetic.testName = timeoutLabel;
             synthetic.status = "FAILED";
             synthetic.failureType = TIMEOUT_TYPE;
             synthetic.failureReason = TIMEOUT_MESSAGE;
@@ -313,12 +315,12 @@ final class S1JUnitRunner implements AutoCloseable {
         return name == null || name.isBlank() ? error.getClass().getName() : name;
     }
 
-    static String sanitize(String msg) {
+    public static String sanitize(String msg) {
         return msg.replace("\"", "'").replace("\n", " ").replace("\r", " ");
     }
 
     /** Stops the watchdog executor; returns a cleanup failure code or null on clean shutdown. */
-    String shutdownWithAudit() {
+    public String shutdownWithAudit() {
         watchdogExecutor.shutdownNow();
         try {
             if (!watchdogExecutor.awaitTermination(5, TimeUnit.SECONDS)) {

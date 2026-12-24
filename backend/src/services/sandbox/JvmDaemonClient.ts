@@ -10,7 +10,7 @@ import {
   resolveBuildPaths
 } from './SandboxBuildManifest';
 import { sendDaemonRequest, probeTcpPort } from './SandboxDaemonSocket';
-import { resolveS1Env } from './SandboxS1Runtime';
+import { resolveRealClasspathEnv } from './SandboxRealClasspathRuntime';
 import {
   ensureLocalDaemon,
   getDaemonPidFilePath,
@@ -164,7 +164,7 @@ export class JvmDaemonClient {
         {
           timeout: timeoutMs,
           maxBuffer: 10 * 1024 * 1024,
-          env: resolveS1Env(path.dirname(this.binPath))
+          env: resolveRealClasspathEnv(path.dirname(this.binPath))
         },
         (error, stdout, stderr) => {
           try {

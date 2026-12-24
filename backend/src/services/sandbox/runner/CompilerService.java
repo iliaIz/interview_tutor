@@ -176,9 +176,9 @@ public class CompilerService {
         if ("applyMutantPatch".equals(operation)) {
             return MutantPatchDecoder.executeDecodeOperation(inputJson);
         }
-        String s1Response = S1Runtime.handleIfS1(inputJson);
-        if (s1Response != null) {
-            return s1Response;
+        String realClasspathResponse = RealClasspathRuntime.handleIfRealClasspath(inputJson);
+        if (realClasspathResponse != null) {
+            return realClasspathResponse;
         }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         if (sources.isEmpty()) {

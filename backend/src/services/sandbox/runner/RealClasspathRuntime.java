@@ -2,6 +2,7 @@ package com.assessment.sandbox;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -11,28 +12,83 @@ import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Capability-scoped S1 real-classpath routing for the resident daemon.
+ * Profile-aware real-classpath routing for the resident daemon (Spec 79 T52).
+ * Profiles s1/s3 own disjoint lazy resident loaders over their pinned jars + bridge.
  * Legacy requests (no profile keys and no real_classpath_spike tier) return null and stay
- * byte-identical on the stub path. S1 requests are fail-closed: no silent stub fallback.
+ * byte-identical on the stub path. Real-classpath requests are fail-closed: no silent stub fallback.
  */
-final class S1Runtime {
-    private static final String DEFAULT_LIBS_DIR = "/app/lib/real-classpath/s1";
-    private static final String DEFAULT_BRIDGE_DIR = "/app/s1-bridge";
-    private static final String LOCK_FILENAME = "s1-jars.lock.json";
-    private static final String BRIDGE_CLASS_RESOURCE = "com/assessment/sandbox/realclasspath/s1/S1Bridge.class";
+final class RealClasspathRuntime {
     private static final String PROFILE_UNKNOWN = "REAL_CLASSPATH_PROFILE_UNKNOWN";
     private static final String LIBS_UNAVAILABLE = "REAL_CLASSPATH_LIBS_UNAVAILABLE";
     private static final String EXECUTION_ERROR = "REAL_CLASSPATH_EXECUTION_ERROR";
-    private static final String CLEANUP_FAILED = "S1_CLEANUP_FAILED";
     private static final String NON_STRING = "\u0000NON_STRING";
+    private static final String S1 = "s1";
+    private static final String S3 = "s3";
 
-    private S1Runtime() {}
+    private RealClasspathRuntime() {}
 
-    private static boolean initialized;
-    private static String initError;
-    private static Method runVariantMethod;
+    private static final class Profile {
+        final String id;
+        final String label;
+        final String envLibs;
+        final String envBridge;
+        final String defaultLibs;
+        final String defaultBridge;
+        final String lockFilename;
+        final String bridgeClassResource;
+        final String bridgeClassName;
+        final String cleanupFailedCode;
+        final String manifestSha256;
+        final int jarCount;
+        boolean initialized;
+        String initError;
+        Method runVariantMethod;
+
+        Profile(
+            String id, String label, String envLibs, String envBridge,
+            String defaultLibs, String defaultBridge, String lockFilename,
+            String bridgeClassResource, String bridgeClassName, String cleanupFailedCode,
+            String manifestSha256, int jarCount
+        ) {
+            this.id = id;
+            this.label = label;
+            this.envLibs = envLibs;
+            this.envBridge = envBridge;
+            this.defaultLibs = defaultLibs;
+            this.defaultBridge = defaultBridge;
+            this.lockFilename = lockFilename;
+            this.bridgeClassResource = bridgeClassResource;
+            this.bridgeClassName = bridgeClassName;
+            this.cleanupFailedCode = cleanupFailedCode;
+            this.manifestSha256 = manifestSha256;
+            this.jarCount = jarCount;
+        }
+    }
+
+    private static final Profile PROFILE_S1 = new Profile(
+        S1, "S1",
+        "SANDBOX_S1_LIBS_DIR", "SANDBOX_S1_BRIDGE_DIR",
+        "/app/lib/real-classpath/s1", "/app/s1-bridge",
+        "s1-jars.lock.json",
+        "com/assessment/sandbox/realclasspath/s1/S1Bridge.class",
+        "com.assessment.sandbox.realclasspath.s1.S1Bridge",
+        "S1_CLEANUP_FAILED",
+        S1PinnedManifest.MANIFEST_SHA256, S1PinnedManifest.JAR_COUNT
+    );
+
+    private static final Profile PROFILE_S3 = new Profile(
+        S3, "S3",
+        "SANDBOX_S3_LIBS_DIR", "SANDBOX_S3_BRIDGE_DIR",
+        "/app/lib/real-classpath/s3", "/app/s3-bridge",
+        "s3-jars.lock.json",
+        "com/assessment/sandbox/realclasspath/s3/S3Bridge.class",
+        "com.assessment.sandbox.realclasspath.s3.S3Bridge",
+        "S3_CLEANUP_FAILED",
+        S3PinnedManifest.MANIFEST_SHA256, S3PinnedManifest.JAR_COUNT
+    );
 
     static final class VariantCallResult {
         final String responseJson;
@@ -54,31 +110,47 @@ final class S1Runtime {
         }
     }
 
-    static String handleIfS1(String inputJson) {
+    private static Profile profileOrDefault(String profileId) {
+        return S3.equals(profileId) ? PROFILE_S3 : PROFILE_S1;
+    }
+
+    static String handleIfRealClasspath(String inputJson) {
         boolean profileKeyPresent = false;
-        boolean explicitS1 = false;
+        String resolved = null;
         String badDetail = null;
         for (String key : new String[]{"capabilityProfile", "runtimeProfile"}) {
             int idx = SandboxJsonCodec.findObjectKeyValueStart(inputJson, key);
             if (idx == -1) continue;
             profileKeyPresent = true;
             String value = readJsonStringStrict(inputJson, key, idx);
-            if ("s1".equals(value)) {
-                explicitS1 = true;
+            if (S1.equals(value) || S3.equals(value)) {
+                if (resolved == null) {
+                    resolved = value;
+                } else if (!resolved.equals(value) && badDetail == null) {
+                    badDetail = key + "='" + value + "' conflicts with other profile key";
+                }
             } else if (badDetail == null) {
                 badDetail = key + "=" + (NON_STRING.equals(value) ? "<non-string>" : (value == null ? "null" : "'" + value + "'"));
             }
         }
         if (profileKeyPresent) {
-            if (badDetail != null || !explicitS1) {
-                return profileErrorJson(inputJson, PROFILE_UNKNOWN,
+            if (badDetail != null || resolved == null) {
+                return profileErrorJson(S1, inputJson, PROFILE_UNKNOWN,
                     "Unsupported or missing capability profile (" + (badDetail != null ? badDetail : "empty") + "); only 's1' is supported");
             }
-            return executeS1(inputJson);
+            return execute(resolved, inputJson);
         }
         String capabilityTier = SandboxJsonCodec.extractTopLevelString(inputJson, "capabilityTier");
         if ("real_classpath_spike".equals(capabilityTier)) {
-            return executeS1(inputJson);
+            String archetype = SandboxJsonCodec.extractTopLevelString(inputJson, "archetype");
+            if ("boundary_slices".equals(archetype)) {
+                return execute(S3, inputJson);
+            }
+            if (archetype != null && !archetype.isBlank() && !"junit_platform_suites".equals(archetype)) {
+                return profileErrorJson(S1, inputJson, PROFILE_UNKNOWN,
+                    "Unsupported or missing capability profile (archetype='" + archetype + "'); only 's1' is supported");
+            }
+            return execute(S1, inputJson);
         }
         return null;
     }
@@ -90,33 +162,34 @@ final class S1Runtime {
         return SandboxJsonCodec.unescapeJson(raw);
     }
 
-    private static String executeS1(String inputJson) {
+    private static String execute(String profileId, String inputJson) {
         List<CompilerService.MutantSpec> mutants = MutantJsonParser.parseMutantsFromJson(inputJson);
         if (!mutants.isEmpty()) {
-            return S1MutationRunner.execute(inputJson, mutants);
+            return RealClasspathMutationRunner.execute(profileId, inputJson, mutants);
         }
-        return executeSingleVariant(inputJson);
+        return executeSingleVariant(profileId, inputJson);
     }
 
-    private static String executeSingleVariant(String inputJson) {
-        VariantCallResult call = callBridge(inputJson);
+    private static String executeSingleVariant(String profileId, String inputJson) {
+        VariantCallResult call = callBridge(profileId, inputJson);
         if (call.errorCode != null) {
-            return profileErrorJson(inputJson, call.errorCode, call.errorMessage);
+            return profileErrorJson(profileId, inputJson, call.errorCode, call.errorMessage);
         }
-        String cleanupFailureJson = failClosedCleanupNonMutation(call.responseJson, inputJson);
+        String cleanupFailureJson = failClosedCleanupNonMutation(profileId, call.responseJson, inputJson);
         if (cleanupFailureJson != null) return cleanupFailureJson;
         return call.responseJson;
     }
 
-    static synchronized VariantCallResult callBridge(String requestJson) {
-        ensureInitialized();
-        if (initError != null) {
-            return VariantCallResult.fail(LIBS_UNAVAILABLE, initError);
+    static synchronized VariantCallResult callBridge(String profileId, String requestJson) {
+        Profile profile = profileOrDefault(profileId);
+        ensureInitialized(profile);
+        if (profile.initError != null) {
+            return VariantCallResult.fail(LIBS_UNAVAILABLE, profile.initError);
         }
         try {
-            Object result = runVariantMethod.invoke(null, requestJson);
+            Object result = profile.runVariantMethod.invoke(null, requestJson);
             if (!(result instanceof String json)) {
-                return VariantCallResult.fail(EXECUTION_ERROR, "S1 bridge returned non-string response");
+                return VariantCallResult.fail(EXECUTION_ERROR, profile.label + " bridge returned non-string response");
             }
             return VariantCallResult.ok(json);
         } catch (InvocationTargetException e) {
@@ -127,26 +200,28 @@ final class S1Runtime {
         }
     }
 
-    private static synchronized void ensureInitialized() {
-        if (initialized) return;
-        initialized = true;
+    private static void ensureInitialized(Profile profile) {
+        if (profile.initialized) return;
+        profile.initialized = true;
         try {
-            String libsDir = envOrDefault("SANDBOX_S1_LIBS_DIR", DEFAULT_LIBS_DIR);
-            String bridgeDir = envOrDefault("SANDBOX_S1_BRIDGE_DIR", DEFAULT_BRIDGE_DIR);
-            Path lockPath = Paths.get(libsDir, LOCK_FILENAME);
+            String libsDir = envOrDefault(profile.envLibs, profile.defaultLibs);
+            String bridgeDir = envOrDefault(profile.envBridge, profile.defaultBridge);
+            Path lockPath = Paths.get(libsDir, profile.lockFilename);
             if (!Files.isRegularFile(lockPath)) {
-                initError = "Missing S1 manifest lock " + lockPath;
+                profile.initError = "Missing " + profile.label + " manifest lock " + lockPath;
                 return;
             }
             String lockText = normalizeLf(Files.readString(lockPath, StandardCharsets.UTF_8));
             String lockSha = sha256Hex(lockText.getBytes(StandardCharsets.UTF_8));
-            if (!S1PinnedManifest.MANIFEST_SHA256.equals(lockSha)) {
-                initError = "S1 manifest lock SHA mismatch (expected " + S1PinnedManifest.MANIFEST_SHA256 + ", got " + lockSha + ")";
+            if (!profile.manifestSha256.equals(lockSha)) {
+                profile.initError = profile.label + " manifest lock SHA mismatch (expected "
+                    + profile.manifestSha256 + ", got " + lockSha + ")";
                 return;
             }
             List<String> jarObjects = SandboxJsonCodec.extractJsonArrayObjects(lockText, "jars");
-            if (jarObjects.size() != S1PinnedManifest.JAR_COUNT) {
-                initError = "S1 manifest declares " + jarObjects.size() + " jars, expected " + S1PinnedManifest.JAR_COUNT;
+            if (jarObjects.size() != profile.jarCount) {
+                profile.initError = profile.label + " manifest declares " + jarObjects.size()
+                    + " jars, expected " + profile.jarCount;
                 return;
             }
             List<URL> urls = new ArrayList<>();
@@ -154,42 +229,40 @@ final class S1Runtime {
                 String fileName = SandboxJsonCodec.extractTopLevelString(obj, "fileName");
                 String expectedSha = SandboxJsonCodec.extractTopLevelString(obj, "sha256");
                 if (fileName == null || expectedSha == null) {
-                    initError = "S1 manifest entry missing fileName/sha256";
+                    profile.initError = profile.label + " manifest entry missing fileName/sha256";
                     return;
                 }
                 Path jarPath = Paths.get(libsDir, fileName);
                 if (!Files.isRegularFile(jarPath)) {
-                    initError = "Missing pinned jar " + jarPath;
+                    profile.initError = "Missing pinned jar " + jarPath;
                     return;
                 }
                 String actualSha = sha256Hex(Files.readAllBytes(jarPath));
                 if (!expectedSha.equals(actualSha)) {
-                    initError = "SHA-256 mismatch for " + fileName;
+                    profile.initError = "SHA-256 mismatch for " + fileName;
                     return;
                 }
                 urls.add(jarPath.toUri().toURL());
             }
             Path bridgePath = Paths.get(bridgeDir);
-            Path bridgeClass = bridgePath.resolve(BRIDGE_CLASS_RESOURCE);
+            Path bridgeClass = bridgePath.resolve(profile.bridgeClassResource);
             if (!Files.isRegularFile(bridgeClass)) {
-                initError = "Missing S1 bridge class " + bridgeClass;
+                profile.initError = "Missing " + profile.label + " bridge class " + bridgeClass;
                 return;
             }
             urls.add(bridgePath.toUri().toURL());
             URLClassLoader residentLoader = new URLClassLoader(
                 urls.toArray(new URL[0]), ClassLoader.getPlatformClassLoader()
             );
-            Class<?> bridgeClassType = Class.forName(
-                "com.assessment.sandbox.realclasspath.s1.S1Bridge", true, residentLoader
-            );
+            Class<?> bridgeClassType = Class.forName(profile.bridgeClassName, true, residentLoader);
             Method method = bridgeClassType.getMethod("runVariant", String.class);
-            if (!java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
-                initError = "S1 bridge entrypoint is not static";
+            if (!Modifier.isStatic(method.getModifiers())) {
+                profile.initError = profile.label + " bridge entrypoint is not static";
                 return;
             }
-            runVariantMethod = method;
+            profile.runVariantMethod = method;
         } catch (Throwable t) {
-            initError = messageOf(t);
+            profile.initError = messageOf(t);
         }
     }
 
@@ -221,47 +294,50 @@ final class S1Runtime {
         return failures != null ? failures : new ArrayList<>();
     }
 
-    private static String failClosedCleanupNonMutation(String responseJson, String inputJson) {
+    private static String failClosedCleanupNonMutation(String profileId, String responseJson, String inputJson) {
         List<String> failures = extractCleanupFailures(responseJson);
         if (failures.isEmpty()) return null;
         String audit = extractAuditJson(responseJson);
+        String code = profileOrDefault(profileId).cleanupFailedCode;
         return "{\"isCompilable\":false,\"compilationTimeMs\":0,\"syntaxErrors\":[],\"error\":\""
-            + SandboxJsonCodec.escapeJson(CLEANUP_FAILED + ": " + String.join("; ", failures))
-            + "\",\"errorCode\":\"" + CLEANUP_FAILED + "\",\"runtimeProfile\":\"s1\",\"cleanupAudit\":" + audit + "}";
+            + SandboxJsonCodec.escapeJson(code + ": " + String.join("; ", failures))
+            + "\",\"errorCode\":\"" + code + "\",\"runtimeProfile\":\"" + profileId
+            + "\",\"cleanupAudit\":" + audit + "}";
     }
 
     static String cleanupFailedMutationJson(
+        String profileId,
         int totalMutants,
         String failuresJoined,
         String auditJson,
         String errorCodeOverride,
         long executionTimeMs
     ) {
-        String code = errorCodeOverride != null ? errorCodeOverride : CLEANUP_FAILED;
-        return String.format(java.util.Locale.US,
+        String code = errorCodeOverride != null ? errorCodeOverride : profileOrDefault(profileId).cleanupFailedCode;
+        return String.format(Locale.US,
             "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"errorCode\":\"%s\","
                 + "\"totalMutants\":%d,\"validMutants\":0,\"killedCount\":0,\"survivedCount\":%d,"
                 + "\"stillbornCount\":0,\"explicitKills\":0,\"crashKills\":0,\"timedOutCount\":0,\"abortedCount\":0,"
                 + "\"mutationScore\":0.0,\"killMatrix\":{},\"executionTimeMs\":%d,\"mutantResults\":[],"
-                + "\"runtimeProfile\":\"s1\",\"cleanupAudit\":%s}",
+                + "\"runtimeProfile\":\"%s\",\"cleanupAudit\":%s}",
             SandboxJsonCodec.escapeJson(failuresJoined), code, totalMutants, totalMutants,
-            executionTimeMs, auditJson);
+            executionTimeMs, profileId, auditJson);
     }
 
-    static String profileErrorJson(String inputJson, String errorCode, String detail) {
+    static String profileErrorJson(String profileId, String inputJson, String errorCode, String detail) {
         String escaped = SandboxJsonCodec.escapeJson(errorCode + ": " + (detail != null ? detail : "error"));
         int totalMutants = MutantJsonParser.parseMutantsFromJson(inputJson).size();
         if (totalMutants > 0) {
-            return String.format(java.util.Locale.US,
+            return String.format(Locale.US,
                 "{\"isMutationRun\":true,\"baselinePassed\":false,\"error\":\"%s\",\"errorCode\":\"%s\","
                     + "\"totalMutants\":%d,\"validMutants\":0,\"killedCount\":0,\"survivedCount\":%d,"
                     + "\"stillbornCount\":0,\"explicitKills\":0,\"crashKills\":0,\"timedOutCount\":0,\"abortedCount\":0,"
                     + "\"mutationScore\":0.0,\"killMatrix\":{},\"executionTimeMs\":0,\"mutantResults\":[],"
-                    + "\"runtimeProfile\":\"s1\"}",
-                escaped, errorCode, totalMutants, totalMutants);
+                    + "\"runtimeProfile\":\"%s\"}",
+                escaped, errorCode, totalMutants, totalMutants, profileId);
         }
         return "{\"isCompilable\":false,\"compilationTimeMs\":0,\"syntaxErrors\":[],\"error\":\""
-            + escaped + "\",\"errorCode\":\"" + errorCode + "\",\"runtimeProfile\":\"s1\"}";
+            + escaped + "\",\"errorCode\":\"" + errorCode + "\",\"runtimeProfile\":\"" + profileId + "\"}";
     }
 
     private static String messageOf(Throwable t) {

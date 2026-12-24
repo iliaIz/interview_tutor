@@ -1,4 +1,4 @@
-package com.assessment.sandbox.realclasspath.s1;
+package com.assessment.sandbox.realclasspath.common;
 
 import java.io.IOException;
 import java.net.URI;
@@ -17,25 +17,25 @@ import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
-/** In-memory S1 source compilation to a disposable classes directory against pinned jars. */
-final class S1Compiler {
-    private S1Compiler() {}
+/** In-memory source compilation to a disposable classes directory against pinned jars (shared). */
+public final class BridgeCompiler {
+    private BridgeCompiler() {}
 
-    static final class SourceFile {
-        final String path;
-        final String content;
+    public static final class SourceFile {
+        public final String path;
+        public final String content;
 
-        SourceFile(String path, String content) {
+        public SourceFile(String path, String content) {
             this.path = path;
             this.content = content;
         }
     }
 
-    static final class CompileOutcome {
-        boolean compilable;
-        long compileMs;
-        final List<String> syntaxErrors = new ArrayList<>();
-        final List<String> classNames = new ArrayList<>();
+    public static final class CompileOutcome {
+        public boolean compilable;
+        public long compileMs;
+        public final List<String> syntaxErrors = new ArrayList<>();
+        public final List<String> classNames = new ArrayList<>();
     }
 
     private static final class StringSource extends SimpleJavaFileObject {
@@ -57,7 +57,7 @@ final class S1Compiler {
         }
     }
 
-    static CompileOutcome compile(List<SourceFile> files, Path classesDir, String classpath) {
+    public static CompileOutcome compile(List<SourceFile> files, Path classesDir, String classpath) {
         CompileOutcome outcome = new CompileOutcome();
         long start = System.currentTimeMillis();
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
@@ -69,7 +69,7 @@ final class S1Compiler {
         try {
             Files.createDirectories(classesDir);
         } catch (IOException e) {
-            outcome.syntaxErrors.add("{\"lineNumber\":1,\"errorMessage\":\"" + S1Json.escape("Cannot create classes dir: " + e.getMessage()) + "\"}");
+            outcome.syntaxErrors.add("{\"lineNumber\":1,\"errorMessage\":\"" + BridgeJson.escape("Cannot create classes dir: " + e.getMessage()) + "\"}");
             outcome.compileMs = System.currentTimeMillis() - start;
             return outcome;
         }
@@ -91,7 +91,7 @@ final class S1Compiler {
         } catch (Throwable t) {
             success = false;
             outcome.syntaxErrors.add("{\"lineNumber\":1,\"errorMessage\":\""
-                + S1Json.escape(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()) + "\"}");
+                + BridgeJson.escape(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()) + "\"}");
         } finally {
             try {
                 fileManager.close();
@@ -102,7 +102,7 @@ final class S1Compiler {
         for (Diagnostic<? extends JavaFileObject> diag : diagnostics.getDiagnostics()) {
             if (diag.getKind() == Diagnostic.Kind.ERROR) {
                 success = false;
-                String msg = S1Json.escape(diag.getMessage(null));
+                String msg = BridgeJson.escape(diag.getMessage(null));
                 outcome.syntaxErrors.add("{\"lineNumber\":" + diag.getLineNumber() + ",\"errorMessage\":\"" + msg + "\"}");
             }
         }

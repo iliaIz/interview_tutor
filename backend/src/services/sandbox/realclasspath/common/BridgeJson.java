@@ -1,15 +1,15 @@
-package com.assessment.sandbox.realclasspath.s1;
+package com.assessment.sandbox.realclasspath.common;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Self-contained dependency-free JSON parser/writer for the S1 bridge boundary. */
-final class S1Json {
-    private S1Json() {}
+/** Self-contained dependency-free JSON parser/writer shared by all real-classpath bridges. */
+public final class BridgeJson {
+    private BridgeJson() {}
 
-    static Object parse(String json) {
+    public static Object parse(String json) {
         if (json == null) throw new IllegalArgumentException("Null JSON payload");
         Parser p = new Parser(json);
         p.skipWs();
@@ -171,7 +171,7 @@ final class S1Json {
         }
     }
 
-    static String stringify(Object value) {
+    public static String stringify(Object value) {
         StringBuilder sb = new StringBuilder();
         write(sb, value);
         return sb.toString();
@@ -238,7 +238,7 @@ final class S1Json {
         sb.append('"');
     }
 
-    static String escape(String s) {
+    public static String escape(String s) {
         if (s == null) return "";
         StringBuilder sb = new StringBuilder(s.length() + 8);
         for (int i = 0; i < s.length(); i++) {

@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "profile": "s3",
+  "versions": {
+    "spring": "7.1.1",
+    "jackson": "2.22.1",
+    "jacksonAnnotations": "2.22",
+    "hibernateValidator": "9.2.0.Final",
+    "jakartaValidation": "3.1.1",
+    "junit": "6.1.3",
+    "assertj": "3.27.7",
+    "networknt": "2.0.8",
+    "jsonAssert": "2.0-rc1"
+  },
+  "jars": [
+    {
+      "coordinate": "net.minidev:accessors-smart:2.6.0",
+      "fileName": "accessors-smart-2.6.0.jar",
+      "sha256": "222c9f547bb20a99fc486403a398352d1306fb671b38abd7ecab6401df170e61",
+      "url": "https://repo1.maven.org/maven2/net/minidev/accessors-smart/2.6.0/accessors-smart-2.6.0.jar"
+    },
+    {
+      "coordinate": "org.apiguardian:apiguardian-api:1.1.2",
+      "fileName": "apiguardian-api-1.1.2.jar",
+      "sha256": "b509448ac506d607319f182537f0b35d71007582ec741832a1f111e5b5b70b38",
+      "url": "https://repo1.maven.org/maven2/org/apiguardian/apiguardian-api/1.1.2/apiguardian-api-1.1.2.jar"
+    },
+    {
+      "coordinate": "org.ow2.asm:asm:9.7.1",
+      "fileName": "asm-9.7.1.jar",
+      "sha256": "8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281",
+      "url": "https://repo1.maven.org/maven2/org/ow2/asm/asm/9.7.1/asm-9.7.1.jar"
+    },
+    {
+      "coordinate": "org.assertj:assertj-core:3.27.7",
+      "fileName": "assertj-core-3.27.7.jar",
+      "sha256": "c4a445426c3c2861666863b842cc4ec7bbb1c4226fefd370b6d2fe83d6c4ff0f",
+      "url": "https://repo1.maven.org/maven2/org/assertj/assertj-core/3.27.7/assertj-core-3.27.7.jar"
+    },
+    {
+      "coordinate": "com.fasterxml:classmate:1.8.0",
+      "fileName": "classmate-1.8.0.jar",
+      "sha256": "87356fc32fbb01f8cffd826281abe4f0677d9643c7e2912de11b11789a43aa62",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/classmate/1.8.0/classmate-1.8.0.jar"
+    },
+    {
+      "coordinate": "commons-logging:commons-logging:1.3.5",
+      "fileName": "commons-logging-1.3.5.jar",
+      "sha256": "6d7a744e4027649fbb50895df9497d109f98c766a637062fe8d2eabbb3140ba4",
+      "url": "https://repo1.maven.org/maven2/commons-logging/commons-logging/1.3.5/commons-logging-1.3.5.jar"
+    },
+    {
+      "coordinate": "org.hibernate.accessor:hibernate-accessor:0.1.0",
+      "fileName": "hibernate-accessor-0.1.0.jar",
+      "sha256": "0be3d1ba00c813ef724fb7821b69b05a85e2bb788358f693bea4d391522cd11d",
+      "url": "https://repo1.maven.org/maven2/org/hibernate/accessor/hibernate-accessor/0.1.0/hibernate-accessor-0.1.0.jar"
+    },
+    {
+      "coordinate": "org.hibernate.validator:hibernate-validator:9.2.0.Final",
+      "fileName": "hibernate-validator-9.2.0.Final.jar",
+      "sha256": "cdd3530cbc99e930368fcc75a7dd8c76f31878afea87ebc1fda626a49d0ded12",
+      "url": "https://repo1.maven.org/maven2/org/hibernate/validator/hibernate-validator/9.2.0.Final/hibernate-validator-9.2.0.Final.jar"
+    },
+    {
+      "coordinate": "com.ethlo.time:itu:1.14.0",
+      "fileName": "itu-1.14.0.jar",
+      "sha256": "5cf40ab0cc77828ab2b875b1f3ecd71c8295d7721933476abc2e08fddcea164a",
+      "url": "https://repo1.maven.org/maven2/com/ethlo/time/itu/1.14.0/itu-1.14.0.jar"
+    },
+    {
+      "coordinate": "com.fasterxml.jackson.core:jackson-annotations:2.22",
+      "fileName": "jackson-annotations-2.22.jar",
+      "sha256": "21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-annotations/2.22/jackson-annotations-2.22.jar"
+    },
+    {
+      "coordinate": "com.fasterxml.jackson.core:jackson-core:2.22.1",
+      "fileName": "jackson-core-2.22.1.jar",
+      "sha256": "941ff029bcdb93e83d209ce516c1a7fb8bbac07d0a2fa122f5bf194b2cd7b4f4",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-core/2.22.1/jackson-core-2.22.1.jar"
+    },
+    {
+      "coordinate": "com.fasterxml.jackson.core:jackson-databind:2.22.1",
+      "fileName": "jackson-databind-2.22.1.jar",
+      "sha256": "7dcd7e53bec1f56c7ad278bd1ca0840bebcc595d61ce44d6a8439abb75b965b2",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/jackson/core/jackson-databind/2.22.1/jackson-databind-2.22.1.jar"
+    },
+    {
+      "coordinate": "com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.1",
+      "fileName": "jackson-dataformat-yaml-2.22.1.jar",
+      "sha256": "cc3a0e540791a9a1cbcd7584767b84572ffda0b72823856558f47dea69ae8ed1",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/jackson/dataformat/jackson-dataformat-yaml/2.22.1/jackson-dataformat-yaml-2.22.1.jar"
+    },
+    {
+      "coordinate": "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.22.1",
+      "fileName": "jackson-datatype-jsr310-2.22.1.jar",
+      "sha256": "85da45b7e5e565418963ff8f0dcb184365b0557c15468933f4318dde5c3ce845",
+      "url": "https://repo1.maven.org/maven2/com/fasterxml/jackson/datatype/jackson-datatype-jsr310/2.22.1/jackson-datatype-jsr310-2.22.1.jar"
+    },
+    {
+      "coordinate": "jakarta.servlet:jakarta.servlet-api:6.1.0",
+      "fileName": "jakarta.servlet-api-6.1.0.jar",
+      "sha256": "8a31f465f3593bf2351531a5c952014eb839da96a605b5825b93dd54714c48c4",
+      "url": "https://repo1.maven.org/maven2/jakarta/servlet/jakarta.servlet-api/6.1.0/jakarta.servlet-api-6.1.0.jar"
+    },
+    {
+      "coordinate": "jakarta.validation:jakarta.validation-api:3.1.1",
+      "fileName": "jakarta.validation-api-3.1.1.jar",
+      "sha256": "63ce00156388c365f3ac1be71fcfaf114682fc0c452020b5df6e7ec236e142ab",
+      "url": "https://repo1.maven.org/maven2/jakarta/validation/jakarta.validation-api/3.1.1/jakarta.validation-api-3.1.1.jar"
+    },
+    {
+      "coordinate": "org.jboss.logging:jboss-logging:3.6.3.Final",
+      "fileName": "jboss-logging-3.6.3.Final.jar",
+      "sha256": "7c12ee575508f81e22b1db9334b969d0ec54ef0fd1dcba24eeab1a44235fc366",
+      "url": "https://repo1.maven.org/maven2/org/jboss/logging/jboss-logging/3.6.3.Final/jboss-logging-3.6.3.Final.jar"
+    },
+    {
+      "coordinate": "org.json:json:20240303",
+      "fileName": "json-20240303.jar",
+      "sha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed",
+      "url": "https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar"
+    },
+    {
+      "coordinate": "com.jayway.jsonpath:json-path:3.0.0",
+      "fileName": "json-path-3.0.0.jar",
+      "sha256": "e4e49440701674ace75af44a98840d9e13f53b34aab280446707661318405dc8",
+      "url": "https://repo1.maven.org/maven2/com/jayway/jsonpath/json-path/3.0.0/json-path-3.0.0.jar"
+    },
+    {
+      "coordinate": "com.networknt:json-schema-validator:2.0.8",
+      "fileName": "json-schema-validator-2.0.8.jar",
+      "sha256": "26602201cca8a0bc03cd893dad5a719d5218ab3c0b7cda5a68bfbbaa55b6711a",
+      "url": "https://repo1.maven.org/maven2/com/networknt/json-schema-validator/2.0.8/json-schema-validator-2.0.8.jar"
+    },
+    {
+      "coordinate": "net.minidev:json-smart:2.6.0",
+      "fileName": "json-smart-2.6.0.jar",
+      "sha256": "1ae4b561458afb540be8ec5c6dbb4f2e715a319a7ae64854998aaf924770d61b",
+      "url": "https://repo1.maven.org/maven2/net/minidev/json-smart/2.6.0/json-smart-2.6.0.jar"
+    },
+    {
+      "coordinate": "org.skyscreamer:jsonassert:2.0-rc1",
+      "fileName": "jsonassert-2.0-rc1.jar",
+      "sha256": "3fcdf3b78e9140d8a4757ce087865436a56ba5425157d33b9e07d4513efc95e5",
+      "url": "https://repo1.maven.org/maven2/org/skyscreamer/jsonassert/2.0-rc1/jsonassert-2.0-rc1.jar"
+    },
+    {
+      "coordinate": "org.jspecify:jspecify:1.0.1",
+      "fileName": "jspecify-1.0.1.jar",
+      "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
+      "url": "https://repo1.maven.org/maven2/org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar"
+    },
+    {
+      "coordinate": "org.junit.jupiter:junit-jupiter:6.1.3",
+      "fileName": "junit-jupiter-6.1.3.jar",
+      "sha256": "6b0a14075c74221de53047e363860b7d19fce802bebc152df2c35c4089c6c379",
+      "url": "https://repo1.maven.org/maven2/org/junit/jupiter/junit-jupiter/6.1.3/junit-jupiter-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.jupiter:junit-jupiter-api:6.1.3",
+      "fileName": "junit-jupiter-api-6.1.3.jar",
+      "sha256": "555d6cf20fa1710884dd01b86cc5785397ba73e21ada2d4b784f5f1a14dcafc4",
+      "url": "https://repo1.maven.org/maven2/org/junit/jupiter/junit-jupiter-api/6.1.3/junit-jupiter-api-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.jupiter:junit-jupiter-engine:6.1.3",
+      "fileName": "junit-jupiter-engine-6.1.3.jar",
+      "sha256": "414559e78bbfa3bdb2eab009ac3ab1e22369ac31117c270a0bd666da115c5c6c",
+      "url": "https://repo1.maven.org/maven2/org/junit/jupiter/junit-jupiter-engine/6.1.3/junit-jupiter-engine-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.jupiter:junit-jupiter-params:6.1.3",
+      "fileName": "junit-jupiter-params-6.1.3.jar",
+      "sha256": "05c51cedba2c06a9770707391e006cee825876937dea580b94a265ce145d4939",
+      "url": "https://repo1.maven.org/maven2/org/junit/jupiter/junit-jupiter-params/6.1.3/junit-jupiter-params-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.platform:junit-platform-commons:6.1.3",
+      "fileName": "junit-platform-commons-6.1.3.jar",
+      "sha256": "a4774ae923c109544034aeae7c762cf017fbcdd1342403ba90e0921984b608c3",
+      "url": "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-commons/6.1.3/junit-platform-commons-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.platform:junit-platform-engine:6.1.3",
+      "fileName": "junit-platform-engine-6.1.3.jar",
+      "sha256": "21ad7ad3a35beda16387979317be1833a72a71d812f9a66ee4b9a7bafb56334c",
+      "url": "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-engine/6.1.3/junit-platform-engine-6.1.3.jar"
+    },
+    {
+      "coordinate": "org.junit.platform:junit-platform-launcher:6.1.3",
+      "fileName": "junit-platform-launcher-6.1.3.jar",
+      "sha256": "1dec64b1fc0b7c47a11302aa5b4d37d8160c041b396e27067709ce775601a7b6",
+      "url": "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-launcher/6.1.3/junit-platform-launcher-6.1.3.jar"
+    },
+    {
+      "coordinate": "io.micrometer:micrometer-commons:1.18.1",
+      "fileName": "micrometer-commons-1.18.1.jar",
+      "sha256": "d01cbe477254327d478c7b830240a25500d63a409893dd1c6b080c012b1160c5",
+      "url": "https://repo1.maven.org/maven2/io/micrometer/micrometer-commons/1.18.1/micrometer-commons-1.18.1.jar"
+    },
+    {
+      "coordinate": "io.micrometer:micrometer-observation:1.18.1",
+      "fileName": "micrometer-observation-1.18.1.jar",
+      "sha256": "cbb7900c87820e8d86908b88b2e9132cd3ab72c4d5fa64454c226912683563d5",
+      "url": "https://repo1.maven.org/maven2/io/micrometer/micrometer-observation/1.18.1/micrometer-observation-1.18.1.jar"
+    },
+    {
+      "coordinate": "org.opentest4j:opentest4j:1.3.0",
+      "fileName": "opentest4j-1.3.0.jar",
+      "sha256": "48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b",
+      "url": "https://repo1.maven.org/maven2/org/opentest4j/opentest4j/1.3.0/opentest4j-1.3.0.jar"
+    },
+    {
+      "coordinate": "org.slf4j:slf4j-api:2.0.17",
+      "fileName": "slf4j-api-2.0.17.jar",
+      "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832",
+      "url": "https://repo1.maven.org/maven2/org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar"
+    },
+    {
+      "coordinate": "org.yaml:snakeyaml:2.5",
+      "fileName": "snakeyaml-2.5.jar",
+      "sha256": "e6682acf1ace77508ef13649cbf4f8d09d2cf5457bdb61d25ffb6ac0233d78dd",
+      "url": "https://repo1.maven.org/maven2/org/yaml/snakeyaml/2.5/snakeyaml-2.5.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-aop:7.1.1",
+      "fileName": "spring-aop-7.1.1.jar",
+      "sha256": "5df8b5560545306fa31afeab4439491772faee6774e22f815f823e1482161df4",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-aop/7.1.1/spring-aop-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-beans:7.1.1",
+      "fileName": "spring-beans-7.1.1.jar",
+      "sha256": "62abcf01b50bfbec2833e4a20feb81ba7a0115716b20f6e1b3e5bbbdafd3481b",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-beans/7.1.1/spring-beans-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-context:7.1.1",
+      "fileName": "spring-context-7.1.1.jar",
+      "sha256": "94981c5460f843a749400816b367f2d6f8d73a3f46b84c594ac5b8fe280a8d41",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-context/7.1.1/spring-context-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-core:7.1.1",
+      "fileName": "spring-core-7.1.1.jar",
+      "sha256": "a3509bf54dddca757288445a9866f60eead836685884344bc3be8419a3764b62",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-core/7.1.1/spring-core-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-expression:7.1.1",
+      "fileName": "spring-expression-7.1.1.jar",
+      "sha256": "b52dd08738d00c169f8dafe74aab192f68815dce47c59b7a3e95e692e7fd97b9",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-expression/7.1.1/spring-expression-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-test:7.1.1",
+      "fileName": "spring-test-7.1.1.jar",
+      "sha256": "082d749d9707cc391851e9c05bda3e2a457a01980299928cb7cce86a4cb751e3",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-test/7.1.1/spring-test-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-web:7.1.1",
+      "fileName": "spring-web-7.1.1.jar",
+      "sha256": "9435f94c2060143380c8a83537fb65ca3e93212d8d60197d4c84cb56b1e0ce95",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-web/7.1.1/spring-web-7.1.1.jar"
+    },
+    {
+      "coordinate": "org.springframework:spring-webmvc:7.1.1",
+      "fileName": "spring-webmvc-7.1.1.jar",
+      "sha256": "d9f40e13f6481472ba3af66f723c6b8d7aadbae36a60ceb6976668394b527cb6",
+      "url": "https://repo1.maven.org/maven2/org/springframework/spring-webmvc/7.1.1/spring-webmvc-7.1.1.jar"
+    }
+  ]
+}
