@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "capturedFromCommit": "fcdc269",
-  "totalKatas": 68,
+  "capturedFromCommit": "27c76f2",
+  "totalKatas": 71,
   "katas": [
     {"id":"kata_prim_01_scalar_assertions","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
     {"id":"kata_prim_02_exception_handling","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
@@ -43,8 +43,8 @@
     {"id":"kata_test_archunit_layer_isolation","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
     {"id":"kata_test_archunit_enterprise_api_governance","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
     {"id":"kata_test_archunit_transactional_integrity","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
-    {"id":"kata_test_spring_webmvc_problem_detail","starterScore":20,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
-    {"id":"kata_test_jackson_financial_pan_masking","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":90},
+    {"id":"kata_test_spring_webmvc_problem_detail","starterScore":34,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_jackson_financial_pan_masking","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
     {"id":"kata_test_vthread_aggregator_bulkhead","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
     {"id":"kata_test_cas_quota_ledger_epoch","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
     {"id":"kata_test_hexagonal_bytecode_fitness","starterScore":18.75,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
@@ -70,6 +70,9 @@
     {"id":"kata_test_segment_archiver_tempdir","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
     {"id":"kata_test_freight_tariff_paramclass","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
     {"id":"kata_test_compliance_dynamic_pipeline","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
-    {"id":"kata_test_clearing_ledger_generative","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80}
+    {"id":"kata_test_clearing_ledger_generative","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_validation_groups_el_safety","starterScore":30,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_jackson_polymorphic_money","starterScore":25,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_schema_evolution_contract","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80}
   ]
 }

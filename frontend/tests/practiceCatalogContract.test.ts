@@ -108,16 +108,22 @@ for (const challenge of testing) {
     challenge.catalogTier !== undefined ||
     challenge.archetype !== undefined ||
     challenge.capabilityTier !== undefined;
-  if (declaresMetadata) {
-    declaredMetadataCount += 1;
-    assert.equal(meta.catalogTier, challenge.catalogTier, `Declared catalogTier wins for ${challenge.id}`);
-    assert.equal(meta.archetype, challenge.archetype, `Declared archetype wins for ${challenge.id}`);
-    assert.equal(meta.capabilityTier, challenge.capabilityTier, `Declared capabilityTier wins for ${challenge.id}`);
-  } else {
-    const legacyMeta = resolveCatalogMeta({ id: challenge.id });
-    // Legacy manifests without declared metadata still resolve through legacy fallback.
-    assert.deepEqual(meta, legacyMeta, `Legacy fallback matches for ${challenge.id}`);
+  if (declaresMetadata) declaredMetadataCount += 1;
+  let legacyMeta: ReturnType<typeof resolveCatalogMeta> | null = null;
+  try {
+    legacyMeta = resolveCatalogMeta({ id: challenge.id });
+  } catch {
+    legacyMeta = null;
   }
+  // Declared fields win per field; undeclared fields fall back to the legacy mapping
+  // (e.g. upgraded legacy U1/U2 keep derived archetype with declared tier/capability).
+  assert.equal(meta.catalogTier, challenge.catalogTier ?? legacyMeta?.catalogTier, `catalogTier resolution for ${challenge.id}`);
+  assert.equal(meta.archetype, challenge.archetype ?? legacyMeta?.archetype, `archetype resolution for ${challenge.id}`);
+  assert.equal(
+    meta.capabilityTier,
+    challenge.capabilityTier ?? legacyMeta?.capabilityTier ?? 'in_sandbox_now',
+    `capabilityTier resolution for ${challenge.id}`
+  );
   assert.ok(['L0', 'L1', 'L2', 'L3'].includes(meta.catalogTier));
   assert.ok(meta.archetype.length > 0);
   assert.ok(['in_sandbox_now', 'generic_stub_enhancement', 'real_classpath_spike'].includes(meta.capabilityTier));

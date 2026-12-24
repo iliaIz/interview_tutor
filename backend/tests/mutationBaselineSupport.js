@@ -11,7 +11,7 @@
  * Cognitive limit: <= 350 lines.
  */
 
-const CAPTURED_FROM_COMMIT = 'fcdc269';
+const CAPTURED_FROM_COMMIT = '27c76f2';
 const GOLDEN_SCORE = 100;
 const VALID_TIERS = ['L0', 'L1', 'L2', 'L3'];
 

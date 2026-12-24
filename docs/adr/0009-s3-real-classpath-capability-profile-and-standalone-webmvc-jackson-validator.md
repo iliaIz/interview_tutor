@@ -103,6 +103,17 @@ Any future heap/flag/timeout change, S2b re-spike, or additional real-classpath 
 - frontend `boundary_slices` metadata/contract tests green;
 - remote `ai-verify.yml` green on the feature branch.
 
+### T58 local verification evidence (2026-12-24, `feat/wave-20-specs-74-79`, based on content tip `27c76f2`)
+
+- Golden gate `verify_mutation_golden_gate.js`: 71/71 PASS, baseline equivalence 71/71 matched (wall 117,905 ms); authoring gates `verify_kata_authoring_gates.js`: 40/40 PASS; `verify_mutation_baselines.js`: 71 katas / 15 shards, `capturedFromCommit: 27c76f2`, tiers `L0=6 L1=6 L3=59`, `boundary_slices=3`, `ADDED: 0`.
+- Snapshots captured from verified golden results (real 71 starter + 71 golden run through `capture_mutation_baselines.js`): only U1 (`kata_test_spring_webmvc_problem_detail`, starter 34 / golden 100 / 5 killed) and U2 (`kata_test_jackson_financial_pan_masking`, starter 20 / golden 100 / 5 killed) rows changed; TST-69/70/71 appended (starters 30/25/20, golden 100 / 5 killed); the prior 66 non-U rows are byte-identical; `#12` is absent/DEFERRED.
+- `verify_all_mutation_challenges.js`: 71 katas / 307 mutants, contiguous 1..71, baseline guard matched (`ADDED: none UPDATED: none`); `verify:spike-gates` + `test_spike_gate_verifier.js` (10/10): `#23-#30` + U1/U2 delivered, `#12` FAIL/DEFERRED.
+- Real-wire `test_sandbox_real_classpath_s1.js` and `test_sandbox_real_classpath_s3.js` PASS; core sandbox/mutation regression suite (`test_mutation_runner`, `test_static_seam_transform`, `test_evaluation_core_counters`, `test_stillborn_mutant_handling`, `test_sandbox_inner_class`, `test_sandbox_infinite_loop_timeout`, `test_compiler_service_json_unicode`, `test_parameterized_tests`, `test_sandbox_runner`, `test_sandbox_build_daemon_lifecycle`) PASS.
+- `verify-hygiene`, `test:practice:task-codes` (101/101 starter workspaces; seeder contiguous TST-01..TST-71), `test:catalog-paths`, `test:prompts`, `test:practice:scanner` (71 golden suites, 0 ERROR, 65 warnings), `test:practice:resilience`, `test:practice:jfr-pinning`, `test:practice:ast-verifier`, `test:mutation:stubs` PASS.
+- Frontend `typecheck:tests` + `test:catalog-contract` PASS (`practiceCatalogContract`: shards=15, total=71, archetypes=15; `practiceSemanticTelemetryContract`: OK); `boundary_slices` presentation added and contract-covered. `test:navigation` has a pre-existing Windows CRLF-only failure in `practiceCatalogQueue.test.ts` (source-string witness searches for an LF substring; normalizing CRLF makes the assertion pass) and is unrelated to S3.
+- Local representation deviation: `measure_mutation_representation.js` passes catalog/proofs/negatives/scanner/tooling/golden-gate handoff (71/71 matched), but `compactApplyTotalMsMedian` measured 1.1443 ms > scaled target 0.9475 ms on the local Node 24.18.0 workstation (CI runs Node 22; threshold and code unchanged). This is treated as a local performance deviation, not a content regression.
+- **Pending blocker:** `gh` is unauthenticated (`gh auth status` fails) and no authenticated GitHub browser session is available, so remote `ai-verify.yml` dispatch/run ID, issue comments/closures `#345-#351`, and the final `verification: verified` flip remain pending. Frontmatter intentionally stays `verification: pending`; ADR-0007 remains `verification: pending`.
+
 ## Consequences
 
 ### Positive

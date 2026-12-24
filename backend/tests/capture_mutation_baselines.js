@@ -1,7 +1,7 @@
 /**
  * Golden Baseline Capture for the Testing & Mutation Catalog (Spec 73 T01 / #286).
  *
- * Captures two committed fixtures from untouched `main @ fcdc269` through the real two-sided
+ * Captures two committed fixtures from the current catalog tip through the real two-sided
  * golden gate (real JvmMutationEngine + real ResidentSandboxDaemon / CompilerService, no mocks):
  *
  *   1. backend/tests/fixtures/mutation_catalog_baseline.json    (Spec 73 §4.6)
@@ -19,7 +19,7 @@
  *   - Sequential execution, no retries, no fail-fast; per-kata watchdog GOLDEN_GATE_WATCHDOG_MS.
  *   - Output JSON is deterministic: katas ordered by curriculumOrder, one entry per line + trailing LF.
  *   - Reads shards through ChallengeCatalogLoader (dist), so `npm run build` must precede this run.
- *   - Intended to run in remote CI only (never locally on the 1.8 GB VPS).
+ *   - Intended for workstation or remote CI (never locally on the 1.8 GB VPS).
  *
  * Cognitive limit: <= 350 lines.
  */
@@ -35,15 +35,11 @@ const {
   CAPTURED_FROM_COMMIT,
   CATALOG_BASELINE_FILE,
   EVALUATION_BASELINE_FILE,
-  GOLDEN_SCORE,
   buildCatalogBaseline,
   mergeReferenceSolution,
-  scannerFailureDetail,
-  serializeBaseline,
-  stillbornCountOf,
-  stillbornIdsOf,
-  survivedIdsOf
+  serializeBaseline
 } = require('./mutationBaselineSupport');
+const { evaluatePass } = require('./golden_gate_rules');
 
 const WATCHDOG_MS = Number(process.env.GOLDEN_GATE_WATCHDOG_MS || 180000);
 const FIXTURES_DIR = path.resolve(__dirname, 'fixtures');
@@ -75,43 +71,26 @@ function countMutationShards() {
 async function capturePass(kata, pass, files) {
   const required = kata.requiredMutationScore;
   const scan = TestQualityScanner.scan(files);
+  const startedAt = Date.now();
   const response = await withWatchdog(`${kata.id}:${pass}`, () =>
     JvmMutationEngine.execute({
       challengeId: kata.id,
       files,
       mutants: kata.mutants,
-      requiredScore: required
+      requiredScore: required,
+      ...(kata.gradingContract ? { gradingContract: kata.gradingContract } : {}),
+      ...(kata.oracleDimensions ? { oracleDimensions: kata.oracleDimensions } : {})
     })
   );
-  const stillborn = stillbornCountOf(response);
-  const failures = [];
-
-  if (!scan.isValid) {
-    failures.push(`[${pass}] scanner rejected suite: ${scannerFailureDetail(scan) || 'unknown ERROR'}`);
-  }
-  if (!response.baselinePassed) {
-    failures.push(`[${pass}] baseline failed: ${response.error || 'baseline test suite does not pass'}`);
-  }
-  if (stillborn > 0) {
-    failures.push(`[${pass}] stillbornCount=${stillborn} (${stillbornIdsOf(response).join(', ')})`);
-  }
-  if (pass === 'starter') {
-    if (typeof required !== 'number') {
-      failures.push(`[${pass}] requiredMutationScore is not explicit on kata (got ${required})`);
-    } else if (!(response.mutationScore < required)) {
-      failures.push(`[${pass}] mutationScore=${response.mutationScore} must be < requiredMutationScore=${required}`);
-    }
-  } else if (response.mutationScore !== GOLDEN_SCORE) {
-    const survived = survivedIdsOf(response);
-    failures.push(`[${pass}] mutationScore=${response.mutationScore} must equal ${GOLDEN_SCORE}${survived.length ? ` (survived: ${survived.join(', ')})` : ''}`);
-  }
-
+  // Same pass rules as verify_mutation_golden_gate.js (review_repair starter exemption,
+  // semantic_v2 scoring via forwarded gradingContract/oracleDimensions).
+  const result = evaluatePass({ kata, pass, scan, response, latencyMs: Date.now() - startedAt });
   return {
-    score: response.mutationScore,
-    killed: response.killedCount,
-    stillborn,
-    scannerVerdict: scan.isValid ? 'VALID' : 'INVALID',
-    failures
+    score: result.score,
+    killed: result.killed,
+    stillborn: result.stillborn,
+    scannerVerdict: result.scannerVerdict,
+    failures: result.failures
   };
 }
 

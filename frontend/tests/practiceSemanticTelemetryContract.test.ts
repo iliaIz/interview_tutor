@@ -301,6 +301,12 @@ assert.ok(waveBS1Archetype, 'Wave B S1 archetype junit_platform_suites has prese
 assert.ok(waveBS1Archetype.label.length > 0 && waveBS1Archetype.badge.length > 0 && Boolean(waveBS1Archetype.icon));
 assert.equal(getTestingArchetypeLabel('junit_platform_suites'), waveBS1Archetype.label);
 
+// Wave B S3 archetype presentation (real_classpath_spike manifests)
+const waveBS3Archetype = TESTING_ARCHETYPE_PRESENTATION.find((p) => p.id === 'boundary_slices');
+assert.ok(waveBS3Archetype, 'Wave B S3 archetype boundary_slices has presentation');
+assert.ok(waveBS3Archetype.label.length > 0 && waveBS3Archetype.badge.length > 0 && Boolean(waveBS3Archetype.icon));
+assert.equal(getTestingArchetypeLabel('boundary_slices'), waveBS3Archetype.label);
+
 const capabilityTiers = ['in_sandbox_now', 'generic_stub_enhancement', 'real_classpath_spike'];
 assert.deepEqual(
   TESTING_CAPABILITY_TIER_PRESENTATION.map((t) => t.id).sort(),
