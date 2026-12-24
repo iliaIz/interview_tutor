@@ -57,7 +57,8 @@ export const TESTING_ARCHETYPE_PRESENTATION: Array<{
   { id: 'time_identity_determinism', label: 'Time, Identity & Determinism', badge: '⏱ Determinism', icon: Terminal },
   { id: 'interaction_mockito', label: 'Interaction & Mockito', badge: '🎭 Interactions', icon: CheckCircle2 },
   { id: 'sociable_fakes_fixtures', label: 'Sociable Fakes & Fixtures', badge: '🧩 Sociable Fakes', icon: Shield },
-  { id: 'test_adequacy_review', label: 'Test Adequacy Review', badge: '🔍 Adequacy Review', icon: Crosshair }
+  { id: 'test_adequacy_review', label: 'Test Adequacy Review', badge: '🔍 Adequacy Review', icon: Crosshair },
+  { id: 'junit_platform_suites', label: 'JUnit Platform Suites', badge: '🧪 Platform Suites', icon: Layers }
 ];
 
 export interface TestingCapabilityTierPresentation {

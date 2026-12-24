@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "capturedFromCommit": "fcdc269",
-  "totalKatas": 63,
+  "totalKatas": 68,
   "katas": [
     {"id":"kata_prim_01_scalar_assertions","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
     {"id":"kata_prim_02_exception_handling","starterScore":0,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":2,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":100},
@@ -65,6 +65,11 @@
     {"id":"kata_test_metamorphic_split_allocator","starterScore":30,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
     {"id":"kata_test_boundary_fx_converter","starterScore":8,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
     {"id":"kata_test_audit_overmocking_payout","starterScore":26.25,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
-    {"id":"kata_test_rotten_green_order_fsm","starterScore":30,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80}
+    {"id":"kata_test_rotten_green_order_fsm","starterScore":30,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"INVALID","requiredMutationScore":80},
+    {"id":"kata_test_cron_rule_expression","starterScore":39,"goldenScore":100,"starterKilled":1,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_segment_archiver_tempdir","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_freight_tariff_paramclass","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_compliance_dynamic_pipeline","starterScore":22.5,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80},
+    {"id":"kata_test_clearing_ledger_generative","starterScore":20,"goldenScore":100,"starterKilled":0,"starterStillborn":0,"goldenKilled":5,"goldenStillborn":0,"scannerVerdict":"VALID","requiredMutationScore":80}
   ]
 }

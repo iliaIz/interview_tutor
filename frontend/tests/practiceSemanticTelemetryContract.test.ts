@@ -295,6 +295,12 @@ for (const id of waveAArchetypes) {
 }
 assert.equal(getTestingArchetypeLabel('unknown_archetype'), 'unknown_archetype');
 
+// Wave B S1 archetype presentation (real_classpath_spike manifests)
+const waveBS1Archetype = TESTING_ARCHETYPE_PRESENTATION.find((p) => p.id === 'junit_platform_suites');
+assert.ok(waveBS1Archetype, 'Wave B S1 archetype junit_platform_suites has presentation');
+assert.ok(waveBS1Archetype.label.length > 0 && waveBS1Archetype.badge.length > 0 && Boolean(waveBS1Archetype.icon));
+assert.equal(getTestingArchetypeLabel('junit_platform_suites'), waveBS1Archetype.label);
+
 const capabilityTiers = ['in_sandbox_now', 'generic_stub_enhancement', 'real_classpath_spike'];
 assert.deepEqual(
   TESTING_CAPABILITY_TIER_PRESENTATION.map((t) => t.id).sort(),
