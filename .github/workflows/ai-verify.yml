@@ -155,6 +155,7 @@ jobs:
           node tests/test_sandbox_real_classpath_s1.js
           node tests/test_sandbox_real_classpath_s3.js
           node tests/test_verify_local.js
+          node tests/test_real_classpath_download_retry.js
 
       - name: Run Practice LLD Resilience & Fault-Injection Tests
         working-directory: backend

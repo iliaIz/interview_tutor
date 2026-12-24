@@ -30,10 +30,33 @@ function quoteArg(value) {
   return /\s/.test(normalized) ? `"${normalized}"` : normalized;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableHttpStatus(status) {
+  return status === 429 || status === 408 || (status >= 500 && status <= 599);
+}
+
+function parseRetryAfterMs(response) {
+  const raw = response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('retry-after')
+    : null;
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) return Math.max(0, dateMs - Date.now());
+  return null;
+}
+
 async function downloadJar(entry, targetPath, tag) {
   const response = await fetch(entry.url, { redirect: 'follow' });
   if (!response.ok) {
-    throw new Error(`[${tag}] Failed to download ${entry.fileName}: HTTP ${response.status} (${entry.url})`);
+    const err = new Error(`[${tag}] Failed to download ${entry.fileName}: HTTP ${response.status} (${entry.url})`);
+    err.retryable = isRetryableHttpStatus(response.status);
+    err.retryAfterMs = parseRetryAfterMs(response);
+    throw err;
   }
   const bytes = Buffer.from(await response.arrayBuffer());
   const tmpPath = `${targetPath}.download-${process.pid}`;
@@ -41,9 +64,33 @@ async function downloadJar(entry, targetPath, tag) {
   const actual = sha256File(tmpPath);
   if (actual !== entry.sha256) {
     fs.rmSync(tmpPath, { force: true });
-    throw new Error(`[${tag}] SHA-256 mismatch for ${entry.fileName}: expected ${entry.sha256}, got ${actual}`);
+    const err = new Error(`[${tag}] SHA-256 mismatch for ${entry.fileName}: expected ${entry.sha256}, got ${actual}`);
+    err.retryable = false;
+    throw err;
   }
   fs.renameSync(tmpPath, targetPath);
+}
+
+async function downloadJarWithRetry(entry, targetPath, tag, options = {}) {
+  const maxAttempts = options.maxAttempts || 5;
+  const baseDelayMs = options.baseDelayMs === undefined ? 1000 : options.baseDelayMs;
+  const maxDelayMs = options.maxDelayMs || 10000;
+  const sleepFn = options.sleepFn || sleep;
+  let lastError = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await downloadJar(entry, targetPath, tag);
+      return;
+    } catch (err) {
+      lastError = err;
+      const retryable = err && err.retryable !== false;
+      if (!retryable || attempt === maxAttempts) break;
+      const exponentialMs = Math.min(maxDelayMs, baseDelayMs * Math.pow(2, attempt - 1));
+      const retryAfterMs = Number.isFinite(err.retryAfterMs) ? Math.min(maxDelayMs, err.retryAfterMs) : 0;
+      await sleepFn(Math.max(exponentialMs, retryAfterMs));
+    }
+  }
+  throw lastError;
 }
 
 function listJavaSources(dir) {
@@ -80,14 +127,11 @@ async function ensureJars(paths) {
       needsDownload = false;
     }
     if (needsDownload) {
-      for (let attempt = 1; attempt <= 2; attempt += 1) {
-        try {
-          await downloadJar(entry, target, tag);
-          downloadError = null;
-          break;
-        } catch (err) {
-          downloadError = err;
-        }
+      try {
+        await downloadJarWithRetry(entry, target, tag);
+        downloadError = null;
+      } catch (err) {
+        downloadError = err;
       }
       if (downloadError) throw downloadError;
     }
@@ -154,6 +198,7 @@ module.exports = {
   bootstrapRealClasspathRuntime,
   ensureJars,
   compileBridge,
+  downloadJarWithRetry,
   sha256File,
   normalizeLf
 };

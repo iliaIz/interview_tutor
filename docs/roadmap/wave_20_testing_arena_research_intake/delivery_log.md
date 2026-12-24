@@ -416,3 +416,12 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: mirrored all remaining ai-verify.yml quality-gate steps into deploy.yml (telemetry matrix, acoustic canary, spike gates, golden-gate summary wrapper, authoring gates, representation, baselines, Java sandbox integration scripts, SSE evaluate test, scanner contract, frontend catalog-contract/typecheck:tests/test:navigation) and raised quality-gate timeout 20 -> 30 min. Closed completed umbrella issues with evidence comments; #302 remains open for legacy-42 semantic_v2 migration / #12 DEFERRED.
 - Metrics: deploy.yml quality-gate now step-for-step aligned with ai-verify.yml (only test:companies display name differs).
 - Log appended: 2026-12-25 (issue cleanup + deploy parity).
+
+### 2026-12-25 - Real-Classpath Jar Bootstrap Retry/Backoff (Maven 429)
+- Tickets: none (CI resiliency hotfix on main)
+- Katas: none
+- Commits: retry/backoff commit on main
+- Remote CI: deploy.yml run 51681820791 on 71b62da FAILED at Build S1 Real-Classpath Runtime (HTTP 429 downloading junit-jupiter-6.1.3.jar from repo1.maven.org); retry fix pushed and new deploy run pending
+- Deviations / decisions: added bounded exponential backoff + Retry-After (max 5 attempts, 1s base, 10s cap) for retryable HTTP 408/429/5xx and network errors in buildRealClasspathRuntime.js; 404/other 4xx and SHA-256 mismatches remain fail-closed without retry; new test_real_classpath_download_retry.js wired into LocalVerifyProfiles and both workflows. No jar pins, hashes, thresholds, or kata changes.
+- Metrics: local test_real_classpath_download_retry.js PASS; test_verify_local.js PASS.
+- Log appended: 2026-12-25 (deploy parity run hit Maven 429; retry fix).

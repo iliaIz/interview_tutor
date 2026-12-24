@@ -19,7 +19,8 @@ const INTEGRATION_NODE_TESTS = [
   'tests/test_sandbox_build_daemon_lifecycle.js',
   'tests/test_sandbox_real_classpath_s1.js',
   'tests/test_sandbox_real_classpath_s3.js',
-  'tests/test_verify_local.js'
+  'tests/test_verify_local.js',
+  'tests/test_real_classpath_download_retry.js'
 ];
 
 const SHARED_BUILD = { id: 'build:shared', cmd: 'npm --prefix shared run build', cwd: 'repo', build: true };
