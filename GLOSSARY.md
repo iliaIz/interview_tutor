@@ -94,6 +94,48 @@ The declared runtime-fidelity tier of a kata, distinguishing capabilities execut
 - **Durable Owner**: `practice-catalog` (manifest metadata)
 - **Invariants**: Every new kata declares exactly one tier; a spike-gated kata cannot be published as available before its gate passes; tier metadata never changes runtime behavior by itself.
 
+### Legacy Percentage Grading
+The original grading contract still applied to unmigrated catalog katas, scoring a submission solely by the share of valid mutants killed after the baseline suite passes.
+
+- **Avoid**: Default semantic grading, ambiguous "legacy mode", old scoring
+- **Durable Owner**: `sandbox-evaluation` (manifest-driven evaluation)
+- **Invariants**: Applies only when a manifest declares no semantic grading contract; its thresholds and historical verdicts are never rewritten; it remains supported until a separate contract-retirement decision.
+
+### Legacy Migration Cohort
+The catalog katas still graded under the legacy percentage contract and targeted by the final semantic-v2 migration phase.
+
+- **Avoid**: "legacy-42", old katas, wave backlog
+- **Durable Owner**: `practice-catalog` (catalog manifests)
+- **Invariants**: Membership is derived from the absence of a semantic grading declaration, never hardcoded as a list; a kata leaves the cohort only after its migration proof passes; no kata remains legacy when the phase closes.
+
+### Semantic v2 Migration
+The evidence-gated transition of a single legacy kata to semantic grading, preserving its learner-visible core.
+
+- **Avoid**: Bulk rewrite, contract flag flip
+- **Durable Owner**: `sandbox-evaluation` and `practice-catalog` (manifest-driven evaluation)
+- **Invariants**: Golden proof with full explicit kills and zero crash or stillborn outcomes; starter passes baseline and stays below threshold; semantic classification of every mutant; authoring witness proof and review-rubric anchors present; production sources, starter test, golden test, threshold, and existing mutant identities remain unchanged; content defects found during migration are fixed under a separate content ticket, never silently folded into migration.
+
+### Migration Transition Allowlist
+A temporary, explicitly enumerated set of kata identities permitted to differ from baseline snapshots during the current migration batch.
+
+- **Avoid**: Baseline regeneration, snapshot waiver, blanket transition exception
+- **Durable Owner**: `sandbox-evaluation` (baseline guard)
+- **Invariants**: Scoped to the current batch only; every other snapshot row stays byte-identical; absent entry fails closed; removed when the migration phase closes.
+
+### Migration Verifier
+A single deterministic CI check that reports migration progress and delegates proof obligations to the existing catalog, authoring, golden, starter, scanner, and baseline seams.
+
+- **Avoid**: One-off script, manual checklist, parallel gate implementation
+- **Durable Owner**: `sandbox-evaluation` (CI gates)
+- **Invariants**: Makes remaining legacy membership explicit; fails closed on any missing proof or residual unmigrated kata; reuses existing seams rather than duplicating them.
+
+### Zero-Legacy Completion Gate
+The closure criterion requiring every catalog kata to declare semantic grading with all migration proofs green under remote verification and deployment.
+
+- **Avoid**: "Migration done", flag-flip complete
+- **Durable Owner**: `practice-catalog` and `sandbox-evaluation` (catalog and evaluation gates)
+- **Invariants**: Requires empty legacy membership, cohort-wide authoring fixtures, zero scanner errors, golden and starter evidence for every kata, green remote verification and deployment; only then may the deferring umbrella issue and pending verification state be closed.
+
 ### Software Design & Pattern Architecture
 
 ### Design Pattern Kata
