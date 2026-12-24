@@ -1,0 +1,185 @@
+[
+  {
+    "id": "kata_test_validation_groups_el_safety",
+    "slug": "kata-test-validation-groups-el-safety",
+    "title": "KATA-TEST-69: Standalone WebMvc Validation Slice with Group Sequences, Cross-Field Property Nodes, Indexed Container Paths and EL-Literal Safety",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-69",
+    "curriculumOrder": 69,
+    "badge": "Validation Groups & EL Safety Suite",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, Spring WebMvc 7.1.1 standalone MockMvc, Hibernate Validator 9.2.0.Final ParameterMessageInterpolator, Jackson 2.22.1, Jakarta Validation @GroupSequence/@Valid, AssertJ 3.27.7",
+    "timeLimitMinutes": 90,
+    "shortDescription": "Напишите standalone WebMvc validation-slice для @GroupSequence short-circuit, class-level cross-field property node, детерминированной сортировки индексированных List<@Valid> путей, 422/400 problem+json advice и сохранения EL-подобного шаблона ${1+1} буквальным через ParameterMessageInterpolator.",
+    "instructionsMarkdown": "### Задача\n\nВ пакете `com.acme.validation` реализован автономный validation-срез Spring WebMvc: DTO-запрос заказа, class-level cross-field ограничение, каскадная валидация вложенного списка, сортировка нарушений и advice для ошибок контроллера.\n\nКонтракт production-кода:\n- `OrderRequest` — корневой DTO с `@GroupSequence({ValidationStep1.class, ValidationStep2.class, OrderRequest.class})` и class-level ограничением `@ValidOrder`. Поле `sku` помечено `@NotBlank(message = \"sku-required\", groups = ValidationStep1.class)`, поле `quantity` — `@Min(value = 1, message = \"quantity-too-small\", groups = ValidationStep2.class)`, поле `note` — `@Size(max = 5, message = ValidationMessages.EL_LITERAL)`, список `items` — `List<@Valid LineItem>`. При невалидном Step1 валидация короткозамыкается: нарушений из Step2, note и class-level ограничения не будет.\n- `ValidationMessages.EL_LITERAL` содержит шаблон `\"literal ${1+1} payload\"`. Интерполятор сообщений — только `ParameterMessageInterpolator`: EL-подобный шаблон обязан оставаться буквальной строкой, без вычисления выражения.\n- `LineItem` содержит `@NotBlank(message = \"line-sku-required\") String sku` и `@Min(value = 1, message = \"line-qty-min\") int quantity`.\n- `@ValidOrder` / `OrderTotalValidator` — class-level cross-field ограничение: сумма `quantity` по всем элементам `items` не должна превышать `10`. При превышении нарушение добавляется как property node `total` с сообщением `\"total-exceeds-limit\"`.\n- `ValidationSupport.sortedByPath(Set<ConstraintViolation<T>>)` возвращает нарушения, детерминированно отсортированные по строковому property path; `ValidationSupport.paths(...)` возвращает список путей в этом порядке. Для вложенного списка ожидаются пути вида `items[0].sku`, `items[1].quantity`.\n- `OrderController` предоставляет `GET /search?q=...` с `@RequestParam @NotBlank(message = \"query-required\")` и `POST /orders` с `@RequestBody Map<String,Object>`.\n- `ValidationAdvice` (`@RestControllerAdvice`) преобразует `HandlerMethodValidationException` в `application/problem+json` со статусом `422`, заголовком `\"Validation failed\"` и detail `\"query-param-invalid\"`, а `HttpMessageNotReadableException` — в `application/problem+json` со статусом `400` и detail `\"malformed-json\"`.\n\nВ workspace уже лежит starter `ValidationGroupsElSafetyTest.java`: он зелёный на baseline, но проверяет только отсутствие нарушений у валидного заказа и 400 на битом JSON; он не покрывает short-circuit групп, EL-literal, cross-field property node, сортировку индексированных путей и 422 для query-параметра.\n\n### Что сделать\n\nНапишите полноценный `ValidationGroupsElSafetyTest` (не меняя production-файлы), используя реальный S3 classpath: standalone Spring WebMvc 7.1.1 `MockMvc` (без полного `ApplicationContext` и без Spring Boot), Hibernate Validator 9.2.0.Final с `ParameterMessageInterpolator`, один Jackson 2.22.1:\n- создавайте `ObjectMapper`, `LocalValidatorFactoryBean` с `setMessageInterpolator(new ParameterMessageInterpolator())`, вызывайте `afterPropertiesSet()` и настраивайте `MockMvcBuilders.standaloneSetup(new OrderController()).setControllerAdvice(new ValidationAdvice()).setMessageConverters(new MappingJackson2HttpMessageConverter(mapper)).setValidator(validatorFactory).build()`; в teardown обязательно вызывайте `validatorFactory.close()` и `mapper.clearCaches()`;\n- зарегистрируйте `ProblemDetailMixin` для `ProblemDetail`, чтобы `ProblemDetail` сериализовался в problem+json с полем `status` и detail;\n- проверьте short-circuit `@GroupSequence`: для `new OrderRequest(\"\", 0, \"ok\", List.of())` ожидается ровно одно нарушение `sku` с сообщением `\"sku-required\"`;\n- проверьте EL-safety: для `note = \"123456\"` и валидных остальных полей ожидается нарушение `note` с буквальным сообщением `\"literal ${1+1} payload\"`;\n- проверьте class-level cross-field: для элементов с quantity `6` и `5` ожидается одно нарушение с property path `total` и сообщением `\"total-exceeds-limit\"`;\n- проверьте индексированные пути контейнера: для `new LineItem(\"\", 1)` и `new LineItem(\"B\", 0)` после `ValidationSupport.sortedByPath` ожидаются пути `items[0].sku`, `items[1].quantity` и сообщения `\"line-sku-required\"`, `\"line-qty-min\"`;\n- проверьте standalone MockMvc: `GET /search` с пустым `q` возвращает `422`, content type `application/problem+json`, тело содержит `\"status\":422` и `query-param-invalid`; `POST /orders` с `not-json` возвращает `400`, `application/problem+json` и `malformed-json`;\n- каждый AssertJ-ассерт сопровождайте `.as(...)`, не сравнивайте record-объекты целиком через `isEqualTo(new ...(...))` — сравнивайте поля, пути и строки.\n\nGolden/final решение должно давать 0 scanner ERROR и score 100, убивая явно (AssertionError) все 5 мутантов; starter проходит baseline и остаётся ниже 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только пинованные зависимости S3 real classpath (Spring WebMvc 7.1.1, Hibernate Validator 9.2.0.Final, Jackson 2.22.1); новых JAR нет.\n- Никаких `Thread.sleep`, `@Disabled`/`@Ignore`, try/catch внутри `@Test`, широких `RuntimeException`/`Exception`/`Throwable` в `assertThrows` и обращений к сети/полному `ApplicationContext`.\n- Не меняйте production-файлы; итоговый файл теста — только `ValidationGroupsElSafetyTest.java`.\n\n### P8-критерии (обязательные якоря)\n\n- Runtime tier: real_classpath_spike - standalone Spring WebMvc 7.1.1 MockMvc + Hibernate Validator 9.2.0.Final ParameterMessageInterpolator + Jackson 2.22.1 из пинованного offline S3-набора, resident parent loader + disposable child loader per variant, без stub-аппроксимаций.\n- RIPR: каждый тест должен доводить Reachability -> Infection -> Propagation до наблюдаемого AssertionError на мутанте, а не только покрывать строки production-кода.\n- Test-double discipline: только реальные `OrderRequest`, `LineItem`, `OrderTotalValidator`, `ValidationSupport`, `OrderController` и `ValidationAdvice`; моки не нужны; проверяются настоящие constraint violations, property paths и problem+json ответы.\n- Maintainability & determinism: AAA, говорящие имена, `.as(...)` на каждом ассерте, детерминированные входы и порядок сортировки по property path, per-test lifecycle с `validatorFactory.close()` и `mapper.clearCaches()`, без `Thread.sleep` и без системных часов.\n- AI-audit: отчёт AI-генерируемого решения проверяется на coverage illusion, тавтологии, пропущенные ветки, нестабильность и подмену реального рантайма; suite проходит S3 real-classpath execution с ParameterMessageInterpolator и без Unified EL.\n\n### Примечание\n\n- Проверки, не покрывающие 5 мутантов (реверс `@GroupSequence`, отключение лимита total, сортировка по message вместо path, изменение EL-литерала, downgrade 422 -> 400 для query validation), убиваются только явным AssertionError, без расчёта на crash.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/acme/validation/ValidationMessages.java",
+        "content": "package com.acme.validation;\n\npublic final class ValidationMessages {\n    public static final String EL_LITERAL = \"literal ${1+1} payload\";\n\n    private ValidationMessages() {\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ValidationStep1.java",
+        "content": "package com.acme.validation;\n\npublic interface ValidationStep1 {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ValidationStep2.java",
+        "content": "package com.acme.validation;\n\npublic interface ValidationStep2 {\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/LineItem.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.constraints.Min;\nimport jakarta.validation.constraints.NotBlank;\n\npublic class LineItem {\n    @NotBlank(message = \"line-sku-required\")\n    private final String sku;\n\n    @Min(value = 1, message = \"line-qty-min\")\n    private final int quantity;\n\n    public LineItem(String sku, int quantity) {\n        this.sku = sku;\n        this.quantity = quantity;\n    }\n\n    public String sku() {\n        return sku;\n    }\n\n    public int quantity() {\n        return quantity;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ValidOrder.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.Constraint;\nimport jakarta.validation.Payload;\nimport java.lang.annotation.ElementType;\nimport java.lang.annotation.Retention;\nimport java.lang.annotation.RetentionPolicy;\nimport java.lang.annotation.Target;\n\n@Retention(RetentionPolicy.RUNTIME)\n@Target(ElementType.TYPE)\n@Constraint(validatedBy = OrderTotalValidator.class)\npublic @interface ValidOrder {\n    String message() default \"total-exceeds-limit\";\n\n    Class<?>[] groups() default {};\n\n    Class<? extends Payload>[] payload() default {};\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/OrderTotalValidator.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.ConstraintValidator;\nimport jakarta.validation.ConstraintValidatorContext;\nimport java.util.List;\n\npublic class OrderTotalValidator implements ConstraintValidator<ValidOrder, OrderRequest> {\n    @Override\n    public boolean isValid(OrderRequest value, ConstraintValidatorContext context) {\n        if (value == null) {\n            return true;\n        }\n        int total = 0;\n        List<LineItem> items = value.items();\n        if (items != null) {\n            for (LineItem item : items) {\n                if (item != null) {\n                    total += item.quantity();\n                }\n            }\n        }\n        if (total <= 10) {\n            return true;\n        }\n        context.disableDefaultConstraintViolation();\n        context.buildConstraintViolationWithTemplate(\"total-exceeds-limit\")\n            .addPropertyNode(\"total\")\n            .addConstraintViolation();\n        return false;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/OrderRequest.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.GroupSequence;\nimport jakarta.validation.Valid;\nimport jakarta.validation.constraints.Min;\nimport jakarta.validation.constraints.NotBlank;\nimport jakarta.validation.constraints.Size;\nimport java.util.List;\n\n@GroupSequence({ValidationStep1.class, ValidationStep2.class, OrderRequest.class})\n@ValidOrder\npublic class OrderRequest {\n    @NotBlank(message = \"sku-required\", groups = ValidationStep1.class)\n    private final String sku;\n\n    @Min(value = 1, message = \"quantity-too-small\", groups = ValidationStep2.class)\n    private final int quantity;\n\n    @Size(max = 5, message = ValidationMessages.EL_LITERAL)\n    private final String note;\n\n    private final List<@Valid LineItem> items;\n\n    public OrderRequest(String sku, int quantity, String note, List<LineItem> items) {\n        this.sku = sku;\n        this.quantity = quantity;\n        this.note = note;\n        this.items = items;\n    }\n\n    public String sku() {\n        return sku;\n    }\n\n    public int quantity() {\n        return quantity;\n    }\n\n    public String note() {\n        return note;\n    }\n\n    public List<LineItem> items() {\n        return items;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ValidationSupport.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.ConstraintViolation;\nimport java.util.ArrayList;\nimport java.util.Comparator;\nimport java.util.List;\nimport java.util.Set;\n\npublic final class ValidationSupport {\n    private ValidationSupport() {\n    }\n\n    public static <T> List<ConstraintViolation<T>> sortedByPath(Set<ConstraintViolation<T>> violations) {\n        List<ConstraintViolation<T>> ordered = new ArrayList<>(violations);\n        ordered.sort(Comparator.comparing((ConstraintViolation<T> violation) -> violation.getPropertyPath().toString()));\n        return ordered;\n    }\n\n    public static List<String> paths(List<? extends ConstraintViolation<?>> violations) {\n        List<String> paths = new ArrayList<>();\n        for (ConstraintViolation<?> violation : violations) {\n            paths.add(violation.getPropertyPath().toString());\n        }\n        return paths;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/OrderController.java",
+        "content": "package com.acme.validation;\n\nimport jakarta.validation.constraints.NotBlank;\nimport java.util.LinkedHashMap;\nimport java.util.Map;\nimport org.springframework.http.MediaType;\nimport org.springframework.web.bind.annotation.GetMapping;\nimport org.springframework.web.bind.annotation.PostMapping;\nimport org.springframework.web.bind.annotation.RequestBody;\nimport org.springframework.web.bind.annotation.RequestParam;\nimport org.springframework.web.bind.annotation.RestController;\n\n@RestController\npublic class OrderController {\n    @GetMapping(\"/search\")\n    public Map<String, Object> search(\n            @RequestParam(name = \"q\") @NotBlank(message = \"query-required\") String q) {\n        Map<String, Object> body = new LinkedHashMap<>();\n        body.put(\"query\", q);\n        return body;\n    }\n\n    @PostMapping(value = \"/orders\", consumes = MediaType.APPLICATION_JSON_VALUE)\n    public Map<String, Object> create(@RequestBody Map<String, Object> body) {\n        return body;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ProblemDetailMixin.java",
+        "content": "package com.acme.validation;\n\nimport com.fasterxml.jackson.annotation.JsonAnyGetter;\nimport com.fasterxml.jackson.annotation.JsonAnySetter;\nimport com.fasterxml.jackson.annotation.JsonInclude;\nimport java.util.Map;\n\n@JsonInclude(JsonInclude.Include.NON_EMPTY)\npublic interface ProblemDetailMixin {\n    @JsonAnyGetter\n    Map<String, Object> getProperties();\n\n    @JsonAnySetter\n    void setProperty(String name, Object value);\n}\n"
+      },
+      {
+        "path": "src/main/java/com/acme/validation/ValidationAdvice.java",
+        "content": "package com.acme.validation;\n\nimport org.springframework.http.MediaType;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.ResponseEntity;\nimport org.springframework.http.converter.HttpMessageNotReadableException;\nimport org.springframework.web.bind.annotation.ExceptionHandler;\nimport org.springframework.web.bind.annotation.RestControllerAdvice;\nimport org.springframework.web.method.annotation.HandlerMethodValidationException;\n\n@RestControllerAdvice\npublic class ValidationAdvice {\n    @ExceptionHandler(HandlerMethodValidationException.class)\n    public ResponseEntity<ProblemDetail> handleMethodValidation(HandlerMethodValidationException exception) {\n        return problem(422, \"Validation failed\", \"query-param-invalid\");\n    }\n\n    @ExceptionHandler(HttpMessageNotReadableException.class)\n    public ResponseEntity<ProblemDetail> handleUnreadable(HttpMessageNotReadableException exception) {\n        return problem(400, \"Bad Request\", \"malformed-json\");\n    }\n\n    private ResponseEntity<ProblemDetail> problem(int status, String title, String detail) {\n        ProblemDetail problem = ProblemDetail.forStatus(status);\n        problem.setTitle(title);\n        problem.setDetail(detail);\n        return ResponseEntity.status(status)\n            .contentType(MediaType.APPLICATION_PROBLEM_JSON)\n            .body(problem);\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/acme/validation/ValidationGroupsElSafetyTest.java",
+        "content": "package com.acme.validation;\n\nimport com.fasterxml.jackson.databind.ObjectMapper;\nimport jakarta.validation.Validator;\nimport java.util.List;\nimport org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;\nimport org.junit.jupiter.api.AfterEach;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;\nimport org.springframework.mock.web.MockHttpServletResponse;\nimport org.springframework.test.web.servlet.MockMvc;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\n\npublic class ValidationGroupsElSafetyTest {\n    private ObjectMapper mapper;\n    private LocalValidatorFactoryBean validatorFactory;\n    private Validator validator;\n    private MockMvc mvc;\n\n    @BeforeEach\n    void setUp() {\n        mapper = new ObjectMapper();\n        mapper.addMixIn(ProblemDetail.class, ProblemDetailMixin.class);\n        validatorFactory = new LocalValidatorFactoryBean();\n        validatorFactory.setMessageInterpolator(new ParameterMessageInterpolator());\n        validatorFactory.afterPropertiesSet();\n        validator = validatorFactory.getValidator();\n        mvc = MockMvcBuilders.standaloneSetup(new OrderController())\n            .setControllerAdvice(new ValidationAdvice())\n            .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))\n            .setValidator(validatorFactory)\n            .build();\n    }\n\n    @AfterEach\n    void tearDown() {\n        validatorFactory.close();\n        mapper.clearCaches();\n    }\n\n    @Test\n    void validOrderHasNoViolations() {\n        assertThat(validator.validate(new OrderRequest(\"SKU-1\", 1, \"ok\", List.of(new LineItem(\"A\", 1)))))\n            .as(\"starter valid order has no violations\")\n            .isEmpty();\n    }\n\n    @Test\n    void malformedJsonReturns400ProblemDetail() throws Exception {\n        MockHttpServletResponse response = mvc.perform(post(\"/orders\")\n                .contentType(MediaType.APPLICATION_JSON)\n                .content(\"not-json\"))\n            .andReturn()\n            .getResponse();\n        assertThat(response.getStatus()).as(\"malformed JSON returns 400\").isEqualTo(400);\n        assertThat(response.getContentAsString())\n            .as(\"malformed JSON body contains detail\")\n            .contains(\"malformed-json\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_validation_01_group_sequence_reversed",
+        "name": "Bean Validation group sequence evaluates Step2 before Step1",
+        "description": "Reverses the @GroupSequence order so an invalid Step2 quantity short-circuits before the required Step1 sku violation is reported.",
+        "mutatorType": "GroupSequenceOrderMutator",
+        "file": "src/main/java/com/acme/validation/OrderRequest.java",
+        "line": 10,
+        "riprStage": "RIPR_1",
+        "faultClass": "GROUP_SEQUENCE_REVERSED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 9,
+          "removed": [
+            "@GroupSequence({ValidationStep1.class, ValidationStep2.class, OrderRequest.class})"
+          ],
+          "added": [
+            "@GroupSequence({ValidationStep2.class, ValidationStep1.class, OrderRequest.class})"
+          ],
+          "baseSha": "603abba378b8aa43"
+        }
+      },
+      {
+        "id": "mutant_validation_02_total_limit_disabled",
+        "name": "Cross-field total limit accepts every non-negative total",
+        "description": "Relaxes the total <= 10 guard to total >= 0, so over-limit orders never receive the custom total property-node violation.",
+        "mutatorType": "BoundaryRelaxationMutator",
+        "file": "src/main/java/com/acme/validation/OrderTotalValidator.java",
+        "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "TOTAL_LIMIT_DISABLED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 21,
+          "removed": [
+            "        if (total <= 10) {"
+          ],
+          "added": [
+            "        if (total >= 0) {"
+          ],
+          "baseSha": "bb8e04d9cf763ef3"
+        }
+      },
+      {
+        "id": "mutant_validation_03_sort_by_message",
+        "name": "Violation sorting orders by message instead of property path",
+        "description": "Sorts constraint violations by their message text instead of property path, so indexed container paths are returned in the wrong deterministic order.",
+        "mutatorType": "ComparatorFieldSwapMutator",
+        "file": "src/main/java/com/acme/validation/ValidationSupport.java",
+        "line": 15,
+        "riprStage": "RIPR_1",
+        "faultClass": "SORT_BY_MESSAGE_NOT_PATH",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 14,
+          "removed": [
+            "        ordered.sort(Comparator.comparing((ConstraintViolation<T> violation) -> violation.getPropertyPath().toString()));"
+          ],
+          "added": [
+            "        ordered.sort(Comparator.comparing((ConstraintViolation<T> violation) -> violation.getMessage()));"
+          ],
+          "baseSha": "bd83bbfbe0608589"
+        }
+      },
+      {
+        "id": "mutant_validation_04_el_template_mutated",
+        "name": "EL-like validation message template loses its literal payload",
+        "description": "Changes the EL literal constant to an already evaluated-looking value, breaking the guarantee that ${1+1} remains an unevaluated literal template.",
+        "mutatorType": "MessageTemplateMutator",
+        "file": "src/main/java/com/acme/validation/ValidationMessages.java",
+        "line": 4,
+        "riprStage": "RIPR_1",
+        "faultClass": "EL_TEMPLATE_BECAME_LITERAL_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 1,
+        "mutatedContent": "package com.acme.validation;\n\npublic final class ValidationMessages {\n    public static final String EL_LITERAL = \"literal 2 payload\";\n\n    private ValidationMessages() {\n    }\n}\n"
+      },
+      {
+        "id": "mutant_validation_05_query_status_downgraded",
+        "name": "Query parameter validation failure returns 400 instead of 422",
+        "description": "Changes the HandlerMethodValidationException advice status from 422 to 400, misclassifying query parameter binding failures as malformed requests.",
+        "mutatorType": "HttpStatusMutator",
+        "file": "src/main/java/com/acme/validation/ValidationAdvice.java",
+        "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "QUERY_VALIDATION_STATUS_DOWNGRADED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 14,
+          "removed": [
+            "        return problem(422, \"Validation failed\", \"query-param-invalid\");"
+          ],
+          "added": [
+            "        return problem(400, \"Validation failed\", \"query-param-invalid\");"
+          ],
+          "baseSha": "75d07ddbba6890c3"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/acme/validation/ValidationGroupsElSafetyTest.java",
+        "content": "package com.acme.validation;\n\nimport com.fasterxml.jackson.databind.ObjectMapper;\nimport jakarta.validation.ConstraintViolation;\nimport jakarta.validation.Validator;\nimport java.util.List;\nimport org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;\nimport org.junit.jupiter.api.AfterEach;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.Test;\nimport org.springframework.http.MediaType;\nimport org.springframework.http.ProblemDetail;\nimport org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;\nimport org.springframework.mock.web.MockHttpServletResponse;\nimport org.springframework.test.web.servlet.MockMvc;\nimport org.springframework.test.web.servlet.setup.MockMvcBuilders;\nimport org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;\n\npublic class ValidationGroupsElSafetyTest {\n    private ObjectMapper mapper;\n    private LocalValidatorFactoryBean validatorFactory;\n    private Validator validator;\n    private MockMvc mvc;\n\n    @BeforeEach\n    void setUp() {\n        mapper = new ObjectMapper();\n        mapper.addMixIn(ProblemDetail.class, ProblemDetailMixin.class);\n        validatorFactory = new LocalValidatorFactoryBean();\n        validatorFactory.setMessageInterpolator(new ParameterMessageInterpolator());\n        validatorFactory.afterPropertiesSet();\n        validator = validatorFactory.getValidator();\n        mvc = MockMvcBuilders.standaloneSetup(new OrderController())\n            .setControllerAdvice(new ValidationAdvice())\n            .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))\n            .setValidator(validatorFactory)\n            .build();\n    }\n\n    @AfterEach\n    void tearDown() {\n        validatorFactory.close();\n        mapper.clearCaches();\n    }\n\n    @Test\n    void groupSequenceShortCircuitsAfterFirstFailingGroup() {\n        List<ConstraintViolation<OrderRequest>> violations = ValidationSupport.sortedByPath(\n            validator.validate(new OrderRequest(\"\", 0, \"ok\", List.of())));\n        assertThat(violations).as(\"only the first failing group reports violations\").hasSize(1);\n        assertThat(violations.get(0).getPropertyPath().toString())\n            .as(\"step one short-circuit path\")\n            .isEqualTo(\"sku\");\n        assertThat(violations.get(0).getMessage())\n            .as(\"step one short-circuit message\")\n            .isEqualTo(\"sku-required\");\n    }\n\n    @Test\n    void parameterMessageInterpolatorKeepsElTemplateLiteral() {\n        List<ConstraintViolation<OrderRequest>> violations = ValidationSupport.sortedByPath(\n            validator.validate(new OrderRequest(\"SKU-1\", 1, \"123456\", List.of(new LineItem(\"A\", 1)))));\n        assertThat(violations).as(\"oversized note reports one violation\").hasSize(1);\n        assertThat(violations.get(0).getPropertyPath().toString())\n            .as(\"note property path\")\n            .isEqualTo(\"note\");\n        assertThat(violations.get(0).getMessage())\n            .as(\"EL expression stays a literal payload\")\n            .isEqualTo(\"literal ${1+1} payload\");\n    }\n\n    @Test\n    void classLevelConstraintReportsTotalPropertyNode() {\n        List<ConstraintViolation<OrderRequest>> violations = ValidationSupport.sortedByPath(\n            validator.validate(new OrderRequest(\"SKU-1\", 1, \"ok\",\n                List.of(new LineItem(\"A\", 6), new LineItem(\"B\", 5)))));\n        assertThat(violations).as(\"total over limit reports one cross-field violation\").hasSize(1);\n        assertThat(violations.get(0).getPropertyPath().toString())\n            .as(\"cross-field property node\")\n            .isEqualTo(\"total\");\n        assertThat(violations.get(0).getMessage())\n            .as(\"cross-field message\")\n            .isEqualTo(\"total-exceeds-limit\");\n    }\n\n    @Test\n    void indexedContainerPathsAreSortedDeterministically() {\n        List<ConstraintViolation<OrderRequest>> violations = ValidationSupport.sortedByPath(\n            validator.validate(new OrderRequest(\"SKU-1\", 1, \"ok\",\n                List.of(new LineItem(\"\", 1), new LineItem(\"B\", 0)))));\n        assertThat(ValidationSupport.paths(violations))\n            .as(\"indexed container element paths sorted by property path\")\n            .containsExactly(\"items[0].sku\", \"items[1].quantity\");\n        assertThat(violations.get(0).getMessage())\n            .as(\"first indexed item message\")\n            .isEqualTo(\"line-sku-required\");\n        assertThat(violations.get(1).getMessage())\n            .as(\"second indexed item message\")\n            .isEqualTo(\"line-qty-min\");\n    }\n\n    @Test\n    void queryParameterValidationFailureReturns422ProblemDetail() throws Exception {\n        MockHttpServletResponse response = mvc.perform(get(\"/search\").param(\"q\", \"\"))\n            .andReturn()\n            .getResponse();\n        assertThat(response.getStatus()).as(\"query param binding failure status\").isEqualTo(422);\n        assertThat(response.getContentType())\n            .as(\"query validation problem content type\")\n            .startsWith(\"application/problem+json\");\n        assertThat(response.getContentAsString())\n            .as(\"query validation problem body\")\n            .contains(\"\\\"status\\\":422\")\n            .contains(\"query-param-invalid\");\n    }\n\n    @Test\n    void malformedJsonReturns400ProblemDetail() throws Exception {\n        MockHttpServletResponse response = mvc.perform(post(\"/orders\")\n                .contentType(MediaType.APPLICATION_JSON)\n                .content(\"not-json\"))\n            .andReturn()\n            .getResponse();\n        assertThat(response.getStatus()).as(\"malformed JSON status\").isEqualTo(400);\n        assertThat(response.getContentType())\n            .as(\"malformed JSON problem content type\")\n            .startsWith(\"application/problem+json\");\n        assertThat(response.getContentAsString())\n            .as(\"malformed JSON problem body\")\n            .contains(\"\\\"status\\\":400\")\n            .contains(\"malformed-json\");\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "boundary_slices",
+    "capabilityTier": "real_classpath_spike",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  }
+]
