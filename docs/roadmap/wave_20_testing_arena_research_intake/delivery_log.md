@@ -220,3 +220,12 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
   `test_llm_gateway_client.js` 6/6, `test_question_evaluation_service.js` 7/7,
   `npm --prefix backend run test:practice:resilience` EXIT=0.
 - Log appended: 2026-12-24 (local green; remote gate pending next batch).
+
+### 2026-12-24 - Spec 79 post-spike ADR (T46 / #339): S1 capability profile & parent-loader decision
+- Tickets: #339 (T46); Wave B S1 implementation DAG published as #339-#344 under #302
+- Katas: none (decision gate only)
+- Commits: docs-only `docs(spec-79): ...` on `feat/wave-20-specs-74-79`
+- Remote CI: not required (docs-only; docs-only commits do not run CI)
+- Issues closed: #339 (T46)
+- Deviations / decisions: new `docs/adr/0008-s1-real-classpath-capability-profile-and-parent-loader.md` (`status: accepted`, `verification: pending`) amends ADR-0007 for S1 only. Approves capability-scoped `s1` profile for `#23-#27` (`real_classpath_spike` / `junit_platform_suites`) using pinned offline JUnit 6.1.3 + AssertJ 3.27.7 jars, resident platform-parent loader, disposable child loader per variant, spike-identical launcher controls, cleanup invariants, fail-closed errors, unchanged production envelope (`-Xmx128m`, 2500 ms, 384 MB, 512 PIDs, 32 MB tmpfs, offline). `#12` remains DEFERRED (S2b FAIL); S3 `#28-#30`/U1/U2 require separate `/to-tickets` + ADR; legacy-42 migration remains pending. Pointers added in specs README, roadmap README, ADR-0007 (frontmatter stays `verification: pending`); registry appended `2.80`.
+- Log appended: 2026-12-24.

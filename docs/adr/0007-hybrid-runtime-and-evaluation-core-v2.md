@@ -161,6 +161,10 @@ Frontmatter remains `verification: pending` because evidence for the whole ADR (
 - **No new JAR or flag:** all 21 Wave A katas run in the unchanged envelope (`-Xmx128m`, `2,500 ms` per-test timeout, no new JARs, no new JVM flags, no Docker/heap changes); `generic_stub_enhancement` relies only on Spec 75 stubs.
 - **Snapshot and verification evidence:** `backend/tests/fixtures/mutation_catalog_baseline.json` and `mutation_evaluation_baseline.json` intentionally add the 21 verified Wave A entries (63 katas / 13 shards) with the legacy 42 entries unchanged; `test:practice:mutation-baselines`, `test:practice:mutation-challenges`, `test:practice:authoring-gates`, `test:practice:mutation-golden`, `test:practice:mutation-representation`, frontend `test:catalog-contract`, and remote `ai-verify.yml` evidence are recorded in the functional registry section 2.78 and `delivery_log.md`.
 
+## Post-Spike ADR Pointer (2026-12-24, T46 / #339)
+
+> **Dated pointer:** [`ADR-0008`](0008-s1-real-classpath-capability-profile-and-parent-loader.md) (status `accepted`, verification `pending`) amends this ADR **for the S1 bundle only**: it approves the capability-scoped `s1` real-classpath profile (`capabilityTier: real_classpath_spike`, `junit_platform_suites`, `#23-#27`) with a resident platform-parent loader, pinned offline JUnit 6.1.3 + AssertJ 3.27.7 jars, and the unchanged production envelope (`-Xms16m -Xmx128m -XX:+UseSerialGC`, 2,500 ms per-test timeout, 384 MB / 512 PIDs / 32 MB tmpfs / offline). It authorizes no heap, flag, timeout, or container change; `#12` (S2b FAIL) remains DEFERRED; S3 (`#28-#30`, U1/U2) and the legacy-42 migration require separate decisions. This ADR-0007 frontmatter remains `verification: pending` until its full evidence list above is satisfied.
+
 ## Consequences
 
 ### Positive
