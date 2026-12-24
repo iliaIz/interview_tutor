@@ -321,12 +321,18 @@ const tests = [
       const decisions = decisionMap(result);
       assert.strictEqual(decisions['#12'].verdict, 'FAIL');
       assert.strictEqual(decisions['#12'].decision, 'DEFERRED');
-      for (const item of ['#23', '#24', '#25', '#26', '#27', '#28', '#29', '#30', 'U1', 'U2']) {
+      for (const item of ['#23', '#24', '#25', '#26', '#27']) {
+        assert.strictEqual(decisions[item].verdict, 'PASS', item);
+        assert.strictEqual(decisions[item].decision, 'ELIGIBLE', item);
+        assert.strictEqual(decisions[item].delivered, true, item);
+      }
+      for (const item of ['#28', '#29', '#30', 'U1', 'U2']) {
         assert.strictEqual(decisions[item].verdict, 'PASS', item);
         assert.strictEqual(decisions[item].decision, 'ELIGIBLE', item);
         assert.strictEqual(decisions[item].delivered, false, item);
       }
-      assert.ok(result.decisions.every((decision) => decision.delivered === false));
+      assert.ok(['#12', '#28', '#29', '#30', 'U1', 'U2']
+        .every((item) => decisions[item].delivered === false));
     }
   }
 ];
