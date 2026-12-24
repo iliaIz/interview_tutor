@@ -56,7 +56,7 @@ function testProfileMappingMatchesWorkflow() {
   const fullCommands = profiles.getProfile('full').steps.map((s) => s.cmd);
   assert.deepStrictEqual(fullCommands, workflowCommands, 'full profile must mirror every backend workflow command in order');
   assert.strictEqual(profiles.DEFAULT_PROFILE, 'full');
-  assert.strictEqual(profiles.getProfile('full').steps.filter((s) => s.build).length, 4);
+  assert.strictEqual(profiles.getProfile('full').steps.filter((s) => s.build).length, 5);
 
   const known = new Set(workflowCommands);
   for (const name of Object.keys(profiles.PROFILES)) {

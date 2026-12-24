@@ -18,12 +18,14 @@ const INTEGRATION_NODE_TESTS = [
   'tests/test_evaluation_core_counters.js',
   'tests/test_sandbox_build_daemon_lifecycle.js',
   'tests/test_sandbox_real_classpath_s1.js',
+  'tests/test_sandbox_real_classpath_s3.js',
   'tests/test_verify_local.js'
 ];
 
 const SHARED_BUILD = { id: 'build:shared', cmd: 'npm --prefix shared run build', cwd: 'repo', build: true };
 const BACKEND_BUILD = { id: 'build:backend', cmd: 'npm run build', cwd: 'backend', build: true };
 const S1_RUNTIME_BUILD = { id: 'build:s1-runtime', cmd: 'npm run build:s1-runtime', cwd: 'backend', build: true };
+const S3_RUNTIME_BUILD = { id: 'build:s3-runtime', cmd: 'npm run build:s3-runtime', cwd: 'backend', build: true };
 const SANDBOX_BUILD = { id: 'build:sandbox', cmd: 'npm run build:sandbox', cwd: 'backend', build: true };
 const HYGIENE = { id: 'verify-hygiene', cmd: 'npm run verify-hygiene', cwd: 'backend', failFast: true };
 
@@ -89,6 +91,7 @@ const PROFILES = {
       { ...BACKEND_BUILD },
       { ...HYGIENE },
       { ...S1_RUNTIME_BUILD },
+      { ...S3_RUNTIME_BUILD },
       { ...SANDBOX_BUILD },
       ...MUTATION_TEST_STEPS
     ]
@@ -119,6 +122,7 @@ const PROFILES = {
       step('test:live:tool-isolation'),
       step('test:hr'),
       { ...S1_RUNTIME_BUILD },
+      { ...S3_RUNTIME_BUILD },
       { ...SANDBOX_BUILD },
       step('test:practice:mutation-golden', { jvm: true }),
       step('test:practice:authoring-gates', { jvm: true }),
