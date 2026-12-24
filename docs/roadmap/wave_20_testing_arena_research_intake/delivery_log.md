@@ -425,3 +425,4 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: added bounded exponential backoff + Retry-After (max 5 attempts, 1s base, 10s cap) for retryable HTTP 408/429/5xx and network errors in buildRealClasspathRuntime.js; 404/other 4xx and SHA-256 mismatches remain fail-closed without retry; new test_real_classpath_download_retry.js wired into LocalVerifyProfiles and both workflows. No jar pins, hashes, thresholds, or kata changes.
 - Metrics: local test_real_classpath_download_retry.js PASS; test_verify_local.js PASS.
 - Log appended: 2026-12-25 (deploy parity run hit Maven 429; retry fix).
+- Verification: deploy.yml run 51682816860 GREEN on commit 03c18dbab4bdb0d656780add02da686e40cf06bd (full parity quality gate, sandbox/backend/frontend image builds, Deploy to VPS via SSH & Verify). Umbrella issues #297-#301 and #336 closed; only #302 remains open.
