@@ -326,13 +326,15 @@ const tests = [
         assert.strictEqual(decisions[item].decision, 'ELIGIBLE', item);
         assert.strictEqual(decisions[item].delivered, true, item);
       }
-      for (const item of ['U1', 'U2']) {
-        assert.strictEqual(decisions[item].verdict, 'PASS', item);
-        assert.strictEqual(decisions[item].decision, 'ELIGIBLE', item);
-        assert.strictEqual(decisions[item].delivered, false, item);
-      }
-      assert.ok(['#12', 'U1', 'U2']
-        .every((item) => decisions[item].delivered === false));
+      assert.strictEqual(decisions.U1.verdict, 'PASS');
+      assert.strictEqual(decisions.U1.decision, 'ELIGIBLE');
+      assert.strictEqual(decisions.U1.delivered, true);
+      assert.strictEqual(decisions.U2.verdict, 'PASS');
+      assert.strictEqual(decisions.U2.decision, 'ELIGIBLE');
+      assert.strictEqual(decisions.U2.delivered, false);
+      const undelivered = ['#12', 'U1', 'U2']
+        .filter((item) => decisions[item].delivered === false);
+      assert.deepStrictEqual(undelivered, ['#12', 'U2']);
     }
   }
 ];

@@ -16,6 +16,10 @@ const path = require('path');
 
 const EVALUATION_BASELINE_PATH = path.resolve(__dirname, 'fixtures/mutation_evaluation_baseline.json');
 const GOLDEN_SCORE = 100;
+const ALLOWED_S3_LEGACY_UPGRADE_IDS = new Set([
+  'kata_test_spring_webmvc_problem_detail',
+  'kata_test_jackson_financial_pan_masking'
+]);
 
 function loadEvaluationBaseline(baselinePath = EVALUATION_BASELINE_PATH) {
   assert.ok(fs.existsSync(baselinePath), `Missing mutation evaluation baseline snapshot: ${baselinePath}`);
@@ -58,6 +62,7 @@ function rowFromResult(result) {
     id: result.id,
     order: result.order,
     status: result.status,
+    requiredMutationScore: typeof result.requiredMutationScore === 'number' ? result.requiredMutationScore : null,
     starterScore: starter ? starter.score : null,
     goldenScore: golden ? golden.score : null,
     starterKilled: starter ? starter.killed : null,
@@ -93,6 +98,35 @@ function compareRowToExpected(row, expected) {
 }
 
 /**
+ * Scoped Spec 79 U1/U2 legacy -> S3 upgrade transition, valid only while the
+ * committed evaluation snapshot still holds the legacy rows (T58 refreshes it).
+ */
+function compareS3UpgradeRowToExpected(row, expected) {
+  if (
+    !ALLOWED_S3_LEGACY_UPGRADE_IDS.has(expected.id) ||
+    expected.requiredMutationScore !== 90 ||
+    !row ||
+    row.requiredMutationScore !== 80
+  ) {
+    return null;
+  }
+  const diffs = [];
+  if (row.status !== 'PASS') diffs.push(`status=${row.status} expected PASS`);
+  if (row.goldenScore !== GOLDEN_SCORE) diffs.push(`goldenScore=${row.goldenScore} expected ${GOLDEN_SCORE}`);
+  if (row.goldenKilled !== 5) diffs.push(`goldenKilled=${row.goldenKilled} expected 5`);
+  if (row.starterKilled !== expected.starterKilled) {
+    diffs.push(`starterKilled=${row.starterKilled} expected ${expected.starterKilled}`);
+  }
+  if (row.starterStillborn !== 0) diffs.push(`starterStillborn must be 0`);
+  if (row.goldenStillborn !== 0) diffs.push(`goldenStillborn must be 0`);
+  if (row.scannerVerdict !== 'VALID') diffs.push(`scannerVerdict=${row.scannerVerdict} expected VALID`);
+  if (typeof row.starterScore !== 'number' || !(row.starterScore < 80)) {
+    diffs.push(`starterScore=${row.starterScore} must be < 80`);
+  }
+  return diffs;
+}
+
+/**
  * Compare real golden-gate per-kata results against the committed baseline snapshot.
  * `results` entries must expose `id`, `status`, and structured starter/golden pass fields
  * added by golden_gate_rules.evaluatePass (score, killed, stillborn, scannerVerdict).
@@ -106,7 +140,8 @@ function compareGoldenGateResultsToBaseline(results, baseline) {
   for (const expected of baseline.katas) {
     const result = resultById.get(expected.id);
     const row = result ? rowFromResult(result) : null;
-    const diffs = compareRowToExpected(row, expected);
+    const upgradeDiffs = compareS3UpgradeRowToExpected(row, expected);
+    const diffs = upgradeDiffs !== null ? upgradeDiffs : compareRowToExpected(row, expected);
     if (diffs.length > 0) failures.push(`${expected.id}: ${diffs.join('; ')}`);
     perKata.push({
       id: expected.id,

@@ -36,12 +36,29 @@ function loadMutationCatalogBaseline(baselinePath = BASELINE_PATH) {
   return baseline;
 }
 
+const ALLOWED_S3_LEGACY_UPGRADE_IDS = new Set([
+  'kata_test_spring_webmvc_problem_detail',
+  'kata_test_jackson_financial_pan_masking'
+]);
+
+function isAllowedS3LegacyScoreUpgrade(expected, current, meta) {
+  return (
+    ALLOWED_S3_LEGACY_UPGRADE_IDS.has(expected.id) &&
+    expected.requiredMutationScore === 90 &&
+    current.requiredMutationScore === 80 &&
+    current.gradingContract === 'semantic_v2' &&
+    meta.capabilityTier === 'real_classpath_spike'
+  );
+}
+
 /**
  * Compares the loaded catalog against every baseline entry by id and identity fields.
- * Returns per-kata failures (removals / identity changes) and ADDED ids.
+ * Returns per-kata failures (removals / identity changes), ADDED ids, and UPDATED ids
+ * (only the approved Spec 79 U1/U2 legacy -> S3 real_classpath_spike transitions).
  */
 function compareMutationCatalogToBaseline(challenges, baseline) {
   const failures = [];
+  const updatedIds = [];
   const currentById = new Map(challenges.map((c) => [c.id, c]));
   if (challenges.length < baseline.totalChallenges) {
     failures.push(`Loaded catalog count ${challenges.length} is below baseline snapshot count ${baseline.totalChallenges}`);
@@ -78,9 +95,13 @@ function compareMutationCatalogToBaseline(challenges, baseline) {
       failures.push(`Kata '${expected.id}' archetype changed: expected '${expected.archetype}', got '${meta.archetype}'`);
     }
     if (current.requiredMutationScore !== expected.requiredMutationScore) {
-      failures.push(
-        `Kata '${expected.id}' requiredMutationScore changed: expected ${expected.requiredMutationScore}, got ${current.requiredMutationScore}`
-      );
+      if (isAllowedS3LegacyScoreUpgrade(expected, current, meta)) {
+        updatedIds.push(current.id);
+      } else {
+        failures.push(
+          `Kata '${expected.id}' requiredMutationScore changed: expected ${expected.requiredMutationScore}, got ${current.requiredMutationScore}`
+        );
+      }
     }
   }
   const baselineIds = new Set(baseline.katas.map((k) => k.id));
@@ -88,16 +109,22 @@ function compareMutationCatalogToBaseline(challenges, baseline) {
     .filter((c) => !baselineIds.has(c.id))
     .map((c) => c.id)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return { failures, addedIds };
+  updatedIds.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { failures, addedIds, updatedIds };
 }
 
 function formatAddedIds(addedIds) {
   return addedIds.length > 0 ? `ADDED (${addedIds.length}): ${addedIds.join(', ')}` : 'ADDED: none';
 }
 
+function formatUpdatedIds(updatedIds) {
+  return updatedIds.length > 0 ? `UPDATED (${updatedIds.length}): ${updatedIds.join(', ')}` : 'UPDATED: none';
+}
+
 module.exports = {
   BASELINE_PATH,
   loadMutationCatalogBaseline,
   compareMutationCatalogToBaseline,
-  formatAddedIds
+  formatAddedIds,
+  formatUpdatedIds
 };

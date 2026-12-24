@@ -11,7 +11,8 @@ const path = require('path');
 const {
   loadMutationCatalogBaseline,
   compareMutationCatalogToBaseline,
-  formatAddedIds
+  formatAddedIds,
+  formatUpdatedIds
 } = require('./mutation_catalog_baseline');
 
 let sharedModule;
@@ -198,13 +199,13 @@ orderedChallenges.forEach((challenge, index) => {
 console.log(`? Curriculum ordering contiguous 1..${orderedChallenges.length}; task codes and resolved metadata valid.`);
 
 // 1.2 Baseline snapshot subset guard (removals/identity changes fail; additions pass and print ADDED)
-const { failures: baselineFailures, addedIds } = compareMutationCatalogToBaseline(ALL_MUTATION_CHALLENGES, baseline);
+const { failures: baselineFailures, addedIds, updatedIds } = compareMutationCatalogToBaseline(ALL_MUTATION_CHALLENGES, baseline);
 if (baselineFailures.length > 0) {
   console.error('? BASELINE SNAPSHOT FAILURES:');
   for (const failure of baselineFailures) console.error(`  - ${failure}`);
   assert.fail(`Baseline snapshot guard failed with ${baselineFailures.length} violation(s)`);
 }
-console.log(`? Baseline snapshot guard passed (baseline=${baseline.totalChallenges}). ${formatAddedIds(addedIds)}`);
+console.log(`? Baseline snapshot guard passed (baseline=${baseline.totalChallenges}). ${formatAddedIds(addedIds)} ${formatUpdatedIds(updatedIds)}`);
 
 // 2. Validate Every Challenge Schema, Structure, and Mutant Integrity
 let totalMutantsChecked = 0;

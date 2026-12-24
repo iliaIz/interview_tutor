@@ -195,6 +195,7 @@ async function main() {
     const entry = {
       order: kata.curriculumOrder,
       id: kata.id,
+      requiredMutationScore: kata.requiredMutationScore,
       passes: [],
       failures: [],
       status: 'PASS'
