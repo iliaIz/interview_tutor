@@ -165,6 +165,10 @@ Frontmatter remains `verification: pending` because evidence for the whole ADR (
 
 > **Dated pointer:** [`ADR-0008`](0008-s1-real-classpath-capability-profile-and-parent-loader.md) (status `accepted`, verification `pending`) amends this ADR **for the S1 bundle only**: it approves the capability-scoped `s1` real-classpath profile (`capabilityTier: real_classpath_spike`, `junit_platform_suites`, `#23-#27`) with a resident platform-parent loader, pinned offline JUnit 6.1.3 + AssertJ 3.27.7 jars, and the unchanged production envelope (`-Xms16m -Xmx128m -XX:+UseSerialGC`, 2,500 ms per-test timeout, 384 MB / 512 PIDs / 32 MB tmpfs / offline). It authorizes no heap, flag, timeout, or container change; `#12` (S2b FAIL) remains DEFERRED; S3 (`#28-#30`, U1/U2) and the legacy-42 migration require separate decisions. This ADR-0007 frontmatter remains `verification: pending` until its full evidence list above is satisfied.
 
+## Post-Spike ADR Pointer (2026-12-24, ADR-0009)
+
+> **Dated pointer:** [`ADR-0009`](0009-s3-real-classpath-capability-profile-and-standalone-webmvc-jackson-validator.md) (status `accepted`, verification `pending`) amends this ADR **for the S3 bundle only**: it approves a second disjoint capability-scoped `s3` real-classpath profile (`capabilityTier: real_classpath_spike` on `boundary_slices` `#28-#30` and the two explicit U1/U2 IDs in shard 08) with a 43-jar pinned offline closure (Spring WebMvc 7.1.1, single Jackson 2.22.1, Hibernate Validator 9.2.0.Final `ParameterMessageInterpolator`, JSONAssert/json-path/networknt 2.0.8), separate platform-parent loader and cleanup controls, standalone MockMvc only (no `ApplicationContext`/network), and the unchanged production envelope (`-Xms16m -Xmx128m -XX:+UseSerialGC`, 2,500 ms per-test timeout, 384 MB / 512 PIDs / 32 MB tmpfs / offline). It authorizes no heap, flag, timeout, or container change; S1 remains governed by ADR-0008, `#12` (S2b FAIL) remains DEFERRED, legacy-42 outside U1/U2 remains untouched, and this ADR-0007 frontmatter remains `verification: pending` until its full evidence list above is satisfied.
+
 ## Consequences
 
 ### Positive
