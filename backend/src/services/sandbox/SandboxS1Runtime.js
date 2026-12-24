@@ -33,11 +33,15 @@ function resolveS1Paths(options = {}) {
   };
 }
 
-/** Env passed to a locally spawned resident daemon so S1 paths match the workstation. */
+/**
+ * Env passed to a locally spawned resident daemon so S1 paths match the workstation.
+ * Inherits the caller's environment (PATH, TMPDIR, HOME, ...) unless an explicit base is given.
+ */
 function resolveS1Env(backendDir, baseEnv) {
-  const paths = resolveS1Paths({ backendDir });
+  const inherited = baseEnv || process.env;
+  const paths = resolveS1Paths({ backendDir, env: inherited });
   return {
-    ...(baseEnv || {}),
+    ...inherited,
     SANDBOX_S1_LIBS_DIR: paths.libsDir,
     SANDBOX_S1_BRIDGE_DIR: paths.bridgeDir
   };
