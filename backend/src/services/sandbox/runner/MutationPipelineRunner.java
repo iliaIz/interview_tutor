@@ -30,7 +30,7 @@ final class MutationPipelineRunner {
         "AssertionError", "AssertionFailedError", "MultipleFailuresError", "MockitoAssertionError"
     );
 
-    private static final class EvaluatedMutant {
+    static final class EvaluatedMutant {
         final int index;
         final CompilerService.MutantSpec spec;
         boolean killed;
@@ -137,7 +137,7 @@ final class MutationPipelineRunner {
         return evaluatedList;
     }
 
-    private static boolean isExplicitAssertionFailure(Object failureType) {
+    static boolean isExplicitAssertionFailure(Object failureType) {
         if (failureType == null) return false;
         String type = String.valueOf(failureType);
         if (EXPLICIT_KILL_TYPES.contains(type)) return true;
@@ -145,7 +145,7 @@ final class MutationPipelineRunner {
             || type.endsWith("MultipleFailuresError") || type.endsWith("MockitoAssertionError");
     }
 
-    private static String extractStillbornReason(String message, String fallback) {
+    static String extractStillbornReason(String message, String fallback) {
         if (message == null || message.isBlank()) return fallback;
         int colon = message.indexOf(':');
         String head = colon > 0 ? message.substring(0, colon).trim() : message.trim();
@@ -248,7 +248,7 @@ final class MutationPipelineRunner {
         return em.spec.id != null ? em.spec.id : ("m" + (position + 1));
     }
 
-    private static String formatResultJson(
+    static String formatResultJson(
         int totalMutants,
         List<EvaluatedMutant> evaluatedList,
         long totalTimeMs,

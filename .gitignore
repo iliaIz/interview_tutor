@@ -13,6 +13,11 @@ bin/
 **/bin/
 frontend/public/vad/
 
+# S1 real-classpath runtime artifacts (jars + compiled bridge)
+bin-s1-libs/
+bin-s1-bridge/
+bin-s1-bridge.staging-*/
+
 # Audio & generated storage / databases
 /storage/
 /data/

@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import { sendDaemonRequest } from './SandboxDaemonSocket';
+import { resolveS1Env } from './SandboxS1Runtime';
 
 /**
  * Spec 80 §5: local resident-daemon identity, ownership, replacement and
@@ -262,7 +263,7 @@ function spawnDetachedDaemon(
       '--pid-file',
       pidFile
     ],
-    { stdio: 'ignore', detached: true }
+    { stdio: 'ignore', detached: true, env: resolveS1Env(path.dirname(binPath)) }
   );
   child.on('error', (err) => {
     state.spawnError = err.message;

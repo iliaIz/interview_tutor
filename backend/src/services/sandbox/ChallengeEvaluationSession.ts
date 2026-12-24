@@ -34,6 +34,7 @@ import { evaluateAssertionProbeGate } from './AssertionProbeGate';
 import { buildGate3MutationScorePayload } from './gate3MutationPayload';
 import { runCandidateRefactorResilienceProbe } from './RefactorResilienceProbe';
 import { evaluateChallengeSubmission } from '../codeEvaluator';
+import { resolveCapabilityProfile } from './CapabilityProfileResolver';
 
 export interface TerminalEvaluationVerdict {
   status: 'PASSED' | 'FAILED';
@@ -130,9 +131,13 @@ export class ChallengeEvaluationSession {
     yield { gate: 'JVM_UNIT_TESTS', status: 'RUNNING', progressPercent: 10, timestamp: Date.now() };
 
     const isRefactoring = manifest?.category === 'refactoring_kata' || manifest?.category === 'design_patterns';
+    const capabilityProfile = resolveCapabilityProfile({ challengeId, manifest });
     let sandboxResult: SandboxExecutionResponse;
     try {
-      sandboxResult = await jvmRunner({ challengeId, files, activePhase, isRefactoring });
+      sandboxResult = await jvmRunner({
+        challengeId, files, activePhase, isRefactoring,
+        ...(capabilityProfile !== undefined ? { capabilityProfile } : {})
+      });
     } catch (err: any) {
       sandboxResult = {
         success: false, isCompilable: false, compilationTimeMs: 0, executionTimeMs: 0,
@@ -238,7 +243,8 @@ export class ChallengeEvaluationSession {
           requiredScore,
           gradingContract,
           oracleDimensions: contractDefaults.oracleDimensions,
-          skipPreScan: true
+          skipPreScan: true,
+          ...(capabilityProfile !== undefined ? { capabilityProfile } : {})
         });
         const totalMutants = mutResult?.totalMutants ?? 0;
         const hasZeroMutants = totalMutants <= 0;

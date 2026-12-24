@@ -8,6 +8,7 @@ import {
   MutationExecutionResponse
 } from './JvmMutationEngine';
 import { TestQualityViolation } from './TestQualityScanner';
+import { resolveCapabilityProfile } from './CapabilityProfileResolver';
 import type { AssertionSiteProbe, BaselineAssertionProbe } from '@interview-prep/shared';
 
 export type { AssertionSiteProbe, BaselineAssertionProbe };
@@ -26,6 +27,7 @@ export interface SandboxExecutionRequest {
   timeoutMs?: number;
   isRefactoring?: boolean;
   skipPreScan?: boolean;
+  capabilityProfile?: string;
 }
 
 export interface TempDirAudit {
@@ -69,6 +71,9 @@ export interface SandboxExecutionResponse {
   syntaxErrors?: Array<{ lineNumber: number; errorMessage: string }>;
   securityViolations?: SecurityViolation[];
   assertionProbe?: BaselineAssertionProbe;
+  runtimeProfile?: string;
+  cleanupAudit?: Record<string, unknown>;
+  errorCode?: string;
   error?: string;
 }
 
@@ -109,7 +114,13 @@ export class JvmExecutionService {
     }
 
     // 2. Run Compiler (Hot Daemon -> Fallback CLI)
-    const payloadJson = JSON.stringify({ files: request.files });
+    const capabilityProfile = resolveCapabilityProfile({
+      capabilityProfile: request.capabilityProfile,
+      challengeId: request.challengeId
+    });
+    const payload: { files: Array<{ path: string; content: string }>; capabilityProfile?: string } = { files: request.files };
+    if (capabilityProfile !== undefined) payload.capabilityProfile = capabilityProfile;
+    const payloadJson = JSON.stringify(payload);
     const timeoutMs = request.timeoutMs || 10000;
     const { output, error } = await JvmDaemonClient.runCompiler(payloadJson, timeoutMs);
 
@@ -152,6 +163,9 @@ export class JvmExecutionService {
         concurrencyHarness,
         syntaxErrors: parsed.syntaxErrors,
         assertionProbe: parsed.assertionProbe,
+        ...(typeof parsed.runtimeProfile === 'string' ? { runtimeProfile: parsed.runtimeProfile } : {}),
+        ...(parsed.cleanupAudit && typeof parsed.cleanupAudit === 'object' ? { cleanupAudit: parsed.cleanupAudit } : {}),
+        ...(typeof parsed.errorCode === 'string' ? { errorCode: parsed.errorCode } : {}),
         error: parsed.error
       };
     } catch {

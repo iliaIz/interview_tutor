@@ -10,6 +10,7 @@ import {
   resolveBuildPaths
 } from './SandboxBuildManifest';
 import { sendDaemonRequest, probeTcpPort } from './SandboxDaemonSocket';
+import { resolveS1Env } from './SandboxS1Runtime';
 import {
   ensureLocalDaemon,
   getDaemonPidFilePath,
@@ -160,7 +161,11 @@ export class JvmDaemonClient {
       execFile(
         'java',
         ['-Xms32m', '-Xmx256m', '-XX:+UseSerialGC', '-cp', this.binPath, 'com.assessment.sandbox.CompilerService', tempFilePath],
-        { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024 },
+        {
+          timeout: timeoutMs,
+          maxBuffer: 10 * 1024 * 1024,
+          env: resolveS1Env(path.dirname(this.binPath))
+        },
         (error, stdout, stderr) => {
           try {
             if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);

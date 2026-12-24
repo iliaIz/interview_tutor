@@ -176,6 +176,10 @@ public class CompilerService {
         if ("applyMutantPatch".equals(operation)) {
             return MutantPatchDecoder.executeDecodeOperation(inputJson);
         }
+        String s1Response = S1Runtime.handleIfS1(inputJson);
+        if (s1Response != null) {
+            return s1Response;
+        }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
         if (sources.isEmpty()) {
             return "{\"isCompilable\":false,\"error\":\"No source files found in payload\"}";

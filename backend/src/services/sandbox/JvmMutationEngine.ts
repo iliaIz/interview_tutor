@@ -12,6 +12,7 @@ import {
   evaluateSemanticHardGates
 } from './SemanticGrading';
 import { JvmDaemonClient } from './JvmDaemonClient';
+import { resolveCapabilityProfile } from './CapabilityProfileResolver';
 import type { MutantPatchV1 } from '@interview-prep/shared';
 import {
   applyMutantPatch,
@@ -65,6 +66,7 @@ export interface MutationExecutionRequest {
   oracleDimensions?: OracleDimension[];
   timeoutMs?: number;
   skipPreScan?: boolean;
+  capabilityProfile?: string;
 }
 
 export interface MutationExecutionResponse {
@@ -91,6 +93,9 @@ export interface MutationExecutionResponse {
   executionTimeMs: number;
   mutantResults: MutantResult[];
   qualityViolations?: TestQualityViolation[];
+  runtimeProfile?: string;
+  cleanupAudit?: Record<string, unknown>;
+  errorCode?: string;
   error?: string;
 }
 
@@ -252,13 +257,19 @@ export class JvmMutationEngine {
     }
 
     // 3. Run Mutation Compiler (Hot Daemon -> Fallback CLI)
-    const payloadJson = JSON.stringify({
+    const capabilityProfile = resolveCapabilityProfile({
+      capabilityProfile: request.capabilityProfile,
+      challengeId: request.challengeId
+    });
+    const daemonPayload: Record<string, unknown> = {
       files: request.files,
       mutants: normalizedMutants,
       // Communicate the grading contract to the resident Java pipeline so it can
       // distinguish semantic_v2 aborted-baseline handling from the legacy fail-closed contract.
       challengeMode: gradingContract
-    });
+    };
+    if (capabilityProfile !== undefined) daemonPayload.capabilityProfile = capabilityProfile;
+    const payloadJson = JSON.stringify(daemonPayload);
     const timeoutMs = request.timeoutMs || 8000;
     const { output, error } = await JvmDaemonClient.runCompiler(payloadJson, timeoutMs);
 
@@ -305,6 +316,9 @@ export class JvmMutationEngine {
         mutantResults: enrichedMutants,
         qualityViolations,
         qualityFindings,
+        ...(typeof parsed.runtimeProfile === 'string' ? { runtimeProfile: parsed.runtimeProfile } : {}),
+        ...(parsed.cleanupAudit && typeof parsed.cleanupAudit === 'object' ? { cleanupAudit: parsed.cleanupAudit } : {}),
+        ...(typeof parsed.errorCode === 'string' ? { errorCode: parsed.errorCode } : {}),
         error: parsed.error
       };
 
