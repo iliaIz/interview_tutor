@@ -2,6 +2,7 @@ package com.assessment.sandbox;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -134,6 +135,26 @@ final class SandboxJsonCodec {
                 String className = MutantTargetResolver.pathToClassName(cleanPath);
                 String unescaped = unescapeJson(content);
                 map.put(className, unescaped);
+            }
+        }
+        return map;
+    }
+
+    static Map<String, String> parseResourcesFromJson(String json) {
+        Map<String, String> map = new LinkedHashMap<>();
+        List<String> fileObjects = extractJsonArrayObjects(json, "files");
+
+        for (String obj : fileObjects) {
+            String path = extractJsonValue(obj, "path");
+            if (path == null) path = extractJsonValue(obj, "name");
+            String content = extractJsonValue(obj, "content");
+
+            if (path != null && content != null) {
+                String cleanPath = unescapeJson(path).replace('\\', '/');
+                if (cleanPath.endsWith(".java")) continue;
+                if (!cleanPath.startsWith("src/main/resources/")
+                    && !cleanPath.startsWith("src/test/resources/")) continue;
+                map.put(cleanPath, unescapeJson(content));
             }
         }
         return map;

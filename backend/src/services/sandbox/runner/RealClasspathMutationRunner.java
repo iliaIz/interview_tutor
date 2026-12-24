@@ -38,8 +38,9 @@ final class RealClasspathMutationRunner {
             }
         }
         Map<String, String> sources = SandboxJsonCodec.parseSourcesFromJson(inputJson);
+        Map<String, String> resources = SandboxJsonCodec.parseResourcesFromJson(inputJson);
         String challengeMode = SandboxJsonCodec.extractTopLevelString(inputJson, "challengeMode");
-        String baselineRequest = buildVariantRequest(profileId, sources);
+        String baselineRequest = buildVariantRequest(profileId, sources, resources);
 
         RealClasspathRuntime.VariantCallResult baselineCall =
             RealClasspathRuntime.callBridge(profileId, baselineRequest);
@@ -92,7 +93,7 @@ final class RealClasspathMutationRunner {
                 evaluated.add(em);
                 continue;
             }
-            String mutantRequest = buildVariantRequest(profileId, applied.mutatedSources);
+            String mutantRequest = buildVariantRequest(profileId, applied.mutatedSources, resources);
             RealClasspathRuntime.VariantCallResult call =
                 RealClasspathRuntime.callBridge(profileId, mutantRequest);
             if (call.errorCode != null) {
@@ -177,7 +178,9 @@ final class RealClasspathMutationRunner {
             + "\"runtimeProfile\":\"" + profileId + "\",\"cleanupAudit\":" + cleanAudit + "}";
     }
 
-    private static String buildVariantRequest(String profileId, Map<String, String> sources) {
+    private static String buildVariantRequest(
+        String profileId, Map<String, String> sources, Map<String, String> resources
+    ) {
         StringBuilder sb = new StringBuilder("{\"files\":[");
         boolean first = true;
         for (Map.Entry<String, String> entry : sources.entrySet()) {
@@ -185,6 +188,13 @@ final class RealClasspathMutationRunner {
             first = false;
             String path = "src/main/java/" + entry.getKey().replace('.', '/') + ".java";
             sb.append("{\"path\":\"").append(SandboxJsonCodec.escapeJson(path))
+                .append("\",\"content\":\"").append(SandboxJsonCodec.escapeJson(entry.getValue()))
+                .append("\"}");
+        }
+        for (Map.Entry<String, String> entry : resources.entrySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"path\":\"").append(SandboxJsonCodec.escapeJson(entry.getKey()))
                 .append("\",\"content\":\"").append(SandboxJsonCodec.escapeJson(entry.getValue()))
                 .append("\"}");
         }
