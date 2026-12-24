@@ -25,7 +25,7 @@ jobs:
   quality-gate:
     name: Quality Gate & Invariant Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
@@ -89,10 +89,19 @@ jobs:
           npm run test:telemetry:db
           npm run test:telemetry:router
           npm run test:telemetry:diagnostics
+          npm run test:telemetry:matrix
+
+      - name: Run Acoustic Canary Matrix & Non-Zero Audio SLA Verification
+        working-directory: backend
+        run: npm run test:vad:canary
 
       - name: Verify Backend TypeScript Build
         working-directory: backend
         run: npm run build
+
+      - name: Run Spec 79 Spike Gate Verifier (Committed Evidence & Fixture Tests)
+        working-directory: backend
+        run: npm run verify:spike-gates
 
       - name: Run Company Profile Schema, SQL Readiness & SQL Submissions Tests
         working-directory: backend
@@ -120,16 +129,53 @@ jobs:
 
       - name: Run Mutation Golden Gate (42 Starter + 42 Golden Real-Wire Suites)
         working-directory: backend
-        run: npm run test:practice:mutation-golden
+        run: |
+          set -euo pipefail
+          export MUTATION_GOLDEN_GATE_SUMMARY_PATH="$RUNNER_TEMP/mutation_golden_gate_summary.json"
+          START_MS=$(date +%s%3N)
+          npm run test:practice:mutation-golden
+          END_MS=$(date +%s%3N)
+          echo "GOLDEN_GATE_WALL_MS=$((END_MS - START_MS))" >> "$GITHUB_ENV"
+          echo "MUTATION_GOLDEN_GATE_SUMMARY_PATH=$MUTATION_GOLDEN_GATE_SUMMARY_PATH" >> "$GITHUB_ENV"
+
+      - name: Run Kata Authoring Gates (Spec 74 Offline Fixtures & Negative Controls)
+        working-directory: backend
+        run: npm run test:practice:authoring-gates
+
+      - name: Measure Mutant Representation (Spec 73 P6c / T10)
+        working-directory: backend
+        run: npm run test:practice:mutation-representation
+
+      - name: Verify Golden Baseline Fixture Coverage & Shape (Spec 73 T01)
+        working-directory: backend
+        run: npm run test:practice:mutation-baselines
 
       - name: Run JFR Pinning Attribution Tests
         working-directory: backend
         run: npm run test:practice:jfr-pinning
 
+      - name: Run Java Sandbox & Mutation Runner Integration Tests
+        working-directory: backend
+        run: |
+          node tests/test_sandbox_inner_class.js
+          node tests/test_mutation_runner.js
+          node tests/test_static_seam_transform.js
+          node tests/test_stillborn_mutant_handling.js
+          node tests/test_sandbox_infinite_loop_timeout.js
+          node tests/test_compiler_service_json_unicode.js
+          node tests/test_parameterized_tests.js
+          node tests/test_sandbox_runner.js
+          node tests/test_evaluation_core_counters.js
+          node tests/test_sandbox_build_daemon_lifecycle.js
+          node tests/test_sandbox_real_classpath_s1.js
+          node tests/test_sandbox_real_classpath_s3.js
+          node tests/test_verify_local.js
+
       - name: Run Practice LLD Resilience & Fault-Injection Tests
         working-directory: backend
         run: |
           npm run test:practice:resilience
+          node tests/test_practice_evaluate_sse.js
           npm run test:tutor:normalizers
 
       - name: Run Practice Task Codes & Catalog Integrity Tests
@@ -144,6 +190,10 @@ jobs:
         working-directory: backend
         run: npm run test:practice:ast-verifier
 
+      - name: Run Test Quality Scanner Contract Tests
+        working-directory: backend
+        run: npm run test:practice:scanner
+
       - name: Install Frontend Dependencies
         working-directory: frontend
         run: npm ci
@@ -151,6 +201,18 @@ jobs:
       - name: Run Web Audio & Playout Contract Tests
         working-directory: frontend
         run: npm run test:audio-contracts
+
+      - name: Run Catalog Contract & Derived Count Tests (Spec 73 T08)
+        working-directory: frontend
+        run: npm run test:catalog-contract
+
+      - name: Type-Check Frontend Tests
+        working-directory: frontend
+        run: npm run typecheck:tests
+
+      - name: Run Unified Catalog & URL Navigation Tests
+        working-directory: frontend
+        run: npm run test:navigation
 
       - name: Verify Frontend Production Build
         working-directory: frontend

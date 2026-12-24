@@ -407,3 +407,12 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: added `build:s1-runtime` and `build:s3-runtime` steps to `deploy.yml` before `build:sandbox` / golden gate to match `ai-verify.yml`; no test, threshold, snapshot, kata, or app-code changes.
 - Metrics: S1/S3 runtime builds ~2-3 s each; golden gate 71/71 PASS in deploy run `51637226165`.
 - Log appended: 2026-12-24 (deploy CI/CD green after workflow parity fix).
+
+### 2026-12-25 - Production CI/CD Full Quality-Gate Parity & Umbrella Issue Closure
+- Tickets: closed umbrella specs #297 (Spec 74), #298 (Spec 75), #299 (Spec 76), #300 (Spec 77), #301 (Spec 78), #336 (Spec 80); #302 stays open
+- Katas: none
+- Commits: deploy.yml parity commit on main
+- Remote CI: pending (deploy.yml run triggered by main push)
+- Deviations / decisions: mirrored all remaining ai-verify.yml quality-gate steps into deploy.yml (telemetry matrix, acoustic canary, spike gates, golden-gate summary wrapper, authoring gates, representation, baselines, Java sandbox integration scripts, SSE evaluate test, scanner contract, frontend catalog-contract/typecheck:tests/test:navigation) and raised quality-gate timeout 20 -> 30 min. Closed completed umbrella issues with evidence comments; #302 remains open for legacy-42 semantic_v2 migration / #12 DEFERRED.
+- Metrics: deploy.yml quality-gate now step-for-step aligned with ai-verify.yml (only test:companies display name differs).
+- Log appended: 2026-12-25 (issue cleanup + deploy parity).
