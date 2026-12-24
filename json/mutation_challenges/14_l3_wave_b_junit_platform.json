@@ -1,0 +1,352 @@
+[
+  {
+    "id": "kata_test_cron_rule_expression",
+    "slug": "kata-test-cron-rule-expression",
+    "title": "KATA-TEST-64: Nested BDD Suite for a Five-Field Cron Expression Engine",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-64",
+    "curriculumOrder": 64,
+    "badge": "Cron BDD Platform Suite",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS, JUnit 6.1.3 @Nested/@ParameterizedTest/@CsvSource/@FieldSource, TypedArgumentConverter, SimpleArgumentsAggregator, AssertJ 3.27.7",
+    "timeLimitMinutes": 70,
+    "shortDescription": "Напишите квалифицированный @Nested BDD-suite для 5-полевого CronRule: верхние границы wildcard, отказ */0, старт шага с 0, регистронезависимые алиасы, каноническая сериализация и идемпотентный fixed-seed round-trip через @CsvSource, @FieldSource, TypedArgumentConverter и SimpleArgumentsAggregator.",
+    "instructionsMarkdown": "### Задача\n\nВ пакете `com.enterprise.scheduling.cron` реализован парсер и вычислитель 5-полевых cron-правил `CronRule` (минута, час, день месяца, месяц, день недели).\n\nКонтракт production-кода:\n- `CronRule.parse(String expression)` принимает ровно 5 полей, разделённых пробелами: `minute` 0-59, `hour` 0-23, `dayOfMonth` 1-31, `month` 1-12, `dayOfWeek` 0-6 (0 = воскресенье).\n- Поле поддерживает `*`, одиночное число, диапазон `a-b`, список через запятую, шаг `base/step` и `a-b/step`. Шаг обязан быть строго положительным: `*/0` бросает `CronParseException`. Шаг отсчитывается от начала диапазона (для `*/15` минуты 0,15,30,45).\n- Алиасы месяцев `JAN`..`DEC` (1..12) и дней недели `SUN`..`SAT` (0..6) регистронезависимы: `jan`, `Jan`, `JAN` равнозначны.\n- `format()` возвращает каноническую числовую форму через запятые в порядке minute hour dayOfMonth month dayOfWeek; `parse(rule.format())` даёт равное правило, `format()` идемпотентна.\n- `matches(LocalDateTime)` сравнивает минуту, час, день месяца, месяц и день недели (без обращения к системным часам).\n- Некорректный ввод (не 5 полей, значение вне диапазона, пустой элемент, `start > end`, неположительный шаг) бросает `CronParseException`.\n\nВ workspace уже лежит starter `CronRuleTest.java`: он зелёный на baseline, но покрывает только базовый случай `0 12 * * *` и формат простого выражения; он не проверяет границы диапазонов, `*/0`, смещение шага, регистр алиасов и round-trip.\n\n### Что сделать\n\nНапишите полноценный `CronRuleTest` (не меняя production-файлы), используя реальный рантайм JUnit 6.1.3 + AssertJ 3.27.7 (S1 real classpath, без jqwik и без обращения к системным часам):\n- организуйте набор как квалифицированный `@Nested` BDD-suite (вложенные классы для парсинга, алиасов, границ и сериализации);\n- используйте строгий `@ParameterizedTest` с `@CsvSource` и `@FieldSource` (поле-`Supplier<Stream<...>>`), собственный `TypedArgumentConverter<String, CronRule>` (через `@ConvertWith`) и `SimpleArgumentsAggregator` (через `@AggregateWith`);\n- проверьте верхние границы wildcard: `* * * * *` совпадает с `2026-12-31T23:59` (минута 59, час 23, день 31, декабрь, суббота);\n- проверьте, что `*/0` бросает `CronParseException` с упоминанием шага;\n- проверьте, что шаг `*/15` начинается с минуты 0 и включает 0,15,30,45, но не 1 и не 16;\n- проверьте регистронезависимость алиасов на нижнем регистре (`jan`, `mon`) и канонический числовой вывод;\n- проверьте канонический порядок полей при сериализации (месяц перед днём недели) и идемпотентный round-trip на детерминированном наборе из `@FieldSource` с фиксированным seed;\n- все вызовы `parse`/повторного `parse` в позитивных тестах оборачивайте в `assertDoesNotThrow`, чтобы исключение было явным assertion failure, а не необработанным сбоем; для негативных проверок используйте `assertThrows` с точным типом и сообщением;\n- каждый AssertJ-ассерт сопровождайте `.as(...)`.\n\nGolden/final решение должно давать 0 scanner ERROR и score 100, убивая явно (AssertionError) все 5 мутантов; starter проходит baseline и остаётся ниже 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только пинованные JUnit 6.1.3 + AssertJ 3.27.7 из S1 classpath; новых JAR нет.\n- Никаких `Thread.sleep`, зависимости от системных часов, `@Disabled`/`@Ignore`, try/catch внутри `@Test`, широких `RuntimeException`/`Exception`/`Throwable` в `assertThrows`.\n- Не меняйте production-файлы; итоговый файл теста — только `CronRuleTest.java`.\n\n### P8-критерии (обязательные якоря)\n\n- Runtime tier: real_classpath_spike - JUnit 6.1.3 + AssertJ 3.27.7 из пинованного offline S1-набора, resident parent loader + disposable child loader per variant, без stub-аппроксимаций.\n- RIPR: каждый тест должен доводить Reachability -> Infection -> Propagation до наблюдаемого AssertionError на мутанте, а не только покрывать строки production-кода.\n- Test-double discipline: только реальный `CronRule` и value-объекты; моки не нужны; проверяются настоящие результаты парсинга, `matches` и `format`.\n- Maintainability & determinism: AAA, говорящие имена, `.as(...)` на каждом ассерте, детерминированные фиксированные даты и фиксированный seed, без `Thread.sleep` и без системных часов; квалифицированные `@Nested`-классы.\n- AI-audit: отчёт AI-генерируемого решения проверяется на coverage illusion, тавтологии, пропущенные ветки, нестабильность и подмену реального рантайма; suite проходит S1 real-classpath execution.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/scheduling/cron/CronParseException.java",
+        "content": "package com.enterprise.scheduling.cron;\n\npublic class CronParseException extends IllegalArgumentException {\n    public CronParseException(String message) {\n        super(message);\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "content": "package com.enterprise.scheduling.cron;\n\nimport java.time.LocalDateTime;\nimport java.util.BitSet;\nimport java.util.Locale;\nimport java.util.Map;\nimport java.util.Objects;\nimport java.util.StringJoiner;\n\npublic final class CronRule {\n    private static final Map<String, Integer> MONTH_ALIASES = Map.ofEntries(\n        Map.entry(\"JAN\", 1), Map.entry(\"FEB\", 2), Map.entry(\"MAR\", 3),\n        Map.entry(\"APR\", 4), Map.entry(\"MAY\", 5), Map.entry(\"JUN\", 6),\n        Map.entry(\"JUL\", 7), Map.entry(\"AUG\", 8), Map.entry(\"SEP\", 9),\n        Map.entry(\"OCT\", 10), Map.entry(\"NOV\", 11), Map.entry(\"DEC\", 12));\n    private static final Map<String, Integer> DOW_ALIASES = Map.ofEntries(\n        Map.entry(\"SUN\", 0), Map.entry(\"MON\", 1), Map.entry(\"TUE\", 2),\n        Map.entry(\"WED\", 3), Map.entry(\"THU\", 4), Map.entry(\"FRI\", 5),\n        Map.entry(\"SAT\", 6));\n\n    private final BitSet minutes;\n    private final BitSet hours;\n    private final BitSet daysOfMonth;\n    private final BitSet months;\n    private final BitSet daysOfWeek;\n\n    private CronRule(BitSet minutes, BitSet hours, BitSet daysOfMonth, BitSet months, BitSet daysOfWeek) {\n        this.minutes = minutes;\n        this.hours = hours;\n        this.daysOfMonth = daysOfMonth;\n        this.months = months;\n        this.daysOfWeek = daysOfWeek;\n    }\n\n    public static CronRule parse(String expression) {\n        if (expression == null) {\n            throw new CronParseException(\"Cron expression is required\");\n        }\n        String trimmed = expression.trim();\n        String[] fields = trimmed.isEmpty() ? new String[0] : trimmed.split(\" +\");\n        if (fields.length != 5) {\n            throw new CronParseException(\"Cron expression must contain exactly 5 fields: \" + expression);\n        }\n        FieldSpec minuteSpec = new FieldSpec(\"minute\", 0, 59, Map.of());\n        FieldSpec hourSpec = new FieldSpec(\"hour\", 0, 23, Map.of());\n        FieldSpec domSpec = new FieldSpec(\"dayOfMonth\", 1, 31, Map.of());\n        FieldSpec monthSpec = new FieldSpec(\"month\", 1, 12, MONTH_ALIASES);\n        FieldSpec dowSpec = new FieldSpec(\"dayOfWeek\", 0, 6, DOW_ALIASES);\n        return new CronRule(\n            parseField(fields[0], minuteSpec),\n            parseField(fields[1], hourSpec),\n            parseField(fields[2], domSpec),\n            parseField(fields[3], monthSpec),\n            parseField(fields[4], dowSpec));\n    }\n\n    public boolean matches(LocalDateTime dateTime) {\n        Objects.requireNonNull(dateTime, \"dateTime\");\n        return minutes.get(dateTime.getMinute())\n            && hours.get(dateTime.getHour())\n            && daysOfMonth.get(dateTime.getDayOfMonth())\n            && months.get(dateTime.getMonthValue())\n            && daysOfWeek.get(dateTime.getDayOfWeek().getValue() % 7);\n    }\n\n    public String format() {\n        return String.join(\" \",\n            formatField(minutes),\n            formatField(hours),\n            formatField(daysOfMonth),\n            formatField(months),\n            formatField(daysOfWeek));\n    }\n\n    private static BitSet parseField(String raw, FieldSpec spec) {\n        BitSet target = new BitSet(spec.max() + 1);\n        for (String part : raw.split(\",\", -1)) {\n            addPart(target, part, spec);\n        }\n        if (target.isEmpty()) {\n            throw new CronParseException(\"Empty \" + spec.name() + \" field: \" + raw);\n        }\n        return target;\n    }\n\n    private static void addPart(BitSet target, String part, FieldSpec spec) {\n        String token = part.trim();\n        if (token.isEmpty()) {\n            throw new CronParseException(\"Empty list item in \" + spec.name());\n        }\n        String[] stepParts = token.split(\"/\", -1);\n        if (stepParts.length > 2) {\n            throw new CronParseException(\"Invalid step syntax: \" + part);\n        }\n        String base = stepParts[0];\n        String stepText = stepParts.length == 2 ? stepParts[1] : null;\n        if (base.equals(\"*\")) {\n            addRange(target, spec.min(), spec.max(), stepText, spec);\n            return;\n        }\n        int dash = base.indexOf('-');\n        if (dash >= 0) {\n            int start = parseValue(base.substring(0, dash), spec);\n            int end = parseValue(base.substring(dash + 1), spec);\n            if (start > end) {\n                throw new CronParseException(\"Range start exceeds end: \" + part);\n            }\n            addRange(target, start, end, stepText, spec);\n            return;\n        }\n        int value = parseValue(base, spec);\n        if (stepText != null) {\n            addRange(target, value, spec.max(), stepText, spec);\n        } else {\n            target.set(value);\n        }\n    }\n\n    private static void addRange(BitSet target, int start, int end, String stepText, FieldSpec spec) {\n        int step = 1;\n        if (stepText != null) {\n            step = parseRawInt(stepText, spec);\n            if (step <= 0) {\n                throw new CronParseException(\"Cron step must be positive: \" + stepText);\n            }\n        }\n        int first = start;\n        for (int value = first; value <= end; value += step) {\n            target.set(value);\n        }\n    }\n\n    private static int parseValue(String raw, FieldSpec spec) {\n        String token = raw.trim();\n        if (token.isEmpty()) {\n            throw new CronParseException(\"Empty value in \" + spec.name());\n        }\n        Integer alias = spec.aliases().get(token.toUpperCase(Locale.ROOT));\n        if (alias != null) {\n            return alias;\n        }\n        int value = parseRawInt(token, spec);\n        if (value < spec.min() || value > spec.max()) {\n            throw new CronParseException(\"Value out of range for \" + spec.name() + \": \" + raw);\n        }\n        return value;\n    }\n\n    private static int parseRawInt(String raw, FieldSpec spec) {\n        try {\n            return Integer.parseInt(raw.trim());\n        } catch (NumberFormatException error) {\n            throw new CronParseException(\"Invalid \" + spec.name() + \" value: \" + raw);\n        }\n    }\n\n    private static String formatField(BitSet values) {\n        StringJoiner joiner = new StringJoiner(\",\");\n        for (int value = values.nextSetBit(0); value >= 0; value = values.nextSetBit(value + 1)) {\n            joiner.add(Integer.toString(value));\n        }\n        return joiner.toString();\n    }\n\n    @Override\n    public boolean equals(Object other) {\n        if (this == other) {\n            return true;\n        }\n        if (!(other instanceof CronRule rule)) {\n            return false;\n        }\n        return minutes.equals(rule.minutes)\n            && hours.equals(rule.hours)\n            && daysOfMonth.equals(rule.daysOfMonth)\n            && months.equals(rule.months)\n            && daysOfWeek.equals(rule.daysOfWeek);\n    }\n\n    @Override\n    public int hashCode() {\n        return Objects.hash(minutes, hours, daysOfMonth, months, daysOfWeek);\n    }\n\n    @Override\n    public String toString() {\n        return format();\n    }\n\n    private record FieldSpec(String name, int min, int max, Map<String, Integer> aliases) {\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/scheduling/cron/CronRuleTest.java",
+        "content": "package com.enterprise.scheduling.cron;\n\nimport java.time.LocalDateTime;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\n\nclass CronRuleTest {\n\n    @Test\n    void parsesNoonDailyExpressionAndMatchesExpectedTime() {\n        CronRule rule = assertDoesNotThrow(() -> CronRule.parse(\"0 12 * * *\"));\n        assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 12, 0)))\n            .as(\"noon daily rule matches 12:00\")\n            .isTrue();\n        assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 11, 0)))\n            .as(\"noon daily rule does not match 11:00\")\n            .isFalse();\n    }\n\n    @Test\n    void formatsBasicExpression() {\n        CronRule rule = assertDoesNotThrow(() -> CronRule.parse(\"0 12 15 6 1\"));\n        assertThat(rule.format())\n            .as(\"basic single-value expression keeps canonical order\")\n            .isEqualTo(\"0 12 15 6 1\");\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_cron_01_range_upper_bound_excluded",
+        "name": "Range expansion excludes its upper bound",
+        "description": "Changes value <= end to value < end so wildcard and explicit ranges lose their maximum value (59, 23, 31, 12, 6).",
+        "mutatorType": "RangeUpperBoundExclusionMutator",
+        "file": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "line": 128,
+        "riprStage": "RIPR_2",
+        "faultClass": "RANGE_UPPER_BOUND_EXCLUDED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 127,
+          "removed": [
+            "        for (int value = first; value <= end; value += step) {"
+          ],
+          "added": [
+            "        for (int value = first; value < end; value += step) {"
+          ],
+          "baseSha": "75e580c4c3c2ac7c"
+        }
+      },
+      {
+        "id": "mutant_cron_02_zero_step_accepted",
+        "name": "Zero step accepted instead of rejected",
+        "description": "Relaxes step validation to step < 0 and clamps the loop increment to at least 1, so */0 silently parses.",
+        "mutatorType": "ZeroStepAcceptedMutator",
+        "file": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "line": 123,
+        "riprStage": "RIPR_2",
+        "faultClass": "ZERO_STEP_ACCEPTED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 122,
+          "removed": [
+            "            if (step <= 0) {",
+            "                throw new CronParseException(\"Cron step must be positive: \" + stepText);",
+            "            }",
+            "        }",
+            "        int first = start;",
+            "        for (int value = first; value <= end; value += step) {"
+          ],
+          "added": [
+            "            if (step < 0) {",
+            "                throw new CronParseException(\"Cron step must be positive: \" + stepText);",
+            "            }",
+            "        }",
+            "        int first = start;",
+            "        for (int value = first; value <= end; value += Math.max(1, step)) {"
+          ],
+          "baseSha": "75e580c4c3c2ac7c"
+        }
+      },
+      {
+        "id": "mutant_cron_03_step_start_offset",
+        "name": "Stepped ranges start one value after their anchor",
+        "description": "Initializes first to start + 1 whenever a step is present, shifting */15 from minute 0 to minute 1.",
+        "mutatorType": "StepStartOffsetMutator",
+        "file": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "line": 127,
+        "riprStage": "RIPR_1",
+        "faultClass": "STEP_START_OFFSET",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 126,
+          "removed": [
+            "        int first = start;"
+          ],
+          "added": [
+            "        int first = start + (stepText != null ? 1 : 0);"
+          ],
+          "baseSha": "75e580c4c3c2ac7c"
+        }
+      },
+      {
+        "id": "mutant_cron_04_alias_case_sensitive",
+        "name": "Month and weekday aliases become case-sensitive",
+        "description": "Looks up aliases without uppercasing the token, rejecting lowercase jan/mon while uppercase aliases still work.",
+        "mutatorType": "AliasCaseSensitiveMutator",
+        "file": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "line": 138,
+        "riprStage": "RIPR_1",
+        "faultClass": "ALIAS_CASE_SENSITIVE",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 137,
+          "removed": [
+            "        Integer alias = spec.aliases().get(token.toUpperCase(Locale.ROOT));"
+          ],
+          "added": [
+            "        Integer alias = spec.aliases().get(token);"
+          ],
+          "baseSha": "75e580c4c3c2ac7c"
+        }
+      },
+      {
+        "id": "mutant_cron_05_format_swaps_month_and_dow",
+        "name": "Serializer swaps month and day-of-week fields",
+        "description": "Serializes dayOfWeek before month, making format output non-idempotent and corrupting round-trips.",
+        "mutatorType": "FormatFieldSwapMutator",
+        "file": "src/main/java/com/enterprise/scheduling/cron/CronRule.java",
+        "line": 71,
+        "riprStage": "RIPR_1",
+        "faultClass": "FORMAT_MONTH_DOW_SWAP",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 70,
+          "removed": [
+            "            formatField(months),",
+            "            formatField(daysOfWeek));"
+          ],
+          "added": [
+            "            formatField(daysOfWeek),",
+            "            formatField(months));"
+          ],
+          "baseSha": "75e580c4c3c2ac7c"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/scheduling/cron/CronRuleTest.java",
+        "content": "package com.enterprise.scheduling.cron;\n\nimport java.time.LocalDateTime;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.Random;\nimport java.util.function.Supplier;\nimport java.util.stream.Stream;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.AnnotatedElementContext;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.aggregator.AggregateWith;\nimport org.junit.jupiter.params.aggregator.ArgumentsAccessor;\nimport org.junit.jupiter.params.aggregator.SimpleArgumentsAggregator;\nimport org.junit.jupiter.params.converter.ConvertWith;\nimport org.junit.jupiter.params.converter.TypedArgumentConverter;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport org.junit.jupiter.params.provider.FieldSource;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertDoesNotThrow;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\npublic class CronRuleTest {\n\n    public static class CronRuleConverter extends TypedArgumentConverter<String, CronRule> {\n        public CronRuleConverter() {\n            super(String.class, CronRule.class);\n        }\n\n        @Override\n        protected CronRule convert(String source) {\n            return CronRule.parse(source);\n        }\n    }\n\n    public record MinuteExpectation(int minute, boolean expected) {\n    }\n\n    public static class MinuteExpectationAggregator extends SimpleArgumentsAggregator {\n        @Override\n        protected Object aggregateArguments(\n                ArgumentsAccessor accessor,\n                Class<?> targetType,\n                AnnotatedElementContext context,\n                int index) {\n            return new MinuteExpectation(accessor.getInteger(0), accessor.getBoolean(1));\n        }\n    }\n\n    @Nested\n    class Parsing {\n        @ParameterizedTest(name = \"{0} at {1}:{2} should match={3}\")\n        @CsvSource(delimiter = '|', value = {\n            \"0 12 * * * | 12 | 0 | true\",\n            \"0 12 * * * | 11 | 0 | false\",\n            \"*/15 * * * * | 12 | 0 | true\",\n            \"*/15 * * * * | 12 | 1 | false\"\n        })\n        void csvExpressionsMatchExpectedMinutes(\n                @ConvertWith(CronRuleConverter.class) CronRule rule,\n                int hour,\n                int minute,\n                boolean expected) {\n            LocalDateTime moment = LocalDateTime.of(2026, 6, 15, hour, minute);\n            assertThat(rule.matches(moment))\n                .as(\"expression produced by TypedArgumentConverter matches %s\", moment)\n                .isEqualTo(expected);\n        }\n\n        @ParameterizedTest(name = \"minute {0} expected={1}\")\n        @CsvSource(value = {\"0, true\", \"15, true\", \"1, false\"})\n        void aggregatedMinuteExpectationMatches(\n                @AggregateWith(MinuteExpectationAggregator.class) MinuteExpectation expectation) {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(\"*/15 * * * *\"),\n                \"quarter-hour expression must parse\");\n            LocalDateTime moment = LocalDateTime.of(2026, 6, 15, 12, expectation.minute());\n            assertThat(rule.matches(moment))\n                .as(\"aggregated expectation for minute %s holds\", expectation.minute())\n                .isEqualTo(expectation.expected());\n        }\n    }\n\n    @Nested\n    class AliasCase {\n        @Test\n        void lowercaseMonthAndWeekdayAliasesAreAccepted() {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(\"0 0 1 jan mon\"),\n                \"lowercase aliases must parse case-insensitively\");\n            assertThat(rule.matches(LocalDateTime.of(2024, 1, 1, 0, 0)))\n                .as(\"lowercase jan/mon aliases match Monday 1 January\")\n                .isTrue();\n            assertThat(rule.format())\n                .as(\"aliases serialize canonically as numeric month and weekday\")\n                .isEqualTo(\"0 0 1 1 1\");\n        }\n    }\n\n    @Nested\n    class Boundaries {\n        @Test\n        void wildcardIncludesUpperBoundaries() {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(\"* * * * *\"),\n                \"wildcard expression must parse\");\n            assertThat(rule.matches(LocalDateTime.of(2026, 12, 31, 23, 59)))\n                .as(\"wildcard covers minute 59, hour 23, day 31, December and weekday 6\")\n                .isTrue();\n        }\n\n        @Test\n        void zeroStepIsRejected() {\n            CronParseException error = assertThrows(\n                CronParseException.class,\n                () -> CronRule.parse(\"*/0 * * * *\"),\n                \"zero step must be rejected\");\n            assertThat(error.getMessage())\n                .as(\"rejection explains positive step requirement\")\n                .contains(\"step\");\n        }\n\n        @Test\n        void stepStartsAtRangeStartAndExcludesNonMultiples() {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(\"*/15 * * * *\"),\n                \"quarter-hour step expression must parse\");\n            assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 12, 0)))\n                .as(\"step includes its starting minute 0\")\n                .isTrue();\n            assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 12, 45)))\n                .as(\"step includes minute 45\")\n                .isTrue();\n            assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 12, 1)))\n                .as(\"step excludes offset minute 1\")\n                .isFalse();\n            assertThat(rule.matches(LocalDateTime.of(2026, 6, 15, 12, 16)))\n                .as(\"step excludes offset minute 16\")\n                .isFalse();\n        }\n    }\n\n    @Nested\n    class Serialization {\n        static final Supplier<Stream<String>> FIXED_SEED_ROUND_TRIPS = () -> {\n            Random random = new Random(20261224L);\n            List<String> expressions = new ArrayList<>();\n            for (int i = 0; i < 12; i++) {\n                int minute = random.nextInt(60);\n                int hour = random.nextInt(24);\n                int day = 1 + random.nextInt(28);\n                int month = 1 + random.nextInt(12);\n                int dow = random.nextInt(7);\n                if (month <= 6 && month == dow) {\n                    dow = (dow + 1) % 7;\n                }\n                expressions.add(minute + \" \" + hour + \" \" + day + \" \" + month + \" \" + dow);\n            }\n            return expressions.stream();\n        };\n\n        @Test\n        void formatKeepsMonthBeforeDayOfWeek() {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(\"0 12 1 FEB FRI\"),\n                \"aliased month and weekday expression must parse\");\n            assertThat(rule.format())\n                .as(\"canonical format serializes month 2 before weekday 5\")\n                .isEqualTo(\"0 12 1 2 5\");\n            CronRule reparsed = assertDoesNotThrow(\n                () -> CronRule.parse(rule.format()),\n                \"canonical format must parse back\");\n            assertThat(reparsed)\n                .as(\"formatted rule round-trips to an equal rule\")\n                .isEqualTo(rule);\n        }\n\n        @ParameterizedTest\n        @FieldSource(\"FIXED_SEED_ROUND_TRIPS\")\n        void fixedSeedExpressionsRoundTripIdempotently(String expression) {\n            CronRule rule = assertDoesNotThrow(\n                () -> CronRule.parse(expression),\n                \"fixed-seed expression must parse\");\n            String formatted = rule.format();\n            CronRule reparsed = assertDoesNotThrow(\n                () -> CronRule.parse(formatted),\n                \"formatted fixed-seed expression must parse back\");\n            assertThat(reparsed.format())\n                .as(\"format is idempotent for fixed-seed expression %s\", expression)\n                .isEqualTo(formatted);\n            assertThat(reparsed)\n                .as(\"reparsed rule equals original for fixed-seed expression %s\", expression)\n                .isEqualTo(rule);\n        }\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "junit_platform_suites",
+    "capabilityTier": "real_classpath_spike",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
+  },
+  {
+    "id": "kata_test_segment_archiver_tempdir",
+    "slug": "kata-test-segment-archiver-tempdir",
+    "title": "KATA-TEST-65: TempDir-Isolated NIO Segment Archiver Suite with CRC, Cleanup and FD Audits",
+    "category": "testing_mutation",
+    "track": "testing_mutation",
+    "taskCode": "TST-65",
+    "curriculumOrder": 65,
+    "badge": "TempDir Segment Archiver",
+    "difficulty": "Senior",
+    "targetStack": "Java 21 LTS NIO, @TempDir isolation, CRC32 segment format, JUnit 6.1.3, AssertJ 3.27.7, Linux /proc/self/fd audit",
+    "timeLimitMinutes": 75,
+    "shortDescription": "Напишите @TempDir-изолированный suite для NIO SegmentArchiver: отказ на усечённой записи (TRUNCATED_RECORD), очистка .tmp при аборте, ротация только .seg, symlink-escape (SYMLINK_ESCAPE), детерминированная компакция и FD-closure аудит.",
+    "instructionsMarkdown": "### Задача\n\nВ пакете `com.enterprise.archive.segment` реализован NIO-архиватор сегментов `SegmentArchiver` с записями формата `[int length][int CRC32][payload bytes]`.\n\nКонтракт production-кода:\n- `SegmentArchiver(Path rootDir)` (или с `maxSegmentBytes`) работает только внутри `rootDir`; `resolveInsideRoot(fileName)` нормализует путь и запрещает выход за корень, включая symlink внутри корня, указывающий наружу (`SegmentSecurityException.SYMLINK_ESCAPE`).\n- `writeSegment(fileName, payloads)` пишет сегмент атомарно через временный `<fileName>.tmp` и перемещает его в итоговый `.seg`. Если запись прервалась исключением (например, null payload после уже записанной записи), временный `.tmp` и итоговый файл не остаются.\n- `readSegment(fileName)` читает записи подряд; усечённая запись (payload короче заявленной длины) обязана бросать `CorruptSegmentException` с кодом `TRUNCATED_RECORD`; несовпадение CRC бросает `CRC_MISMATCH`.\n- `listSegments()` возвращает только обычные файлы `.seg` в детерминированном порядке по имени; `.tmp` и посторонние расширения не попадают в ротацию.\n- `compact(segments, outputFileName)` объединяет записи входных сегментов в детерминированном порядке имён файлов независимо от порядка, переданного вызывающим кодом, и пишет результат через `.tmp`-файл.\n- Все потоки и файловые дескрипторы закрываются try-with-resources: после чтения/записи не остаётся открытых дескрипторов на временный корень (на Linux это проверяется через `/proc/self/fd`, потому что unlink скрывает открытые FD).\n\nВ workspace уже лежит starter `SegmentArchiverTest.java`: он зелёный на baseline, но проверяет только happy-path запись/чтение и список из одного файла; он не проверяет усечение/CRC, очистку `.tmp` при аборте, фильтрацию ротации, symlink-escape, детерминизм компакции и закрытие FD.\n\n### Что сделать\n\nНапишите полноценный `SegmentArchiverTest` (не меняя production-файлы), используя реальный рантайм JUnit 6.1.3 + AssertJ 3.27.7 (S1 real classpath):\n- изолируйте каждый тест через `@TempDir`; все записи должны быть маленькими и укладываться в tmpfs-бюджет 32 MB;\n- проверьте отказ на усечённой записи: запишите сегмент, обрежьте хвост файла и ожидайте `CorruptSegmentException` с кодом `TRUNCATED_RECORD`;\n- проверьте очистку при аборте: передайте null-payload после первой записи, ожидайте исключение и отсутствие `*.tmp` и итогового `.seg`;\n- проверьте ротацию: создайте `.seg`, `.seg.tmp` и посторонний файл, ожидайте в `listSegments()` только `.seg` в порядке имён;\n- проверьте symlink-escape: создайте symlink внутри корня на файл вне корня и ожидайте `SegmentSecurityException` с кодом `SYMLINK_ESCAPE`;\n- проверьте детерминированную компакцию: передайте сегменты в обратном порядке и ожидайте записи в порядке имён `segment-0001.seg` затем `segment-0002.seg`;\n- добавьте FD-closure аудит: на Linux (`/proc/self/fd`) после записи и чтения не должно быть открытых дескрипторов, указывающих внутрь временного корня (на платформах без `/proc/self/fd` используйте `Assumptions.assumeTrue`);\n- все AssertJ-ассерты сопровождайте `.as(...)`, а `assertThrows` — точным типом исключения и сообщением.\n\nGolden/final решение должно давать 0 scanner ERROR и score 100, убивая явно (AssertionError) все 5 мутантов; starter проходит baseline и остаётся ниже 80.\n\n### Ограничения\n\n- Java 21 LTS без preview-флагов; только пинованные JUnit 6.1.3 + AssertJ 3.27.7 из S1 classpath; новых JAR нет.\n- Никаких `Thread.sleep`, `@Disabled`/`@Ignore`, `NEVER`/IgnoreFailures-паттернов, try/catch внутри `@Test`, широких `RuntimeException`/`Exception`/`Throwable` в `assertThrows`.\n- Не меняйте production-файлы; итоговый файл теста — только `SegmentArchiverTest.java`; объём файлов в `@TempDir` ограничен (tmpfs 32 MB).\n\n### P8-критерии (обязательные якоря)\n\n- Runtime tier: real_classpath_spike - JUnit 6.1.3 + AssertJ 3.27.7 из пинованного offline S1-набора, real classpath execution с resident parent loader и disposable child loader per variant.\n- RIPR: каждый тест должен доводить Reachability -> Infection -> Propagation до явного AssertionError на мутанте, включая ошибки файловой системы и NIO.\n- Test-double discipline: только реальные файлы в `@TempDir` и реальный NIO; без моков файловой системы и без подмены production-кода.\n- Maintainability & determinism: AAA, говорящие имена, `.as(...)` на каждом ассерте, изоляция через `@TempDir`, детерминированные имена сегментов, try-with-resources и закрытие FD, без `Thread.sleep`.\n- AI-audit: отчёт AI-генерируемого решения проверяется на coverage illusion, тавтологии, пропущенные ошибки очистки/безопасности, нестабильность и подмену реального рантайма; suite проходит S1 real-classpath execution.\n",
+    "workspaceFiles": [
+      {
+        "path": "src/main/java/com/enterprise/archive/segment/CorruptSegmentException.java",
+        "content": "package com.enterprise.archive.segment;\n\npublic class CorruptSegmentException extends RuntimeException {\n    public static final String TRUNCATED_RECORD = \"TRUNCATED_RECORD\";\n    public static final String CRC_MISMATCH = \"CRC_MISMATCH\";\n    public static final String INVALID_RECORD_LENGTH = \"INVALID_RECORD_LENGTH\";\n\n    private final String code;\n\n    public CorruptSegmentException(String code, String message) {\n        super(message);\n        this.code = code;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/archive/segment/SegmentSecurityException.java",
+        "content": "package com.enterprise.archive.segment;\n\npublic class SegmentSecurityException extends RuntimeException {\n    public static final String PATH_ESCAPE = \"PATH_ESCAPE\";\n    public static final String SYMLINK_ESCAPE = \"SYMLINK_ESCAPE\";\n\n    private final String code;\n\n    public SegmentSecurityException(String code, String message) {\n        super(message);\n        this.code = code;\n    }\n\n    public String code() {\n        return code;\n    }\n}\n"
+      },
+      {
+        "path": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "content": "package com.enterprise.archive.segment;\n\nimport java.io.DataInputStream;\nimport java.io.DataOutputStream;\nimport java.io.EOFException;\nimport java.io.IOException;\nimport java.io.UncheckedIOException;\nimport java.nio.file.Files;\nimport java.nio.file.LinkOption;\nimport java.nio.file.Path;\nimport java.nio.file.StandardCopyOption;\nimport java.util.ArrayList;\nimport java.util.Comparator;\nimport java.util.List;\nimport java.util.Objects;\nimport java.util.stream.Stream;\nimport java.util.zip.CRC32;\n\npublic final class SegmentArchiver {\n    private final Path rootDir;\n    private final int maxSegmentBytes;\n\n    public SegmentArchiver(Path rootDir) {\n        this(rootDir, 1024 * 1024);\n    }\n\n    public SegmentArchiver(Path rootDir, int maxSegmentBytes) {\n        Objects.requireNonNull(rootDir, \"rootDir\");\n        if (maxSegmentBytes <= 0) {\n            throw new IllegalArgumentException(\"maxSegmentBytes must be positive\");\n        }\n        this.rootDir = rootDir.toAbsolutePath().normalize();\n        this.maxSegmentBytes = maxSegmentBytes;\n    }\n\n    public Path rootDir() {\n        return rootDir;\n    }\n\n    public Path resolveInsideRoot(String fileName) {\n        if (fileName == null || fileName.isBlank()) {\n            throw new IllegalArgumentException(\"fileName is required\");\n        }\n        Path root = rootDir.toAbsolutePath().normalize();\n        Path candidate = root.resolve(fileName).normalize();\n        if (!candidate.startsWith(root)) {\n            throw new SegmentSecurityException(\n                SegmentSecurityException.PATH_ESCAPE, \"Segment path escapes root: \" + fileName);\n        }\n        try {\n            Path realRoot = root.toRealPath();\n            if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {\n                Path realCandidate = candidate.toRealPath();\n                if (!realCandidate.startsWith(realRoot)) {\n                    throw new SegmentSecurityException(\n                        SegmentSecurityException.SYMLINK_ESCAPE,\n                        \"Segment symlink escapes root: \" + fileName);\n                }\n            }\n        } catch (IOException error) {\n            throw new UncheckedIOException(error);\n        }\n        return candidate;\n    }\n\n    public Path writeSegment(String fileName, List<byte[]> payloads) {\n        Objects.requireNonNull(payloads, \"payloads\");\n        return writeAtomically(resolveInsideRoot(fileName), payloads);\n    }\n\n    public List<byte[]> readSegment(String fileName) {\n        return readRecords(resolveInsideRoot(fileName));\n    }\n\n    public List<Path> listSegments() {\n        try (Stream<Path> entries = Files.list(rootDir)) {\n            return entries\n                .filter(Files::isRegularFile)\n                .filter(path -> path.getFileName().toString().endsWith(\".seg\"))\n                .sorted(Comparator.comparing(path -> path.getFileName().toString()))\n                .toList();\n        } catch (IOException error) {\n            throw new UncheckedIOException(error);\n        }\n    }\n\n    public Path compact(List<Path> segments, String outputFileName) {\n        Objects.requireNonNull(segments, \"segments\");\n        Path target = resolveInsideRoot(outputFileName);\n        List<Path> ordered = new ArrayList<>(segments);\n        ordered.sort(Comparator.comparing(path -> path.getFileName().toString()));\n        List<byte[]> combined = new ArrayList<>();\n        for (Path segment : ordered) {\n            combined.addAll(readRecords(segment));\n        }\n        return writeAtomically(target, combined);\n    }\n\n    private Path writeAtomically(Path target, List<byte[]> payloads) {\n        Path temp = target.resolveSibling(target.getFileName().toString() + \".tmp\");\n        try {\n            try (DataOutputStream out = new DataOutputStream(Files.newOutputStream(temp))) {\n                for (byte[] payload : payloads) {\n                    if (payload == null) {\n                        throw new IllegalArgumentException(\"payload must not be null\");\n                    }\n                    writeRecord(out, payload);\n                }\n            }\n            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);\n            return target;\n        } catch (IOException error) {\n            deleteQuietly(temp);\n            throw new UncheckedIOException(error);\n        } catch (RuntimeException error) {\n            deleteQuietly(temp);\n            throw error;\n        }\n    }\n\n    private List<byte[]> readRecords(Path segment) {\n        try (DataInputStream in = new DataInputStream(Files.newInputStream(segment))) {\n            return readRecords(in);\n        } catch (IOException error) {\n            throw new UncheckedIOException(error);\n        }\n    }\n\n    private List<byte[]> readRecords(DataInputStream in) throws IOException {\n        List<byte[]> records = new ArrayList<>();\n        while (true) {\n            int length;\n            try {\n                length = in.readInt();\n            } catch (EOFException endOfFile) {\n                break;\n            }\n            if (length < 0 || length > maxSegmentBytes) {\n                throw new CorruptSegmentException(\n                    CorruptSegmentException.INVALID_RECORD_LENGTH,\n                    \"Invalid record length: \" + length);\n            }\n            int expectedCrc = in.readInt();\n            byte[] payload = in.readNBytes(length);\n            if (payload.length != length) {\n                throw new CorruptSegmentException(\n                    CorruptSegmentException.TRUNCATED_RECORD,\n                    \"Truncated record payload in segment\");\n            }\n            CRC32 crc = new CRC32();\n            crc.update(payload);\n            if ((int) crc.getValue() != expectedCrc) {\n                throw new CorruptSegmentException(\n                    CorruptSegmentException.CRC_MISMATCH,\n                    \"CRC mismatch in segment record\");\n            }\n            records.add(payload);\n        }\n        return records;\n    }\n\n    private static void writeRecord(DataOutputStream out, byte[] payload) throws IOException {\n        out.writeInt(payload.length);\n        CRC32 crc = new CRC32();\n        crc.update(payload);\n        out.writeInt((int) crc.getValue());\n        out.write(payload);\n    }\n\n    private static void deleteQuietly(Path path) {\n        try {\n            Files.deleteIfExists(path);\n        } catch (IOException ignored) {\n            // best-effort cleanup of temporary segment files\n        }\n    }\n}\n"
+      },
+      {
+        "path": "src/test/java/com/enterprise/archive/segment/SegmentArchiverTest.java",
+        "content": "package com.enterprise.archive.segment;\n\nimport java.nio.charset.StandardCharsets;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SegmentArchiverTest {\n\n    @Test\n    void writesAndReadsHappyPath(@TempDir Path tempDir) throws Exception {\n        Path root = Files.createDirectories(tempDir.resolve(\"segments\"));\n        SegmentArchiver archiver = new SegmentArchiver(root);\n        archiver.writeSegment(\n            \"segment-0001.seg\",\n            List.of(\n                \"alpha\".getBytes(StandardCharsets.UTF_8),\n                \"beta\".getBytes(StandardCharsets.UTF_8)));\n        List<String> payloads = archiver.readSegment(\"segment-0001.seg\").stream()\n            .map(bytes -> new String(bytes, StandardCharsets.UTF_8))\n            .toList();\n        assertThat(payloads)\n            .as(\"happy path round-trips two records\")\n            .containsExactly(\"alpha\", \"beta\");\n        assertThat(archiver.listSegments())\n            .as(\"happy path lists the single .seg file\")\n            .hasSize(1);\n    }\n}\n"
+      }
+    ],
+    "mutants": [
+      {
+        "id": "mutant_segment_01_truncated_record_accepted",
+        "name": "Truncated record payload is accepted and CRC skipped",
+        "description": "Accepts a short payload returned by readNBytes and skips CRC verification when payload.length != length, returning truncated records instead of throwing.",
+        "mutatorType": "TruncatedRecordAcceptanceMutator",
+        "file": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "line": 145,
+        "riprStage": "RIPR_2",
+        "faultClass": "TRUNCATED_RECORD_ACCEPTED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 144,
+          "removed": [
+            "            if (payload.length != length) {",
+            "                throw new CorruptSegmentException(",
+            "                    CorruptSegmentException.TRUNCATED_RECORD,",
+            "                    \"Truncated record payload in segment\");",
+            "            }",
+            "            CRC32 crc = new CRC32();",
+            "            crc.update(payload);",
+            "            if ((int) crc.getValue() != expectedCrc) {",
+            "                throw new CorruptSegmentException(",
+            "                    CorruptSegmentException.CRC_MISMATCH,",
+            "                    \"CRC mismatch in segment record\");"
+          ],
+          "added": [
+            "            if (payload.length == length) {",
+            "                CRC32 crc = new CRC32();",
+            "                crc.update(payload);",
+            "                if ((int) crc.getValue() != expectedCrc) {",
+            "                    throw new CorruptSegmentException(",
+            "                        CorruptSegmentException.CRC_MISMATCH,",
+            "                        \"CRC mismatch in segment record\");",
+            "                }"
+          ],
+          "baseSha": "42d98251d92e18ba"
+        }
+      },
+      {
+        "id": "mutant_segment_02_tmp_leak_on_abort",
+        "name": "Aborted write leaves its temporary .tmp file behind",
+        "description": "Removes deleteQuietly cleanup from both failure branches of writeAtomically so aborted writes leak the temporary file.",
+        "mutatorType": "TmpFileLeakOnAbortMutator",
+        "file": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "line": 113,
+        "riprStage": "RIPR_1",
+        "faultClass": "TMP_LEAK_ON_ABORT",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 112,
+          "removed": [
+            "            deleteQuietly(temp);",
+            "            throw new UncheckedIOException(error);",
+            "        } catch (RuntimeException error) {",
+            "            deleteQuietly(temp);"
+          ],
+          "added": [
+            "            throw new UncheckedIOException(error);",
+            "        } catch (RuntimeException error) {"
+          ],
+          "baseSha": "42d98251d92e18ba"
+        }
+      },
+      {
+        "id": "mutant_segment_03_rotation_includes_tmp",
+        "name": "Rotation includes .tmp files alongside .seg files",
+        "description": "Broadens listSegments filter to accept .tmp files, so aborted or in-progress temporary files become rotation candidates.",
+        "mutatorType": "RotationIncludesTmpMutator",
+        "file": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "line": 79,
+        "riprStage": "RIPR_1",
+        "faultClass": "ROTATION_INCLUDES_TMP",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 78,
+          "removed": [
+            "                .filter(path -> path.getFileName().toString().endsWith(\".seg\"))"
+          ],
+          "added": [
+            "                .filter(path -> path.getFileName().toString().endsWith(\".seg\") || path.getFileName().toString().endsWith(\".tmp\"))"
+          ],
+          "baseSha": "42d98251d92e18ba"
+        }
+      },
+      {
+        "id": "mutant_segment_04_symlink_escape_allowed",
+        "name": "Symlink containment check is bypassed",
+        "description": "Disables the real-path prefix check so a symlink inside root pointing outside the root is resolved and accepted.",
+        "mutatorType": "SymlinkEscapeAllowedMutator",
+        "file": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "line": 54,
+        "riprStage": "RIPR_1",
+        "faultClass": "SYMLINK_ESCAPE_ALLOWED",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 53,
+          "removed": [
+            "                if (!realCandidate.startsWith(realRoot)) {"
+          ],
+          "added": [
+            "                if (false && !realCandidate.startsWith(realRoot)) {"
+          ],
+          "baseSha": "42d98251d92e18ba"
+        }
+      },
+      {
+        "id": "mutant_segment_05_compaction_ignores_name_order",
+        "name": "Compaction preserves caller order instead of segment-name order",
+        "description": "Sorts segments with a constant key, making compaction order depend on the caller-provided list rather than deterministic file names.",
+        "mutatorType": "CompactionOrderDependentMutator",
+        "file": "src/main/java/com/enterprise/archive/segment/SegmentArchiver.java",
+        "line": 91,
+        "riprStage": "RIPR_2",
+        "faultClass": "COMPACTION_NONDETERMINISTIC_ORDER",
+        "expectedKillMode": "ASSERTION_ONLY",
+        "formatVersion": 2,
+        "patch": {
+          "start": 90,
+          "removed": [
+            "        ordered.sort(Comparator.comparing(path -> path.getFileName().toString()));"
+          ],
+          "added": [
+            "        ordered.sort(Comparator.comparingInt(path -> 0));"
+          ],
+          "baseSha": "42d98251d92e18ba"
+        }
+      }
+    ],
+    "referenceSolutionFiles": [
+      {
+        "path": "src/test/java/com/enterprise/archive/segment/SegmentArchiverTest.java",
+        "content": "package com.enterprise.archive.segment;\n\nimport java.io.IOException;\nimport java.io.OutputStream;\nimport java.nio.charset.StandardCharsets;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.Arrays;\nimport java.util.List;\nimport java.util.stream.Stream;\nimport org.junit.jupiter.api.Assumptions;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass SegmentArchiverTest {\n\n    private static final byte[] ALPHA = \"alpha\".getBytes(StandardCharsets.UTF_8);\n    private static final byte[] BETA = \"beta\".getBytes(StandardCharsets.UTF_8);\n\n    private static SegmentArchiver archiverAt(Path tempDir, String name) throws IOException {\n        return new SegmentArchiver(Files.createDirectories(tempDir.resolve(name)));\n    }\n\n    private static List<String> payloadStrings(SegmentArchiver archiver, String fileName) {\n        return archiver.readSegment(fileName).stream()\n            .map(bytes -> new String(bytes, StandardCharsets.UTF_8))\n            .toList();\n    }\n\n    @Test\n    void writesAndReadsSegmentsInsideRoot(@TempDir Path tempDir) throws IOException {\n        SegmentArchiver archiver = archiverAt(tempDir, \"happy\");\n        Path written = archiver.writeSegment(\"segment-0001.seg\", List.of(ALPHA, BETA));\n        assertThat(written)\n            .as(\"written segment lives under the root directory\")\n            .isEqualTo(archiver.rootDir().resolve(\"segment-0001.seg\"));\n        assertThat(payloadStrings(archiver, \"segment-0001.seg\"))\n            .as(\"records round-trip in order\")\n            .containsExactly(\"alpha\", \"beta\");\n    }\n\n    @Test\n    void rejectsTruncatedRecordWithCorruptSegmentException(@TempDir Path tempDir) throws IOException {\n        SegmentArchiver archiver = archiverAt(tempDir, \"truncated\");\n        Path segment = archiver.writeSegment(\"corrupt.seg\", List.of(ALPHA, BETA));\n        byte[] full = Files.readAllBytes(segment);\n        try (OutputStream out = Files.newOutputStream(segment)) {\n            out.write(Arrays.copyOf(full, full.length - 2));\n        }\n        CorruptSegmentException error = assertThrows(\n            CorruptSegmentException.class,\n            () -> archiver.readSegment(\"corrupt.seg\"),\n            \"truncated payload must be rejected\");\n        assertThat(error.code())\n            .as(\"truncated record exposes TRUNCATED_RECORD code\")\n            .isEqualTo(CorruptSegmentException.TRUNCATED_RECORD);\n    }\n\n    @Test\n    void abortDuringWriteLeavesNoTmpOrFinalSegment(@TempDir Path tempDir) throws IOException {\n        SegmentArchiver archiver = archiverAt(tempDir, \"abort\");\n        assertThrows(\n            IllegalArgumentException.class,\n            () -> archiver.writeSegment(\"abort.seg\", Arrays.asList(ALPHA, null)),\n            \"null payload aborts the segment write\");\n        assertThat(Files.exists(archiver.rootDir().resolve(\"abort.seg.tmp\")))\n            .as(\"aborted write removes its temporary file\")\n            .isFalse();\n        assertThat(Files.exists(archiver.rootDir().resolve(\"abort.seg\")))\n            .as(\"aborted write leaves no final segment\")\n            .isFalse();\n    }\n\n    @Test\n    void listsOnlySegFilesInDeterministicOrder(@TempDir Path tempDir) throws IOException {\n        SegmentArchiver archiver = archiverAt(tempDir, \"rotation\");\n        Files.writeString(archiver.rootDir().resolve(\"segment-0002.seg\"), \"\");\n        Files.writeString(archiver.rootDir().resolve(\"segment-0001.seg\"), \"\");\n        Files.writeString(archiver.rootDir().resolve(\"segment-0003.seg.tmp\"), \"\");\n        Files.writeString(archiver.rootDir().resolve(\"notes.txt\"), \"\");\n        List<String> names = archiver.listSegments().stream()\n            .map(path -> path.getFileName().toString())\n            .toList();\n        assertThat(names)\n            .as(\"rotation considers only .seg files sorted by name\")\n            .containsExactly(\"segment-0001.seg\", \"segment-0002.seg\");\n    }\n\n    @Test\n    void rejectsSymlinkEscapingRoot(@TempDir Path tempDir) throws IOException {\n        Path root = Files.createDirectories(tempDir.resolve(\"symlink-root\"));\n        Path outside = tempDir.resolve(\"outside.txt\");\n        Files.writeString(outside, \"outside-root-secret\");\n        Files.createSymbolicLink(root.resolve(\"evil.seg\"), outside);\n        SegmentArchiver archiver = new SegmentArchiver(root);\n        SegmentSecurityException error = assertThrows(\n            SegmentSecurityException.class,\n            () -> archiver.resolveInsideRoot(\"evil.seg\"),\n            \"symlink pointing outside root must be rejected\");\n        assertThat(error.code())\n            .as(\"symlink escape exposes SYMLINK_ESCAPE code\")\n            .isEqualTo(SegmentSecurityException.SYMLINK_ESCAPE);\n    }\n\n    @Test\n    void compactsSegmentsInDeterministicNameOrder(@TempDir Path tempDir) throws IOException {\n        SegmentArchiver archiver = archiverAt(tempDir, \"compaction\");\n        Path first = archiver.writeSegment(\"segment-0001.seg\", List.of(ALPHA));\n        Path second = archiver.writeSegment(\"segment-0002.seg\", List.of(BETA));\n        Path compacted = archiver.compact(List.of(second, first), \"compacted.seg\");\n        assertThat(payloadStrings(archiver, \"compacted.seg\"))\n            .as(\"compaction orders segments by name regardless of caller order\")\n            .containsExactly(\"alpha\", \"beta\");\n        assertThat(compacted)\n            .as(\"compacted segment is written under the requested name\")\n            .isEqualTo(archiver.rootDir().resolve(\"compacted.seg\"));\n    }\n\n    @Test\n    void closesFileDescriptorsAfterReadAndWrite(@TempDir Path tempDir) throws IOException {\n        Path fdDir = Path.of(\"/proc/self/fd\");\n        Assumptions.assumeTrue(Files.isDirectory(fdDir), \"Linux /proc/self/fd is required for FD audit\");\n        SegmentArchiver archiver = archiverAt(tempDir, \"fd-audit\");\n        archiver.writeSegment(\"segment-0001.seg\", List.of(ALPHA, BETA));\n        assertThat(payloadStrings(archiver, \"segment-0001.seg\"))\n            .as(\"payloads remain readable before FD audit\")\n            .containsExactly(\"alpha\", \"beta\");\n        assertThat(countOpenFdsPointingInto(fdDir, archiver.rootDir()))\n            .as(\"no open file descriptor points into the temp root after segment IO\")\n            .isZero();\n    }\n\n    private static long countOpenFdsPointingInto(Path fdDir, Path root) throws IOException {\n        Path realRoot = root.toRealPath();\n        long count = 0;\n        try (Stream<Path> fds = Files.list(fdDir)) {\n            for (Path fd : fds.toList()) {\n                try {\n                    Path target = Files.readSymbolicLink(fd);\n                    if (target.startsWith(realRoot)) {\n                        count++;\n                    }\n                } catch (IOException ignored) {\n                    // descriptor disappeared or is not inspectable; nothing to count\n                }\n            }\n        }\n        return count;\n    }\n}\n"
+      }
+    ],
+    "requiredMutationScore": 80,
+    "catalogTier": "L3",
+    "archetype": "junit_platform_suites",
+    "capabilityTier": "real_classpath_spike",
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION"
+    ]
+  }
+]
