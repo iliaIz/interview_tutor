@@ -63,10 +63,18 @@ function billingMutant(id, methodBody, metadata = {}) {
 const GUARD = `        if (amount <= 0 || code < 0) {\n            throw new IllegalArgumentException("invalid amount or code");\n        }`;
 
 const EXPLICIT_MUTANTS = [
-  billingMutant('m_return_plus_one', `${GUARD}\n        return amount - code + 1;`),
-  billingMutant('m_add_instead_of_subtract', `${GUARD}\n        return amount + code;`, { riprStage: 'RIPR_2', faultClass: 'ARITHMETIC' }),
-  billingMutant('m_boundary_strict', `        if (amount < 0 || code < 0) {\n            throw new IllegalArgumentException("invalid amount or code");\n        }\n        return amount - code;`, { riprStage: 'RIPR_3', faultClass: 'BOUNDARY', expectedKillMode: 'unified' }),
-  billingMutant('m_code_threshold', `        if (amount <= 0 || code < -100) {\n            throw new IllegalArgumentException("invalid amount or code");\n        }\n        return amount - code;`)
+  billingMutant('m_return_plus_one', `${GUARD}\n        return amount - code + 1;`, {
+    mutatorType: 'ReturnValsMutator', riprStage: 'RIPR_2', faultClass: 'RETURN_VALUE', expectedKillMode: 'ASSERTION_ONLY'
+  }),
+  billingMutant('m_add_instead_of_subtract', `${GUARD}\n        return amount + code;`, {
+    mutatorType: 'MathMutator', riprStage: 'RIPR_2', faultClass: 'ARITHMETIC', expectedKillMode: 'ASSERTION_ONLY'
+  }),
+  billingMutant('m_boundary_strict', `        if (amount < 0 || code < 0) {\n            throw new IllegalArgumentException("invalid amount or code");\n        }\n        return amount - code;`, {
+    mutatorType: 'NegateConditionalsMutator', riprStage: 'RIPR_3', faultClass: 'BOUNDARY', expectedKillMode: 'unified'
+  }),
+  billingMutant('m_code_threshold', `        if (amount <= 0 || code < -100) {\n            throw new IllegalArgumentException("invalid amount or code");\n        }\n        return amount - code;`, {
+    mutatorType: 'ConditionalsBoundaryMutator', riprStage: 'RIPR_2', faultClass: 'BOUNDARY', expectedKillMode: 'ASSERTION_ONLY'
+  })
 ];
 
 const CRASH_MUTANT = billingMutant(
