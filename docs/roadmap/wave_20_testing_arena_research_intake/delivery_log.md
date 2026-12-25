@@ -439,8 +439,8 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 ### 2026-12-25 - Spec 81 T60 (#354): Pilot B0 - kata_prim_01_scalar_assertions -> semantic_v2
 - Tickets: #354 (T60, pilot batch B0); parent spec #352
 - Katas: `kata_prim_01_scalar_assertions` -> `semantic_v2` (1 migrated, 39 legacy remaining)
-- Commits: pending commit on `feat/spec-81-legacy-migration`
-- Remote CI: pending `ai-verify.yml` dispatch on `feat/spec-81-legacy-migration`
+- Commits: `5f0dee5` (pilot migration, allowlist B0, authoring fixture parity, evaluation baseline row, P8 block, registry + delivery log)
+- Remote CI: **GREEN** - `ai-verify.yml` run `51772421440` on commit `5f0dee501b906624973b5849ad01b02f10c7a0f2`; issue #354 commented and closed
 - Deviations / decisions: pilot keeps 2 mutants, IDs/names/patches/workspace/reference/requiredMutationScore 100; adds classification (`MathMutator/RIPR_2/ARITHMETIC/ASSERTION_ONLY`, `ReturnValsMutator/RIPR_3/RETURN_VALUE/ASSERTION_ONLY`), additive `oracleDimensions: ["VALUE_STATE_EQUALITY"]` needed for oracleDiversity 1 / golden 100 without changing the frozen golden test, and P8 rubric block with `Runtime tier: in_sandbox_now`; allowlist `B0-pilot-kata_prim_01` allows only evaluation row for the pilot (catalog empty); authoring fixture gains parity keys + 3-test calibration suite (100% branch coverage, 2 explicit kills, 0 stillborn); evaluation baseline pilot row `starterScore 0 -> 30`, other 70 rows and catalog snapshot untouched; pre-existing `S1_CLEANUP_FAILED` GC flake on `kata_test_compliance_dynamic_pipeline` during local capture was restored rather than worked around in runtime code.
 - Metrics: golden gate 71/71 PASS + baseline equivalence 71/71 matched (pilot starter 30, golden 100, killed 2/2, stillborn 0, scanner VALID); authoring gates 40/40 PASS; schema test 32 semantic + 39 legacy; verifier batch EXIT 0 (`legacyRemaining=39`, 10/10 checks PASS).
-- Log appended: 2026-12-25 (T60 local verification complete; awaiting remote green).
+- Log appended: 2026-12-25 (T60 remote green on 5f0dee5; closing #354).
