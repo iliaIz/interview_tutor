@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_rev_06_archunit_cyclic_hole",
+  "fixtureId": "kata_rev_06_archunit_cyclic_hole",
+  "description": "Reverse-engineered L1 kata kata_rev_06_archunit_cyclic_hole at in_sandbox_now tier: the single CyclicDependencyMutator introducing a BillingService to ShippingService cycle is explicitly killed by the golden ArchUnit SlicesRuleDefinition beFreeOfCycles check plus the settlement currency contract assertion; the locked starter only checks classes are importable.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.modular;\n\nimport com.curriculum.modular.billing.BillingService;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n\n    @Test\n    @DisplayName(\"Billing service reports its settlement currency\")\n    public void billingServiceReportsSettlementCurrency() {\n        assertThat(new BillingService().settlementCurrency()).isEqualTo(\"EUR\");\n    }\n}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_rev_06_cyclic_import"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.modular;\n\nimport com.curriculum.modular.billing.BillingService;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n\n    @Test\n    @DisplayName(\"Billing service reports its settlement currency\")\n    public void billingServiceReportsSettlementCurrency() {\n        assertThat(new BillingService().settlementCurrency()).isEqualTo(\"EUR\");\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.modular;\n\nimport com.curriculum.modular.billing.BillingService;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n\n    @Test\n    @DisplayName(\"Billing service reports its settlement currency\")\n    public void billingServiceReportsSettlementCurrency() {\n        assertThat(new BillingService().settlementCurrency()).isEqualTo(\"EUR\");\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Calibration reuses the golden ArchitectureRulesTest assertion set (ArchUnit cycle rule and EUR settlement currency): baseline passes, 1/1 explicit kill (within CALIBRATION_MAX_KILLS=2), zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_rev_06_archunit_cyclic_hole (L1 reverse) is distinct from other reverse katas: it targets a missing ArchUnit package-cycle rule backed by a behavioral currency contract."
+}

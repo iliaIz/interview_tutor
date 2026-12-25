@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_overloaded_constructor_clock_seam",
+  "fixtureId": "kata_test_overloaded_constructor_clock_seam",
+  "description": "Legacy L3 seam kata kata_test_overloaded_constructor_clock_seam at in_sandbox_now tier: golden uses the package-private Clock constructor and kills all 3 SubscriptionExpiryCalculator mutants (ignored injected clock, +1 day duration shift, zero-duration allowed) explicitly; three weak suites isolate each mutant and calibration rejects zero/negative durations plus checks expiry after EPOCH with only 1/3 explicit kill.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\n\npublic class SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    @DisplayName(\"Zero duration is rejected (kills ZeroDurationAllowedMutator)\")\n    public void testZeroDuration() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThrows(IllegalArgumentException.class, () -> calc.calculateExpiry(0));\n    }\n\n    @Test\n    @DisplayName(\"Exact expiry uses injected clock and durationDays (kills IgnoreClockMutator & DurationMath31DaysMutator)\")\n    public void testInjectedClockExpiry() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThat(calc.calculateExpiry(30)).isEqualTo(NOW.plusSeconds(30L * 24 * 3600));\n        assertThat(calc.calculateExpiry(1)).isEqualTo(NOW.plusSeconds(24 * 3600));\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_sub_01_ignore_clock",
+      "mutant_sub_02_duration_math_31",
+      "mutant_sub_03_zero_duration_allowed"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\n\npublic class SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    @DisplayName(\"Zero duration is rejected (kills ZeroDurationAllowedMutator)\")\n    public void testZeroDuration() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThrows(IllegalArgumentException.class, () -> calc.calculateExpiry(0));\n    }\n\n    @Test\n    @DisplayName(\"Exact expiry uses injected clock and durationDays (kills IgnoreClockMutator & DurationMath31DaysMutator)\")\n    public void testInjectedClockExpiry() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThat(calc.calculateExpiry(30)).isEqualTo(NOW.plusSeconds(30L * 24 * 3600));\n        assertThat(calc.calculateExpiry(1)).isEqualTo(NOW.plusSeconds(24 * 3600));\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_ignore_clock",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    void weakExpiryIsAfterYear2000() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n\n        assertThat(calc.calculateExpiry(30).isAfter(Instant.parse(\"2000-01-01T00:00:00Z\"))).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_duration_math_31",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    void weakExpiryIsBeforeThirtyOneDayHorizon() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n\n        assertThat(calc.calculateExpiry(30).isBefore(NOW.plusSeconds(31L * 24 * 3600))).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_zero_duration_allowed",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    void weakZeroDurationIsRejected() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n\n        assertThrows(IllegalArgumentException.class, () -> calc.calculateExpiry(0));\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/subscription/SubscriptionExpiryCalculatorTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.subscription;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass SubscriptionExpiryCalculatorTest {\n\n    private static final Instant NOW = Instant.parse(\"2026-01-15T10:00:00Z\");\n    private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);\n\n    @Test\n    void calibrationRejectsZeroDuration() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThrows(IllegalArgumentException.class, () -> calc.calculateExpiry(0));\n    }\n\n    @Test\n    void calibrationRejectsNegativeDuration() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThrows(IllegalArgumentException.class, () -> calc.calculateExpiry(-1));\n    }\n\n    @Test\n    void calibrationPositiveDurationIsAfterEpoch() {\n        SubscriptionExpiryCalculator calc = new SubscriptionExpiryCalculator(FIXED_CLOCK);\n        assertThat(calc.calculateExpiry(30).isAfter(Instant.EPOCH)).isTrue();\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 96,
+    "evidence": "Calibration zero-shot SubscriptionExpiryCalculatorTest (3 tests) passes baseline and covers zero, negative and positive duration branches (~96% branch coverage); it explicitly kills only mutant_sub_03_zero_duration_allowed (1/3) while wide EPOCH/31-day bounds keep the clock and duration mutants alive, zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_overloaded_constructor_clock_seam (TST legacy) is distinct from other legacy seam katas: it introduces a package-private overloaded constructor accepting Clock as the deterministic time seam."
+}

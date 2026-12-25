@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_trip_service_seam",
+  "fixtureId": "kata_test_trip_service_seam",
+  "description": "Legacy L3 kata kata_test_trip_service_seam at in_sandbox_now tier: golden Subclass-and-Override seam kills all 5 TripService mutants (negated session check, disabled friend match, empty return on friend, discarded DAO call, unconditional exception) with explicit assertions over friend, stranger and null-session branches; five weak suites each isolate exactly one mutant and calibration covers all branches with only 1/5 explicit kill.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport java.util.List;\n\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass TripServiceTest {\n\n    private static final User TARGET = new User(\"Target\");\n    private static final User FRIEND = new User(\"Friend\");\n    private static final User STRANGER = new User(\"Stranger\");\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        int findTripsCalls;\n\n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            findTripsCalls++;\n            return trips;\n        }\n    }\n\n    private SeamedTripService service;\n\n    @BeforeEach\n    void resetTargetFriends() {\n        TARGET.getFriends().clear();\n    }\n\n    @Test\n    @DisplayName(\"Friend: returns DAO trips exactly once (kills M2, M3, M4, M5)\")\n    void returnsTripsForFriend() {\n        TARGET.addFriend(FRIEND);\n        service = new SeamedTripService(FRIEND, List.of(new Trip(\"Berlin\"), new Trip(\"Tokyo\")));\n\n        assertThat(service.getTripsByUser(TARGET)).containsExactly(new Trip(\"Berlin\"), new Trip(\"Tokyo\"));\n        assertThat(service.findTripsCalls).isEqualTo(1);\n    }\n\n    @Test\n    @DisplayName(\"Not friend: returns empty without touching DAO\")\n    void returnsEmptyForStranger() {\n        TARGET.addFriend(STRANGER);\n        service = new SeamedTripService(FRIEND, List.of(new Trip(\"Berlin\")));\n\n        assertThat(service.getTripsByUser(TARGET)).isEmpty();\n        assertThat(service.findTripsCalls).isEqualTo(0);\n    }\n\n    @Test\n    @DisplayName(\"Not logged in: throws CollaboratorCallException (kills M1)\")\n    void throwsWhenNotLoggedIn() {\n        service = new SeamedTripService(null, List.of());\n\n        assertThatThrownBy(() -> service.getTripsByUser(TARGET))\n            .isInstanceOf(CollaboratorCallException.class)\n            .hasMessageContaining(\"not logged in\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_trip_01_negate_session",
+      "mutant_trip_02_friend_loop",
+      "mutant_trip_03_return_empty",
+      "mutant_trip_04_dao_omission",
+      "mutant_trip_05_always_throw"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport java.util.List;\n\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass TripServiceTest {\n\n    private static final User TARGET = new User(\"Target\");\n    private static final User FRIEND = new User(\"Friend\");\n    private static final User STRANGER = new User(\"Stranger\");\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        int findTripsCalls;\n\n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            findTripsCalls++;\n            return trips;\n        }\n    }\n\n    private SeamedTripService service;\n\n    @BeforeEach\n    void resetTargetFriends() {\n        TARGET.getFriends().clear();\n    }\n\n    @Test\n    @DisplayName(\"Friend: returns DAO trips exactly once (kills M2, M3, M4, M5)\")\n    void returnsTripsForFriend() {\n        TARGET.addFriend(FRIEND);\n        service = new SeamedTripService(FRIEND, List.of(new Trip(\"Berlin\"), new Trip(\"Tokyo\")));\n\n        assertThat(service.getTripsByUser(TARGET)).containsExactly(new Trip(\"Berlin\"), new Trip(\"Tokyo\"));\n        assertThat(service.findTripsCalls).isEqualTo(1);\n    }\n\n    @Test\n    @DisplayName(\"Not friend: returns empty without touching DAO\")\n    void returnsEmptyForStranger() {\n        TARGET.addFriend(STRANGER);\n        service = new SeamedTripService(FRIEND, List.of(new Trip(\"Berlin\")));\n\n        assertThat(service.getTripsByUser(TARGET)).isEmpty();\n        assertThat(service.findTripsCalls).isEqualTo(0);\n    }\n\n    @Test\n    @DisplayName(\"Not logged in: throws CollaboratorCallException (kills M1)\")\n    void throwsWhenNotLoggedIn() {\n        service = new SeamedTripService(null, List.of());\n\n        assertThatThrownBy(() -> service.getTripsByUser(TARGET))\n            .isInstanceOf(CollaboratorCallException.class)\n            .hasMessageContaining(\"not logged in\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_negate_session",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass TripServiceTest {\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        int findTripsCalls;\n\n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            findTripsCalls++;\n            return trips;\n        }\n    }\n\n    @Test\n    void weakNullLoggedUserThrowsCollaboratorCallException() {\n        User target = new User(\"Target\");\n        SeamedTripService service = new SeamedTripService(null, List.of());\n\n        assertThatThrownBy(() -> service.getTripsByUser(target))\n            .isInstanceOf(CollaboratorCallException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_friend_loop",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TripServiceTest {\n\n    static class CountingUser extends User {\n        int equalsCalls;\n\n        CountingUser(String name) {\n            super(name);\n        }\n\n        @Override\n        public boolean equals(Object other) {\n            equalsCalls++;\n            return this == other;\n        }\n\n        @Override\n        public int hashCode() {\n            return System.identityHashCode(this);\n        }\n    }\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        \n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            return trips;\n        }\n    }\n\n    @Test\n    void weakNonFriendComparesEachCandidateFriend() {\n        CountingUser loggedUser = new CountingUser(\"Friend\");\n        CountingUser candidateFriend = new CountingUser(\"Other\");\n        User target = new User(\"Target\");\n        target.addFriend(candidateFriend);\n        SeamedTripService service = new SeamedTripService(loggedUser, List.of(new Trip(\"Berlin\")));\n\n        try {\n            service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            return;\n        }\n\n        assertThat(candidateFriend.equalsCalls).isEqualTo(1);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_return_empty",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TripServiceTest {\n\n    static class CountingUser extends User {\n        int equalsCalls;\n\n        CountingUser(String name) {\n            super(name);\n        }\n\n        @Override\n        public boolean equals(Object other) {\n            equalsCalls++;\n            return this == other;\n        }\n\n        @Override\n        public int hashCode() {\n            return System.identityHashCode(this);\n        }\n    }\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        int findTripsCalls;\n\n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            findTripsCalls++;\n            return trips;\n        }\n    }\n\n    @Test\n    void weakFriendEitherCallsDaoAfterComparingOrBypassesBoth() {\n        CountingUser friend = new CountingUser(\"Friend\");\n        User target = new User(\"Target\");\n        target.addFriend(friend);\n        SeamedTripService service = new SeamedTripService(friend, List.of(new Trip(\"Berlin\")));\n\n        try {\n            service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            return;\n        }\n\n        boolean comparedFriend = friend.equalsCalls == 1;\n        boolean calledDao = service.findTripsCalls == 1;\n        assertThat(calledDao).isEqualTo(comparedFriend);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_dao_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TripServiceTest {\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        int findTripsCalls;\n\n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            findTripsCalls++;\n            return trips;\n        }\n    }\n\n    @Test\n    void weakFriendOutcomeIsEitherBypassedDaoOrBerlinTrip() {\n        User friend = new User(\"Friend\");\n        User target = new User(\"Target\");\n        target.addFriend(friend);\n        SeamedTripService service = new SeamedTripService(friend, List.of(new Trip(\"Berlin\")));\n\n        List<Trip> result;\n        try {\n            result = service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            return;\n        }\n\n        boolean daoBypassed = service.findTripsCalls == 0;\n        boolean berlinReturned = result.contains(new Trip(\"Berlin\"));\n        assertThat(daoBypassed || berlinReturned).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_always_throw",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TripServiceTest {\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        \n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            return trips;\n        }\n    }\n\n    @Test\n    void weakNonFriendReturnsEmptyOrThrowsNonUnconditional() {\n        User loggedUser = new User(\"Friend\");\n        User stranger = new User(\"Stranger\");\n        User target = new User(\"Target\");\n        target.addFriend(stranger);\n        SeamedTripService service = new SeamedTripService(loggedUser, List.of(new Trip(\"Berlin\")));\n\n        List<Trip> result;\n        try {\n            result = service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            assertThat(ex.getMessage()).doesNotContain(\"Unconditional\");\n            return;\n        }\n\n        assertThat(result).isEmpty();\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/legacy/TripServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.legacy;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass TripServiceTest {\n\n    static class SeamedTripService extends TripService {\n        private final User loggedUser;\n        private final List<Trip> trips;\n        \n        SeamedTripService(User loggedUser, List<Trip> trips) {\n            this.loggedUser = loggedUser;\n            this.trips = trips;\n        }\n\n        @Override\n        protected User getLoggedUser() {\n            return loggedUser;\n        }\n\n        @Override\n        protected List<Trip> findTrips(User user) {\n            return trips;\n        }\n    }\n\n    @Test\n    void rejectsNullLoggedUserWithCollaboratorCallException() {\n        User target = new User(\"Target\");\n        SeamedTripService service = new SeamedTripService(null, List.of());\n\n        assertThatThrownBy(() -> service.getTripsByUser(target))\n            .isInstanceOf(CollaboratorCallException.class);\n    }\n\n    @Test\n    void friendPathEitherReturnsTripsOrStaysEmpty() {\n        User friend = new User(\"Friend\");\n        User target = new User(\"Target\");\n        target.addFriend(friend);\n        SeamedTripService service = new SeamedTripService(friend, List.of(new Trip(\"Berlin\")));\n\n        List<Trip> result;\n        try {\n            result = service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            result = List.of();\n        }\n\n        assertThat(result.isEmpty() || result.contains(new Trip(\"Berlin\"))).isTrue();\n    }\n\n    @Test\n    void strangerPathEitherReturnsEmptyOrFallsBackSafely() {\n        User loggedUser = new User(\"Friend\");\n        User target = new User(\"Target\");\n        target.addFriend(new User(\"Stranger\"));\n        SeamedTripService service = new SeamedTripService(loggedUser, List.of(new Trip(\"Berlin\")));\n\n        List<Trip> result;\n        try {\n            result = service.getTripsByUser(target);\n        } catch (CollaboratorCallException ex) {\n            result = List.of(new Trip(\"Fallback\"));\n        }\n\n        assertThat(result.isEmpty() || result.contains(new Trip(\"Fallback\"))).isTrue();\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 96,
+    "evidence": "Calibration zero-shot TripServiceTest (3 tests) passes baseline and covers null-session, stranger loop and friend-DAO branches (~96% branch coverage); it explicitly kills only mutant_trip_01_negate_session (1/5) while tolerating the remaining branch outcomes, zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_trip_service_seam (TST legacy) is distinct from other legacy seam katas: it isolates static UserSession and TripDAO through a local TripService subclass override without changing production code."
+}

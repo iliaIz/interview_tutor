@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_rev_03_over_mocking_trap",
+  "fixtureId": "kata_rev_03_over_mocking_trap",
+  "description": "Reverse-engineered L1 kata kata_rev_03_over_mocking_trap at in_sandbox_now tier: the single TaxRateMutator changing VAT from 0.20 to 0.10 is explicitly killed only after replacing the mocked TaxHelper with the real helper and asserting the exact 120.00 total; the locked starter over-mocks and asserts only non-null/positive.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/InvoiceServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class InvoiceServiceTest {\n\n    // Тестируем с реальным хелпером (State Testing вместо Over-Mocking)\n    private final TaxHelper realTaxHelper = new TaxHelper();\n    private final InvoiceService invoiceService = new InvoiceService(realTaxHelper);\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // 100.00 + 20.00 = 120.00\n        assertThat(total).isEqualByComparingTo(new BigDecimal(\"120.00\"));\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_rev_03_vat_rate"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/reverse/InvoiceServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class InvoiceServiceTest {\n\n    // Тестируем с реальным хелпером (State Testing вместо Over-Mocking)\n    private final TaxHelper realTaxHelper = new TaxHelper();\n    private final InvoiceService invoiceService = new InvoiceService(realTaxHelper);\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // 100.00 + 20.00 = 120.00\n        assertThat(total).isEqualByComparingTo(new BigDecimal(\"120.00\"));\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/InvoiceServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class InvoiceServiceTest {\n\n    // Тестируем с реальным хелпером (State Testing вместо Over-Mocking)\n    private final TaxHelper realTaxHelper = new TaxHelper();\n    private final InvoiceService invoiceService = new InvoiceService(realTaxHelper);\n\n    @Test\n    @DisplayName(\"Should correctly calculate total with 20 percent VAT\")\n    public void shouldCalculateTotalWithVat() {\n        BigDecimal total = invoiceService.calculateTotal(new BigDecimal(\"100.00\"));\n\n        // 100.00 + 20.00 = 120.00\n        assertThat(total).isEqualByComparingTo(new BigDecimal(\"120.00\"));\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Calibration reuses the golden state-based InvoiceServiceTest assertion set (real TaxHelper): baseline passes, 1/1 explicit kill (within CALIBRATION_MAX_KILLS=2), zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_rev_03_over_mocking_trap (L1 reverse) is distinct from other reverse katas: it targets an over-mocked collaborator that hides a VAT-rate regression and requires switching to real-helper state testing."
+}

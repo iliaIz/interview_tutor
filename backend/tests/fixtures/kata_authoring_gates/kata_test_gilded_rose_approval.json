@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_gilded_rose_approval",
+  "fixtureId": "kata_test_gilded_rose_approval",
+  "description": "Legacy L3 approval kata kata_test_gilded_rose_approval at in_sandbox_now tier: golden parameterized approval grid kills all 4 GildedRose mutants (Aged Brie over-50, Sulfuras degradation, backstage expired zero omission, negative quality floor) explicitly; four weak suites isolate each mutant and calibration exercises all item-family branches while asserting only sellIn (0 kills).",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\n\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class GildedRoseTest {\n\n    @ParameterizedTest(name = \"[{index}] {0}: sellIn {1}->{2}, quality {3}->{4}\")\n    @CsvSource(delimiter = '|', value = {\n        \"Normal Item                            | 10 | 9  | 20 | 19\",\n        \"Normal Item                            | 0  | -1 | 10 | 8\",\n        \"Normal Item                            | 5  | 4  | 0  | 0\",\n        \"Aged Brie                              | 10 | 9  | 50 | 50\",\n        \"Sulfuras, Hand of Ragnaros              | 10 | 10 | 80 | 80\",\n        \"Backstage passes to a TAFKAL80ETC concert | 0 | -1 | 20 | 0\"\n    })\n    @DisplayName(\"Golden approval grid: normal, expired, floor, brie cap, sulfuras, backstage\")\n    void approvalGrid(String name, int sellInBefore, int sellInAfter, int qualityBefore, int qualityAfter) {\n        Item[] items = new Item[] { new Item(name, sellInBefore, qualityBefore) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(sellInAfter);\n        assertThat(items[0].quality).isEqualTo(qualityAfter);\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_gr_01_quality_over_50",
+      "mutant_gr_02_sulfuras_degrade",
+      "mutant_gr_03_backstage_zero_omission",
+      "mutant_gr_04_negative_quality"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\n\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class GildedRoseTest {\n\n    @ParameterizedTest(name = \"[{index}] {0}: sellIn {1}->{2}, quality {3}->{4}\")\n    @CsvSource(delimiter = '|', value = {\n        \"Normal Item                            | 10 | 9  | 20 | 19\",\n        \"Normal Item                            | 0  | -1 | 10 | 8\",\n        \"Normal Item                            | 5  | 4  | 0  | 0\",\n        \"Aged Brie                              | 10 | 9  | 50 | 50\",\n        \"Sulfuras, Hand of Ragnaros              | 10 | 10 | 80 | 80\",\n        \"Backstage passes to a TAFKAL80ETC concert | 0 | -1 | 20 | 0\"\n    })\n    @DisplayName(\"Golden approval grid: normal, expired, floor, brie cap, sulfuras, backstage\")\n    void approvalGrid(String name, int sellInBefore, int sellInAfter, int qualityBefore, int qualityAfter) {\n        Item[] items = new Item[] { new Item(name, sellInBefore, qualityBefore) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(sellInAfter);\n        assertThat(items[0].quality).isEqualTo(qualityAfter);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_quality_over_50",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass GildedRoseTest {\n\n    @Test\n    void weakAgedBrieAtQualityCapStaysAtFifty() {\n        Item[] items = new Item[] { new Item(\"Aged Brie\", 10, 50) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(9);\n        assertThat(items[0].quality).isEqualTo(50);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_sulfuras_degrade",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass GildedRoseTest {\n\n    @Test\n    void weakSulfurasNeverDegrades() {\n        Item[] items = new Item[] { new Item(\"Sulfuras, Hand of Ragnaros\", 10, 80) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(10);\n        assertThat(items[0].quality).isEqualTo(80);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_backstage_zero_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass GildedRoseTest {\n\n    @Test\n    void weakExpiredBackstagePassQualityDropsToZero() {\n        Item[] items = new Item[] { new Item(\"Backstage passes to a TAFKAL80ETC concert\", 0, 20) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(-1);\n        assertThat(items[0].quality).isEqualTo(0);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_negative_quality",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass GildedRoseTest {\n\n    @Test\n    void weakZeroQualityNormalItemNeverBecomesNegative() {\n        Item[] items = new Item[] { new Item(\"Normal Item\", 5, 0) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(4);\n        assertThat(items[0].quality).isEqualTo(0);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/gildedrose/GildedRoseTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.gildedrose;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass GildedRoseTest {\n\n    @ParameterizedTest(name = \"[{index}] {0}: sellIn {1}->{2}\")\n    @CsvSource(delimiter = '|', value = {\n        \"Normal Item                               | 10 | 9\",\n        \"Normal Item                               | 0  | -1\",\n        \"Normal Item                               | 5  | 4\",\n        \"Aged Brie                                 | 10 | 9\",\n        \"Aged Brie                                 | 0  | -1\",\n        \"Sulfuras, Hand of Ragnaros                | 10 | 10\",\n        \"Backstage passes to a TAFKAL80ETC concert | 15 | 14\",\n        \"Backstage passes to a TAFKAL80ETC concert | 10 | 9\",\n        \"Backstage passes to a TAFKAL80ETC concert | 5  | 4\",\n        \"Backstage passes to a TAFKAL80ETC concert | 0  | -1\"\n    })\n    @DisplayName(\"Calibration: sellIn transitions across every item family\")\n    void calibrationSellInTransitions(String name, int sellInBefore, int sellInAfter) {\n        Item[] items = new Item[] { new Item(name, sellInBefore, 20) };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(sellInAfter);\n    }\n\n    @Test\n    @DisplayName(\"Calibration: quality floor, brie cap and sulfuras keep sellIn cadence\")\n    void calibrationQualityBoundariesKeepSellInCadence() {\n        Item[] items = new Item[] {\n            new Item(\"Normal Item\", 5, 0),\n            new Item(\"Aged Brie\", 10, 50),\n            new Item(\"Sulfuras, Hand of Ragnaros\", 10, 80)\n        };\n        new GildedRose(items).updateQuality();\n\n        assertThat(items[0].sellIn).isEqualTo(4);\n        assertThat(items[1].sellIn).isEqualTo(9);\n        assertThat(items[2].sellIn).isEqualTo(10);\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 96,
+    "evidence": "Calibration approval table (10 sellIn rows plus boundary test) passes baseline and covers normal, brie, sulfuras and backstage families (~96% branch coverage) while asserting only sellIn so all 4 quality mutants survive (0 explicit kills), zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_gilded_rose_approval (TST legacy) is distinct from other legacy seam katas: it is a characterization approval grid over the Gilded Rose item-quality rules rather than a static or constructor seam."
+}

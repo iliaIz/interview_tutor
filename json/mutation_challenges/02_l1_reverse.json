@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, AssertJ, PITest Gregor",
     "timeLimitMinutes": 20,
     "shortDescription": "Тест дает 100% Line Coverage, но пропускает фатальный дефект. Добавьте убивающее утверждение.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация (Code Defenders)\nПеред вами тест `AccountActivationTest`, написанный недобросовестным разработчиком:\n- Он дает **100% Line Coverage** в JaCoCo.\n- Однако он содержит псевдо-оракул: проверяет только `account.email()` вместо доменного состояния `account.status()`.\n- В результате **Mutant 1** (подмена статуса на `PENDING`) выживает!\n\n### 🧪 Ваша цель:\nИзучите выжившего мутанта и добавьте точное утверждение на поле `status`, чтобы уничтожить его.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация (Code Defenders)\nПеред вами тест `AccountActivationTest`, написанный недобросовестным разработчиком:\n- Он дает **100% Line Coverage** в JaCoCo.\n- Однако он содержит псевдо-оракул: проверяет только `account.email()` вместо доменного состояния `account.status()`.\n- В результате **Mutant 1** (подмена статуса на `PENDING`) выживает!\n\n### 🧪 Ваша цель:\nИзучите выжившего мутанта и добавьте точное утверждение на поле `status`, чтобы уничтожить его.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте наблюдаемое доменное состояние аккаунта после активации, включая точный итоговый статус, а не только идентификатор или email; подмена статуса должна доходить до AssertionError.\n- Test-double discipline: тестируйте реальные `UserAccount` и `AccountActivationService` как sociable-компоненты; не подменяйте value-объекты и CUT моками.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, точные утверждения на поля record; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/UserAccount.java",
@@ -36,8 +36,12 @@
         "id": "mutant_rev_01_corrupt_status",
         "name": "ReturnValsMutator (Corrupted status)",
         "description": "Возврат статуса PENDING вместо ACTIVE",
+        "mutatorType": "ReturnValsMutator",
         "file": "src/main/java/com/curriculum/reverse/AccountActivationService.java",
         "line": 6,
+        "riprStage": "RIPR_3",
+        "faultClass": "RETURN_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.curriculum.reverse;\n\npublic class AccountActivationService {\n    public UserAccount activate(String id, String email) {\n        return new UserAccount(id, email, \"PENDING\");\n    }\n}"
       }
     ],
@@ -50,6 +54,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -63,7 +71,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Найдите пропущенную граничную точку в существующем сьюте и уничтожьте мутанта.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nСуществующий тест проверяет обычное снятие средств, но пропускает точную границу кредитного лимита $0.00$.\nМутатор заменил `balance.compareTo(BigDecimal.ZERO) < 0` на `<= 0`.\nСчет с остатком ровно $0.00$ стал считаться заблокированным!\n\n### 🧪 Ваша цель:\nДобавьте проверку на нулевой остаток, чтобы убить **ConditionalsBoundaryMutator**.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nСуществующий тест проверяет обычное снятие средств, но пропускает точную границу кредитного лимита $0.00$.\nМутатор заменил `balance.compareTo(BigDecimal.ZERO) < 0` на `<= 0`.\nСчет с остатком ровно $0.00$ стал считаться заблокированным!\n\n### 🧪 Ваша цель:\nДобавьте проверку на нулевой остаток, чтобы убить **ConditionalsBoundaryMutator**.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте точную границу кредитного лимита (нулевой остаток, положительный остаток и превышение), чтобы ошибка строгого/нестрогого сравнения доходила до AssertionError, а не ограничивайтесь только успешным снятием.\n- Test-double discipline: тестируйте реальный `CreditService` и реальные `BigDecimal`; не мокайте CUT, значения и коллекции.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, точные `assertThat(...).isTrue()`/`isFalse()` на граничных значениях; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/CreditService.java",
@@ -83,8 +91,12 @@
         "id": "mutant_rev_02_boundary",
         "name": "ConditionalsBoundaryMutator (< to <=)",
         "description": "Замена remaining.compareTo(ZERO) < 0 на <= 0",
+        "mutatorType": "ConditionalsBoundaryMutator",
         "file": "src/main/java/com/curriculum/reverse/CreditService.java",
         "line": 9,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 7,
           "removed": [
@@ -107,6 +119,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -120,7 +136,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 25,
     "shortDescription": "Устраните хрупкость теста: замените избыточное мокирование внутренних вызовов проверкой результата.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nТест мокает чистый внутренний хелпер `TaxHelper`.\nПри смене алгоритма округления тест ломается, хотя публичный контракт не нарушен!\nПерепишите тест, используя реальный экземпляр хелпера, проверяя конечное состояние.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nТест мокает чистый внутренний хелпер `TaxHelper`.\nПри смене алгоритма округления тест ломается, хотя публичный контракт не нарушен!\nПерепишите тест, используя реальный экземпляр хелпера, проверяя конечное состояние.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / Mockito / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: используйте реальный внутренний хелпер и проверяйте конечный результат расчёта счёта (итоговую сумму), а не факт вызова мока; подмена ставки или алгоритма должна доходить до AssertionError на наблюдаемом контракте.\n- Test-double discipline: используйте реальные `TaxHelper` и `InvoiceService` как sociable-компоненты; не мокайте чистый внутренний хелпер, value-объекты и CUT.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, точное `isEqualByComparingTo` для денежных величин; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/TaxHelper.java",
@@ -146,8 +162,12 @@
         "id": "mutant_rev_03_vat_rate",
         "name": "TaxRateMutator (0.10 instead of 0.20)",
         "description": "Подмена ставки НДС в TaxHelper",
+        "mutatorType": "TaxRateMutator",
         "file": "src/main/java/com/curriculum/reverse/TaxHelper.java",
         "line": 8,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 7,
           "removed": [
@@ -169,6 +189,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -182,7 +206,7 @@
     "targetStack": "Java 21 LTS, Awaitility, Concurrency",
     "timeLimitMinutes": 25,
     "shortDescription": "Замените хрупкий недетерминированный Thread.sleep() на быстрый поллинг Awaitility.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАсинхронный воркер обновляет флаг `ready` через случайную задержку.\nТест со смоук-проверкой не замечает, что флаг так и не выставляется.\nИспользуйте `org.awaitility.Awaitility` для стабильного ожидания.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАсинхронный воркер обновляет флаг `ready` через случайную задержку.\nТест со смоук-проверкой не замечает, что флаг так и не выставляется.\nИспользуйте `org.awaitility.Awaitility` для стабильного ожидания.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / Awaitility / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: дожидайтесь наблюдаемого флага готовности через Awaitility и проверяйте его точное значение; тест не должен проходить при так и не выставленном флаге или случайной гонке.\n- Test-double discipline: тестируйте реальный `AsyncWorker` и реальный `AtomicBoolean` как состояние CUT; не подменяйте асинхронный воркер и value-объекты моками.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, детерминированное ожидание через Awaitility с ограниченным `atMost`/`pollInterval` и проверкой `isTrue()`; без `Thread.sleep` и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/AsyncWorker.java",
@@ -202,8 +226,12 @@
         "id": "mutant_rev_04_skip_set",
         "name": "VoidMethodCallMutator (Skip ready.set)",
         "description": "Удаление ready.set(true) в асинхронном потоке",
+        "mutatorType": "VoidMethodCallMutator",
         "file": "src/main/java/com/curriculum/reverse/AsyncWorker.java",
         "line": 14,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 12,
           "removed": [
@@ -225,6 +253,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -238,7 +270,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Защитите безопасность: добавьте верификацию записи аудита при блокировке счета.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nМутант удалил вызов `auditService.logSecurityEvent(...)`.\nСуществующий тест проверял только возвращаемый статус `LOCKED`, поэтому мутант выжил незамеченным.\nДобавьте проверку записи в аудит через `verify()`.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nМутант удалил вызов `auditService.logSecurityEvent(...)`.\nСуществующий тест проверял только возвращаемый статус `LOCKED`, поэтому мутант выжил незамеченным.\nДобавьте проверку записи в аудит через `verify()`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / Mockito / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте и возвращаемый доменный статус, и обязательный побочный эффект аудита через точный `Mockito.verify()` с ожидаемым событием; пропуск записи в аудит должен доходить до AssertionError.\n- Test-double discipline: мокайте только внешний интерфейс-коллаборатор `AuditService`, а реальный `SecurityManager` тестируйте как CUT; value-объекты и коллекции не мокайте.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, строгий `verify(...).logSecurityEvent(...)` и точные строковые аргументы; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/reverse/AuditService.java",
@@ -264,8 +296,12 @@
         "id": "mutant_rev_05_skip_audit",
         "name": "VoidMethodCallMutator",
         "description": "Удаление записи в аудит-лог",
+        "mutatorType": "VoidMethodCallMutator",
         "file": "src/main/java/com/curriculum/reverse/SecurityManager.java",
         "line": 11,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 10,
           "removed": [
@@ -287,6 +323,11 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "SELECTIVE_NON_STUBBED_INTERACTION"
     ]
   },
   {
@@ -300,7 +341,7 @@
     "targetStack": "Java 21 LTS, ArchUnit 1.3, SlicesRuleDefinition",
     "timeLimitMinutes": 25,
     "shortDescription": "Защитите модульную архитектуру: настройте правило запрета циклических зависимостей.",
-    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАрхитектурное правило должно запрещать циклические зависимости между доменными модулями.\nНастройте `SlicesRuleDefinition.slices().matching(\"com.curriculum.modular.(*)..\").should().beFreeOfCycles()`.",
+    "instructionsMarkdown": "### 🎯 Инженерная ситуация\nАрхитектурное правило должно запрещать циклические зависимости между доменными модулями.\nНастройте `SlicesRuleDefinition.slices().matching(\"com.curriculum.modular.(*)..\").should().beFreeOfCycles()`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / ArchUnit 1.3 / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: архитектурное правило должно проверять отсутствие циклов между пакетами через ArchUnit `SlicesRuleDefinition`, а тест — подтверждать наблюдаемый контракт модулей; цикл в зависимостях должен приводить к AssertionError.\n- Test-double discipline: используйте реальные классы `com.curriculum.modular` и реальный `ClassFileImporter`; не подменяйте архитектурные классы и value-объекты заглушками и не мокайте CUT.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, явная проверка срезов и наблюдаемого значения сервиса; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/modular/billing/BillingService.java",
@@ -326,8 +367,12 @@
         "id": "mutant_rev_06_cyclic_import",
         "name": "CyclicDependencyMutator",
         "description": "Внедрение двунаправленной циклической зависимости BillingService <-> ShippingService",
+        "mutatorType": "CyclicDependencyMutator",
         "file": "src/main/java/com/curriculum/modular/billing/BillingService.java",
         "line": 4,
+        "riprStage": "RIPR_3",
+        "faultClass": "ARCHITECTURE_CYCLE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.curriculum.modular.billing;\n\nimport com.curriculum.modular.shipping.ShippingService;\n\npublic class BillingService {\n    private ShippingService shippingService;\n\n    public void processInvoice() {\n        shippingService.scheduleDelivery();\n    }\n\n    public String settlementCurrency() {\n        return \"EUR\";\n    }\n}"
       }
     ],
@@ -340,6 +385,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   }
 ]

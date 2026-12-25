@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_legacy_tax_engine_golden_master",
+  "fixtureId": "kata_test_legacy_tax_engine_golden_master",
+  "description": "Legacy L3 golden-master kata kata_test_legacy_tax_engine_golden_master at in_sandbox_now tier: golden pins deterministic Random seeds and kills all 5 LegacyTaxEngine mutants (bracket ceiling shift, luxury fee math, FX scale truncation, zero-amount penalty boundary, seasonal discount subtraction) explicitly; five weak suites isolate each mutant and calibration exercises all branches while asserting only currency and error contracts (0 kills).",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    private LegacyTaxEngine engine() {\n        return new LegacyTaxEngine(new Random(SEED));\n    }\n\n    @Test\n    @DisplayName(\"50,000 USD shifts the 3rd bracket ceiling (kills BracketCeilingShiftMutator M1)\")\n    void testFiftyThousandCeiling() {\n        var res = engine().calculate(new BigDecimal(\"50000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"5300.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"55300.00\");\n    }\n\n    @Test\n    @DisplayName(\"Luxury compounding above 100,000 (kills LuxuryFeeMathMutator M2)\")\n    void testLuxuryCompounding() {\n        var res = engine().calculate(new BigDecimal(\"150000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"33250.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"183250.00\");\n    }\n\n    @Test\n    @DisplayName(\"JPY conversion keeps 4-decimal FX precision (kills FxScaleTruncateMutator M3)\")\n    void testJpyPrecision() {\n        var res = engine().calculate(new BigDecimal(\"100000.00\"), \"JPY\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"5000.00\");\n    }\n\n    @Test\n    @DisplayName(\"Zero dollar invoice has no penalty fee (kills NegativeCheckBoundaryMutator M4)\")\n    void testZeroDollarNoFee() {\n        var res = engine().calculate(new BigDecimal(\"0.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.feeAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"0.00\");\n    }\n\n    @Test\n    @DisplayName(\"Holiday season adds 5% discount for wholesale (kills SeasonalDiscountSubtractMutator M5)\")\n    void testWholesaleSeasonalDiscount() {\n        Random alwaysDiscount = new Random(SEED) {\n            @Override\n            public double nextDouble() {\n                return 0.10;\n            }\n        };\n\n        var holiday = new LegacyTaxEngine(alwaysDiscount)\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", true);\n        var regular = engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", false);\n\n        assertThat(holiday.discountAmount()).isEqualByComparingTo(\"130.00\");\n        assertThat(regular.discountAmount()).isEqualByComparingTo(\"80.00\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_lte_01_bracket_ceiling",
+      "mutant_lte_02_luxury_fee_math",
+      "mutant_lte_03_fx_truncate",
+      "mutant_lte_04_negative_check",
+      "mutant_lte_05_seasonal_subtract"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    private LegacyTaxEngine engine() {\n        return new LegacyTaxEngine(new Random(SEED));\n    }\n\n    @Test\n    @DisplayName(\"50,000 USD shifts the 3rd bracket ceiling (kills BracketCeilingShiftMutator M1)\")\n    void testFiftyThousandCeiling() {\n        var res = engine().calculate(new BigDecimal(\"50000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"5300.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"55300.00\");\n    }\n\n    @Test\n    @DisplayName(\"Luxury compounding above 100,000 (kills LuxuryFeeMathMutator M2)\")\n    void testLuxuryCompounding() {\n        var res = engine().calculate(new BigDecimal(\"150000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"33250.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"183250.00\");\n    }\n\n    @Test\n    @DisplayName(\"JPY conversion keeps 4-decimal FX precision (kills FxScaleTruncateMutator M3)\")\n    void testJpyPrecision() {\n        var res = engine().calculate(new BigDecimal(\"100000.00\"), \"JPY\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"5000.00\");\n    }\n\n    @Test\n    @DisplayName(\"Zero dollar invoice has no penalty fee (kills NegativeCheckBoundaryMutator M4)\")\n    void testZeroDollarNoFee() {\n        var res = engine().calculate(new BigDecimal(\"0.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.feeAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"0.00\");\n    }\n\n    @Test\n    @DisplayName(\"Holiday season adds 5% discount for wholesale (kills SeasonalDiscountSubtractMutator M5)\")\n    void testWholesaleSeasonalDiscount() {\n        Random alwaysDiscount = new Random(SEED) {\n            @Override\n            public double nextDouble() {\n                return 0.10;\n            }\n        };\n\n        var holiday = new LegacyTaxEngine(alwaysDiscount)\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", true);\n        var regular = engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", false);\n\n        assertThat(holiday.discountAmount()).isEqualByComparingTo(\"130.00\");\n        assertThat(regular.discountAmount()).isEqualByComparingTo(\"80.00\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_bracket_ceiling",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    @Test\n    void weakSixtyThousandTaxUsesThirdBracketCeiling() {\n        LegacyTaxEngine engine = new LegacyTaxEngine(new Random(SEED));\n        var res = engine.calculate(new BigDecimal(\"60000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"7500.00\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_luxury_fee_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    @Test\n    void weakLuxuryTaxStaysAboveConservativeFloor() {\n        LegacyTaxEngine engine = new LegacyTaxEngine(new Random(SEED));\n        var res = engine.calculate(new BigDecimal(\"200000.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isGreaterThan(new BigDecimal(\"49000.00\"));\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_fx_truncate",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    @Test\n    void weakJpyTaxMatchesFourDecimalFxConversion() {\n        LegacyTaxEngine engine = new LegacyTaxEngine(new Random(SEED));\n        var res = engine.calculate(new BigDecimal(\"100000.00\"), \"JPY\", \"RETAIL\", false);\n\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"5000.00\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_negative_check",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    @Test\n    void weakZeroDollarInvoiceHasNoPenaltyOrTax() {\n        LegacyTaxEngine engine = new LegacyTaxEngine(new Random(SEED));\n        var res = engine.calculate(new BigDecimal(\"0.00\"), \"USD\", \"RETAIL\", false);\n\n        assertThat(res.feeAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.taxAmount()).isEqualByComparingTo(\"0.00\");\n        assertThat(res.netTotalAmount()).isEqualByComparingTo(\"0.00\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_seasonal_subtract",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    @Test\n    void weakHolidaySeasonAddsWholesaleDiscount() {\n        Random alwaysDiscount = new Random(SEED) {\n            @Override\n            public double nextDouble() {\n                return 0.10;\n            }\n        };\n        var holiday = new LegacyTaxEngine(alwaysDiscount)\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", true);\n        var regular = new LegacyTaxEngine(new Random(SEED))\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", false);\n\n        assertThat(holiday.discountAmount()).isEqualByComparingTo(\"130.00\");\n        assertThat(regular.discountAmount()).isEqualByComparingTo(\"80.00\");\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/tier1/financial/engine/LegacyTaxEngineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.tier1.financial.engine;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.util.Random;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass LegacyTaxEngineTest {\n\n    private static final long SEED = 42_1337_9092L;\n\n    private LegacyTaxEngine engine() {\n        return new LegacyTaxEngine(new Random(SEED));\n    }\n\n    @Test\n    void calibrationNegativeAmountKeepsCurrency() {\n        var res = engine().calculate(new BigDecimal(\"-100.00\"), \"USD\", \"RETAIL\", false);\n        assertThat(res.currency()).isEqualTo(\"USD\");\n    }\n\n    @Test\n    void calibrationZeroAmountKeepsCurrency() {\n        var res = engine().calculate(new BigDecimal(\"0.00\"), \"USD\", \"RETAIL\", false);\n        assertThat(res.currency()).isEqualTo(\"USD\");\n    }\n\n    @Test\n    void calibrationJpyAmountKeepsCurrency() {\n        var res = engine().calculate(new BigDecimal(\"100000.00\"), \"JPY\", \"RETAIL\", false);\n        assertThat(res.currency()).isEqualTo(\"JPY\");\n    }\n\n    @Test\n    void calibrationCustomerTypesKeepCurrency() {\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"GOVERNMENT\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"RETAIL\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"EXEMPT\", false).currency())\n            .isEqualTo(\"USD\");\n    }\n\n    @Test\n    void calibrationHighBracketsKeepCurrency() {\n        assertThat(engine().calculate(new BigDecimal(\"50000.00\"), \"USD\", \"RETAIL\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"150000.00\"), \"USD\", \"RETAIL\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"200000.00\"), \"USD\", \"RETAIL\", false).currency())\n            .isEqualTo(\"USD\");\n    }\n\n    @Test\n    void calibrationHolidaySeasonIsDeterministicAndKeepsCurrency() {\n        Random discount = new Random(SEED) {\n            @Override\n            public double nextDouble() {\n                return 0.10;\n            }\n        };\n        Random noDiscount = new Random(SEED) {\n            @Override\n            public double nextDouble() {\n                return 0.90;\n            }\n        };\n        assertThat(new LegacyTaxEngine(discount)\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", true).currency()).isEqualTo(\"USD\");\n        assertThat(new LegacyTaxEngine(noDiscount)\n            .calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", true).currency()).isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"WHOLESALE\", false).currency())\n            .isEqualTo(\"USD\");\n        assertThat(engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"EXEMPT\", true).currency())\n            .isEqualTo(\"USD\");\n    }\n\n    @Test\n    void calibrationUnsupportedCurrencyIsRejected() {\n        assertThatThrownBy(() -> engine().calculate(new BigDecimal(\"1000.00\"), \"XYZ\", \"RETAIL\", false))\n            .isInstanceOf(IllegalArgumentException.class);\n    }\n\n    @Test\n    void calibrationInvalidCustomerTypeIsRejected() {\n        assertThatThrownBy(() -> engine().calculate(new BigDecimal(\"1000.00\"), \"USD\", \"UNKNOWN\", false))\n            .isInstanceOf(IllegalArgumentException.class);\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 96,
+    "evidence": "Calibration golden-master grid (8 tests) passes baseline and covers negative, zero, JPY, all customer types, all four brackets, deterministic holiday branches and invalid currency/customer errors (~96% branch coverage) while asserting only currency or typed exceptions so all 5 mutants survive (0 explicit kills), zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_legacy_tax_engine_golden_master (TST legacy) is distinct from other legacy seam katas: it isolates seeded Random as the stochastic seam and characterizes a multi-bracket FX tax engine through a golden-master table."
+}

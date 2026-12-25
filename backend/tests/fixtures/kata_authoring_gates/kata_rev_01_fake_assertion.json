@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_rev_01_fake_assertion",
+  "fixtureId": "kata_rev_01_fake_assertion",
+  "description": "Reverse-engineered L1 kata kata_rev_01_fake_assertion at in_sandbox_now tier: the single ReturnValsMutator corrupting UserAccount.status from ACTIVE to PENDING is explicitly killed by the golden suite asserting id, email and exact status; the locked starter test passes baseline with its email-only line-hitter oracle.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/AccountActivationTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        assertThat(account.id()).isEqualTo(\"USR-1\");\n        assertThat(account.email()).isEqualTo(\"test@domain.com\");\n        assertThat(account.status()).isEqualTo(\"ACTIVE\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_rev_01_corrupt_status"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/reverse/AccountActivationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        assertThat(account.id()).isEqualTo(\"USR-1\");\n        assertThat(account.email()).isEqualTo(\"test@domain.com\");\n        assertThat(account.status()).isEqualTo(\"ACTIVE\");\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/reverse/AccountActivationTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.curriculum.reverse;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class AccountActivationTest {\n\n    private final AccountActivationService service = new AccountActivationService();\n\n    @Test\n    @DisplayName(\"Should activate user account\")\n    public void shouldActivateAccount() {\n        UserAccount account = service.activate(\"USR-1\", \"test@domain.com\");\n\n        assertThat(account.id()).isEqualTo(\"USR-1\");\n        assertThat(account.email()).isEqualTo(\"test@domain.com\");\n        assertThat(account.status()).isEqualTo(\"ACTIVE\");\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Calibration reuses the golden AccountActivationTest assertion set: baseline passes, 1/1 explicit kill (within CALIBRATION_MAX_KILLS=2), zero stillborn, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_rev_01_fake_assertion (L1 reverse) is distinct from other reverse katas: it targets a line-hitter pseudo-oracle that asserts email but omits the mutated status field of the returned record."
+}
