@@ -435,3 +435,12 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: no snapshot rows or legacy manifests changed; no scoring/scanner/seeder/API/frontend/shard edits; verifier delegates all obligations to existing seams; CI golden-gate handoff reuses same-run emitted summary and falls back to spawn when env/file absent; `verify_legacy_migration.js` exactly 350 lines; new files `legacy_migration_golden_seam.js` (91L), `test_legacy_migration_golden_handoff.js` (159L); `ai-verify.yml` timeout aligned to 30 min (deploy already 30); `.scratch/`, `docs/guides/`, `uploads/` remain untracked.
 - Metrics: local `node backend/tests/verify_legacy_migration.js --mode=batch --json` EXIT 0 (10/10 checks PASS, `legacyRemaining.count=40`, allowlist `expand-scaffold` empty); E2E handoff run 282s; remote full run ~21-22 min.
 - Log appended: 2026-12-25 (T59 remote green; closing #353).
+
+### 2026-12-25 - Spec 81 T60 (#354): Pilot B0 - kata_prim_01_scalar_assertions -> semantic_v2
+- Tickets: #354 (T60, pilot batch B0); parent spec #352
+- Katas: `kata_prim_01_scalar_assertions` -> `semantic_v2` (1 migrated, 39 legacy remaining)
+- Commits: pending commit on `feat/spec-81-legacy-migration`
+- Remote CI: pending `ai-verify.yml` dispatch on `feat/spec-81-legacy-migration`
+- Deviations / decisions: pilot keeps 2 mutants, IDs/names/patches/workspace/reference/requiredMutationScore 100; adds classification (`MathMutator/RIPR_2/ARITHMETIC/ASSERTION_ONLY`, `ReturnValsMutator/RIPR_3/RETURN_VALUE/ASSERTION_ONLY`), additive `oracleDimensions: ["VALUE_STATE_EQUALITY"]` needed for oracleDiversity 1 / golden 100 without changing the frozen golden test, and P8 rubric block with `Runtime tier: in_sandbox_now`; allowlist `B0-pilot-kata_prim_01` allows only evaluation row for the pilot (catalog empty); authoring fixture gains parity keys + 3-test calibration suite (100% branch coverage, 2 explicit kills, 0 stillborn); evaluation baseline pilot row `starterScore 0 -> 30`, other 70 rows and catalog snapshot untouched; pre-existing `S1_CLEANUP_FAILED` GC flake on `kata_test_compliance_dynamic_pipeline` during local capture was restored rather than worked around in runtime code.
+- Metrics: golden gate 71/71 PASS + baseline equivalence 71/71 matched (pilot starter 30, golden 100, killed 2/2, stillborn 0, scanner VALID); authoring gates 40/40 PASS; schema test 32 semantic + 39 legacy; verifier batch EXIT 0 (`legacyRemaining=39`, 10/10 checks PASS).
+- Log appended: 2026-12-25 (T60 local verification complete; awaiting remote green).

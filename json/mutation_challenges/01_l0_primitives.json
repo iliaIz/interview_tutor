@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ",
     "timeLimitMinutes": 15,
     "shortDescription": "Освойте паттерн Arrange-Act-Assert и точные оракулы состояния в AssertJ.",
-    "instructionsMarkdown": "### 🎯 Учебная цель\nВ первом упражнении лестницы вы освоите канонический паттерн **AAA (Arrange-Act-Assert)**:\n- **Arrange**: Подготовка входных данных и создание экземпляра сервиса.\n- **Act**: Вызов ровно одного тестируемого метода.\n- **Assert**: Проверка полученного результата через AssertJ.\n\n### 🧪 Ваша задача:\nВ `DiscountCalculatorTest.java` дополните тесты проверками для уничтожения 2 мутантов:\n1. **Mutant 1 (MathMutator):** Замена вычитания скидки на сложение (наценка вместо скидки).\n2. **Mutant 2 (ReturnValsMutator):** Замена возвращаемого значения на `BigDecimal.ZERO`.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\nВ первом упражнении лестницы вы освоите канонический паттерн **AAA (Arrange-Act-Assert)**:\n- **Arrange**: Подготовка входных данных и создание экземпляра сервиса.\n- **Act**: Вызов ровно одного тестируемого метода.\n- **Assert**: Проверка полученного результата через AssertJ.\n\n### 🧪 Ваша задача:\nВ `DiscountCalculatorTest.java` дополните тесты проверками для уничтожения 2 мутантов:\n1. **Mutant 1 (MathMutator):** Замена вычитания скидки на сложение (наценка вместо скидки).\n2. **Mutant 2 (ReturnValsMutator):** Замена возвращаемого значения на `BigDecimal.ZERO`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: каждый тест доводит дефект по цепочке Reachability → Infection → Propagation до наблюдаемого AssertionError на точном значении результата, а не ограничивается проверкой не-null или диапазона.\n- Test-double discipline: тестируйте реальный `DiscountCalculator` и реальные `BigDecimal`/value-объекты как sociable-компоненты; не подменяйте values/records/collections моками и не мокайте CUT.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, `.as(...)` на ключевых проверках, точный `isEqualByComparingTo` для денежных величин и типизированный `assertThrows`; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/DiscountCalculator.java",
@@ -30,8 +30,12 @@
         "id": "mutant_prim_01_math",
         "name": "MathMutator (+ instead of -)",
         "description": "Замена originalPrice.subtract(discount) на originalPrice.add(discount)",
+        "mutatorType": "MathMutator",
         "file": "src/main/java/com/curriculum/primitives/DiscountCalculator.java",
         "line": 14,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 13,
           "removed": [
@@ -47,8 +51,12 @@
         "id": "mutant_prim_01_return_zero",
         "name": "ReturnValsMutator (return ZERO)",
         "description": "Возврат BigDecimal.ZERO вместо вычисленной скидки",
+        "mutatorType": "ReturnValsMutator",
         "file": "src/main/java/com/curriculum/primitives/DiscountCalculator.java",
         "line": 14,
+        "riprStage": "RIPR_3",
+        "faultClass": "RETURN_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 13,
           "removed": [
@@ -70,6 +78,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {

@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "kataId": "kata_prim_01_scalar_assertions",
+  "fixtureId": "kata_prim_01_scalar_assertions",
+  "description": "PRIM-01 scalar assertions kata at in_sandbox_now tier: starter suite passes baseline with coarse non-null/non-negative checks (0/2 explicit kills) and branch coverage 100% in the zero-shot calibrated baseline suite; golden suite asserts the exact BigDecimal 90.00 result and explicitly kills both mutants (math replacement and zero return) with zero crash, stillborn or scanner findings.",
   "witnessProof": {
     "sourceFiles": [
       {
@@ -9,7 +11,10 @@
       }
     ],
     "expectedFailureKind": "AssertionError",
-    "targetMutantIds": ["mutant_prim_01_math", "mutant_prim_01_return_zero"]
+    "targetMutantIds": [
+      "mutant_prim_01_math",
+      "mutant_prim_01_return_zero"
+    ]
   },
   "subsumptionSuites": [
     {
@@ -43,9 +48,20 @@
       ]
     }
   ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/DiscountCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class DiscountCalculatorTest {\n    private final DiscountCalculator calculator = new DiscountCalculator();\n\n    @Test\n    @DisplayName(\"Applies ten percent discount to a standard price\")\n    public void appliesTenPercentDiscount() {\n        BigDecimal result = calculator.applyDiscount(new BigDecimal(\"100.00\"));\n        assertThat(result).isEqualByComparingTo(new BigDecimal(\"90.00\"));\n    }\n\n    @Test\n    @DisplayName(\"Rejects null price with IllegalArgumentException\")\n    public void rejectsNullPrice() {\n        assertThrows(IllegalArgumentException.class, () -> calculator.applyDiscount(null));\n    }\n\n    @Test\n    @DisplayName(\"Rejects negative price with IllegalArgumentException\")\n    public void rejectsNegativePrice() {\n        assertThrows(IllegalArgumentException.class, () -> calculator.applyDiscount(new BigDecimal(\"-1.00\")));\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of DiscountCalculator branches (null price, negative price, standard 100.00 -> 90.00); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
   "aridNodeReview": {
     "reviewer": "spec-74-authoring-gates",
     "reviewedAt": "2026-12-21",
     "acknowledgedNodes": []
-  }
+  },
+  "dedupNote": "TST-01 (kata_prim_01_scalar_assertions) is the pilot primitive for scalar assertions and the AAA pattern: it assesses exact AssertJ state equality on a BigDecimal discount result, distinct from later PRIM katas covering exception handling, parameterized boundaries, mock void commands, argument captors and time virtualization."
 }

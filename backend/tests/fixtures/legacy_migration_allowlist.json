@@ -1,11 +1,15 @@
 {
   "schemaVersion": 1,
   "phase": "legacy_cohort_semantic_v2_migration",
-  "batch": "expand-scaffold",
-  "allowedKataIds": [],
+  "batch": "B0-pilot-kata_prim_01",
+  "allowedKataIds": [
+    "kata_prim_01_scalar_assertions"
+  ],
   "allowedSnapshotChanges": {
     "catalog": [],
-    "evaluation": []
+    "evaluation": [
+      "kata_prim_01_scalar_assertions"
+    ]
   },
   "expiresWhenPhaseCloses": true
 }
