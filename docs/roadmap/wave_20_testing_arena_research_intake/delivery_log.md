@@ -554,3 +554,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: wrapped both Awaitility `untilAsserted` waits and the `during(...).until(...)` stability wait in AssertJ `assertThatCode(...).doesNotThrowAnyException()` so timeout/regression paths become `AssertionError` (EXPLICIT) instead of `ConditionTimeoutException` (CRASH); no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 section 2 / section 6.1.
 - Metrics: raw semantic probe before golden 71.5 / explicit 2/5 / crash 3 / diversity 0.5; after with narrowed oracle dims golden 100 / explicit 5/5 / crash 0 / diversity 1 / warnings 0 / stillborn 0 / scanner VALID; starter 30 / baseline true.
 - Log appended: 2026-12-25 (content fix #370; T64 blocker removed locally).
+
+### 2026-12-25 - Content #371: kata_test_lock_free_ringbuffer_contention golden wrap-math kill -> explicit assertion
+- Tickets: #371 (content ticket, sub-issue of #352, blocks #358)
+- Katas: `kata_test_lock_free_ringbuffer_contention` golden `AtomicRingBufferTest.java` (content-only; still legacy until T64)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: wrapped the wrapped-index `offer("C")` assertion in `shouldWrapAroundWithoutIndexErrors` with AssertJ `assertThatCode(...).doesNotThrowAnyException()` so `mutant_arb_04_wrap_math` surfaces as an EXPLICIT `AssertionError` instead of an `ArrayIndexOutOfBoundsException` CRASH; no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 section 2 / section 6.1.
+- Metrics: raw semantic probe before golden 88 / explicit 4/5 / crash 1 / diversity 0.67; after with narrowed oracle dims golden 100 / explicit 5/5 / crash 0 / diversity 1 / warnings 0 / stillborn 0 / scanner VALID; starter 22.5 / baseline true.
+- Log appended: 2026-12-25 (content fix #371; T64 blocker removed locally).
