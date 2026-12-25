@@ -462,3 +462,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Metrics: golden gate 71/71 PASS + baseline equivalence 71/71 matched (wall 106.9s); authoring gates 45/45 PASS; schema test 37 semantic + 34 legacy; `verify_all_mutation_challenges.js` PASS (71/307, baseline ADDED none / UPDATED none); starter integrity 101/101; verifier batch EXIT 0 (`legacyRemaining=34`, allowlist `B1-shard-01-remainder`, 10/10 checks PASS).
 - Log appended: 2026-12-25 (T61 remote green on 9266966; closing #355 and #361).
 - Verification: `ai-verify.yml` run `51778825834` GREEN on `926696605649b9080ea44b1235ac6b45ea7cd60b` (Quality Gate & Invariant Tests completed 2026-12-25T11:53:02Z); #355 and #361 closed 2026-12-25.
+
+### 2026-12-25 - Content #362: kata_rev_04_flaky_sleep_race golden Awaitility timeout -> explicit assertion
+- Tickets: #362 (content ticket, sub-issue of #352, blocks #356)
+- Katas: `kata_rev_04_flaky_sleep_race` golden `AsyncWorkerTest.java` (content-only; still legacy until T62)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: wrapped Awaitility `await().atMost(...).pollInterval(...).untilAsserted(...)` in AssertJ `assertThatCode(...).doesNotThrowAnyException()` so the mutant timeout becomes `AssertionError` (EXPLICIT) instead of `ConditionTimeoutException` (CRASH); no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 4/6.1.
+- Metrics: semantic probe before golden 65 / explicit 0 / crash 1; after golden 100 / explicit 1 / crash 0 / oracleDiversity 1 / warnings 0 / stillborn 0 / scanner VALID; starter 15 / baseline true; analyzer golden findings 0/errors 0/warnings 0.
+- Log appended: 2026-12-25 (content fix #362; T62 blocker removed).
