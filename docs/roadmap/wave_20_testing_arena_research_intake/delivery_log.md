@@ -497,3 +497,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Metrics: manifest probe all 11 golden 100 / explicit === mutants.length / crash 0 / oracleDiversity 1 / warnPenalty 0 / stillborn 0 / scanner VALID; starter baseline true with scores 15-30 < required 80-100; authoring gates 56/56 PASS; `verify_all_mutation_challenges.js` 71/307 PASS; schema 48 semantic + 23 legacy; starter integrity 101/101; scanner 71 golden suites 0 ERROR; local `verify_legacy_migration.js --mode=batch` report `legacyRemaining=23` (all seams PASS except local Windows order-34 `Thread.sleep(1)` 2500 ms timeout on untouched `kata_test_race_condition_ledger_transfer` and known pre-existing S1/S3 classloader cleanup flake on one rerun).
 - Log appended: 2026-12-25 (T62 remote green on 165d80c; closing #362, #363, #364, #356).
 - Verification: `ai-verify.yml` run `51796109676` attempt 2 GREEN on `165d80cb056e6cb09b9f7d824418f4c662a88d39` (authoring gates 56/56, golden gate 71/71, all quality-gate steps); #362, #363, #364, #356 closed 2026-12-25.
+
+### 2026-12-25 - Content #365: kata_test_banking_account_lifecycle_nested golden typed-exception oracle fix (unblocks T63)
+- Tickets: #365 (content ticket, sub-issue of #352, blocks #357)
+- Katas: `kata_test_banking_account_lifecycle_nested` golden `AccountLifecycleServiceTest.java` (content-only; still legacy until T63)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: replaced five AssertJ `assertThatThrownBy(...).isInstanceOf(IllegalStateException.class)` blocks with JUnit 5 `assertThrows(IllegalStateException.class, ...)` because `OracleDiversityAstScanner` recognizes only JUnit assertThrows/assertThrowsExactly as typed-exception exercise; old golden in semantic_v2 scored 85 with `oracleDiversity=0`; narrowed manifest `oracleDimensions: ["TYPED_NEGATIVE_EXCEPTION"]` will be declared in T63. Separate content ticket/commit per Spec 81 §2/§6.1; no production/starter/mutant/threshold/schema/scoring changes.
+- Metrics: semantic probe fixed golden 100 / explicit 5 / crash 0 / oracleDiversity 1 / warnPenalty 0 / stillborn 0 / scanner VALID; analyzer golden 0 findings/0 scoring warnings; starter 15 / baseline true.
+- Log appended: 2026-12-25 (content fix #365; T63 blocker removed).
