@@ -470,3 +470,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: wrapped Awaitility `await().atMost(...).pollInterval(...).untilAsserted(...)` in AssertJ `assertThatCode(...).doesNotThrowAnyException()` so the mutant timeout becomes `AssertionError` (EXPLICIT) instead of `ConditionTimeoutException` (CRASH); no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 4/6.1.
 - Metrics: semantic probe before golden 65 / explicit 0 / crash 1; after golden 100 / explicit 1 / crash 0 / oracleDiversity 1 / warnings 0 / stillborn 0 / scanner VALID; starter 15 / baseline true; analyzer golden findings 0/errors 0/warnings 0.
 - Log appended: 2026-12-25 (content fix #362; T62 blocker removed).
+
+### 2026-12-25 - Content #363: kata_test_legacy_security_context_seam golden boundary SecurityException -> explicit assertion
+- Tickets: #363 (content ticket, sub-issue of #352, blocks #356)
+- Katas: `kata_test_legacy_security_context_seam` golden `LegacyInvoiceProcessorTest.java` (content-only; still legacy until T62)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: wrapped only the `processor(staff).process(...)` call in `assertThatCode(...).doesNotThrowAnyException()` as a single-statement lambda before unchanged tax/net assertions; initial wrapper with assertions inside the lambda triggered `ASSERT_THROWS_MULTIPLE_STATEMENTS` scoring warning (golden 97), so the lambda was narrowed to a single throwing invocation; no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 4/6.1.
+- Metrics: semantic probe before golden 85.5 / explicit 4 / crash 1; after golden 100 / explicit 5 / crash 0 / oracleDiversity 1 / warnPenalty 0 / stillborn 0 / scanner VALID; analyzer golden 0 errors / 0 scoring warnings; starter 22.5 / baseline true.
+- Log appended: 2026-12-25 (content fix #363; T62 blocker removed).
