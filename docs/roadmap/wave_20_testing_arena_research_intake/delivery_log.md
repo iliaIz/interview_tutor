@@ -505,3 +505,11 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: replaced five AssertJ `assertThatThrownBy(...).isInstanceOf(IllegalStateException.class)` blocks with JUnit 5 `assertThrows(IllegalStateException.class, ...)` because `OracleDiversityAstScanner` recognizes only JUnit assertThrows/assertThrowsExactly as typed-exception exercise; old golden in semantic_v2 scored 85 with `oracleDiversity=0`; narrowed manifest `oracleDimensions: ["TYPED_NEGATIVE_EXCEPTION"]` will be declared in T63. Separate content ticket/commit per Spec 81 §2/§6.1; no production/starter/mutant/threshold/schema/scoring changes.
 - Metrics: semantic probe fixed golden 100 / explicit 5 / crash 0 / oracleDiversity 1 / warnPenalty 0 / stillborn 0 / scanner VALID; analyzer golden 0 findings/0 scoring warnings; starter 15 / baseline true.
 - Log appended: 2026-12-25 (content fix #365; T63 blocker removed).
+
+### 2026-12-25 - Content #366: kata_test_async_event_dto_captor golden record-component assertion fix (unblocks T63)
+- Tickets: #366 (content ticket, sub-issue of #352, blocks #357)
+- Katas: `kata_test_async_event_dto_captor` golden `PaymentNotificationOrchestratorTest.java` (content-only; still legacy until T63)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: replaced `toString()`-based leak check on `envelope.payload()` with record-component name assertion (`paymentId`, `recipientId`, `summary`) because `SENSITIVE_EQUALITY` flagged the domain-type `toString()` assertion and capped semantic_v2 golden at `score=97` (`warningPenalty=0.2`). Narrowed manifest `oracleDimensions: ["VALUE_STATE_EQUALITY","SELECTIVE_NON_STUBBED_INTERACTION"]` will be declared in T63. Separate content ticket/commit per Spec 81 §2/§6.1; no production/starter/mutant/threshold/schema/scoring changes.
+- Metrics: semantic probe fixed golden 100 / explicit 5 / crash 0 / oracleDiversity 1 / warnPenalty 0 / stillborn 0 / scoringWarn 0 / scanner VALID; starter 22.5 / baseline true.
+- Log appended: 2026-12-25 (content fix #366; T63 blocker removed).
