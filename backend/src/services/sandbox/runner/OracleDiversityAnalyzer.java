@@ -204,32 +204,12 @@ final class OracleDiversityAnalyzer {
     private static List<String> parseStringArray(String json, String key) {
         List<String> values = new ArrayList<>();
         if (json == null || key == null) return values;
-        int depth = 0;
-        int arrayStart = -1;
-        for (int i = 0; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (c == '{' || c == '[') {
-                depth++;
-            } else if (c == '}' || c == ']') {
-                depth--;
-            } else if (c == '"' && depth == 1) {
-                int end = stringEnd(json, i);
-                if (end < 0) break;
-                String found = SandboxJsonCodec.unescapeJson(json.substring(i + 1, end));
-                int j = end + 1;
-                while (j < json.length() && Character.isWhitespace(json.charAt(j))) j++;
-                if (j < json.length() && json.charAt(j) == ':') {
-                    j++;
-                    while (j < json.length() && Character.isWhitespace(json.charAt(j))) j++;
-                    if (key.equals(found) && j < json.length() && json.charAt(j) == '[') {
-                        arrayStart = j;
-                        break;
-                    }
-                }
-                i = end;
-            }
+        // String-aware top-level key lookup (Spec 81 #368): brackets inside JSON string
+        // literals (e.g. Java source text in files[].content) must not corrupt depth.
+        int arrayStart = SandboxJsonCodec.findObjectKeyValueStart(json, key);
+        if (arrayStart < 0 || arrayStart >= json.length() || json.charAt(arrayStart) != '[') {
+            return values;
         }
-        if (arrayStart < 0) return values;
         boolean inString = false;
         boolean escaped = false;
         StringBuilder current = null;
@@ -256,21 +236,6 @@ final class OracleDiversityAnalyzer {
             }
         }
         return values;
-    }
-
-    private static int stringEnd(String json, int openQuote) {
-        boolean escaped = false;
-        for (int i = openQuote + 1; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (escaped) {
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (c == '"') {
-                return i;
-            }
-        }
-        return -1;
     }
 
     private static String successJson(List<String> applicable, List<String> exercised, List<String> invalidDeclared) {
