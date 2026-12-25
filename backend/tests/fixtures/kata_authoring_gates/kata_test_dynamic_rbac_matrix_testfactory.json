@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_dynamic_rbac_matrix_testfactory",
+  "fixtureId": "kata_test_dynamic_rbac_matrix_testfactory",
+  "description": "Legacy L3 boundary kata kata_test_dynamic_rbac_matrix_testfactory at in_sandbox_now tier: golden verifies the full 4x3x3x2 RBAC matrix and kills all 5 RbacPolicyEngine mutants explicitly; five weak suites isolate ADMIN PII, AUDITOR WRITE, SUPPORT PII, BUYER foreign access and BUYER refund DELETE; calibration reuses the starter admin-only factory.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.DynamicContainer;\nimport org.junit.jupiter.api.DynamicTest;\nimport org.junit.jupiter.api.TestFactory;\nimport java.util.stream.Stream;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    private static boolean expectedAllowed(Role role, Resource resource, Operation op, boolean owner) {\n        return switch (role) {\n            case ADMIN -> true;\n            case AUDITOR -> op == Operation.READ;\n            case SUPPORT -> resource != Resource.SENSITIVE_PII && op != Operation.DELETE;\n            case BUYER -> owner\n                && !(resource == Resource.REFUNDS && op == Operation.DELETE)\n                && !(resource == Resource.SENSITIVE_PII && op == Operation.WRITE);\n        };\n    }\n\n    @TestFactory\n    @DisplayName(\"Dynamic Verification of Complete RBAC Matrix\")\n    Stream<DynamicContainer> verifyRbacCartesianMatrix() {\n        return Stream.of(Role.values()).map(role -> {\n            var tests = Stream.of(Resource.values()).flatMap(resource ->\n                Stream.of(Operation.values()).flatMap(op ->\n                    Stream.of(true, false).map(owner -> {\n                        AccessRequest req = new AccessRequest(role, resource, op, owner);\n                        String testName = String.format(\"%s on %s (owner=%s)\", op, resource, owner);\n                        return DynamicTest.dynamicTest(testName, () -> {\n                            AccessDecision decision = engine.evaluate(req);\n                            assertThat(decision.isAllowed()).isEqualTo(expectedAllowed(role, resource, op, owner));\n                        });\n                    })\n                )\n            );\n            return DynamicContainer.dynamicContainer(\"Role: \" + role, tests);\n        });\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_rbac_01_admin_pii",
+      "mutant_rbac_02_auditor_write",
+      "mutant_rbac_03_support_pii",
+      "mutant_rbac_04_buyer_foreign",
+      "mutant_rbac_05_buyer_delete_refund"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.DynamicContainer;\nimport org.junit.jupiter.api.DynamicTest;\nimport org.junit.jupiter.api.TestFactory;\nimport java.util.stream.Stream;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    private static boolean expectedAllowed(Role role, Resource resource, Operation op, boolean owner) {\n        return switch (role) {\n            case ADMIN -> true;\n            case AUDITOR -> op == Operation.READ;\n            case SUPPORT -> resource != Resource.SENSITIVE_PII && op != Operation.DELETE;\n            case BUYER -> owner\n                && !(resource == Resource.REFUNDS && op == Operation.DELETE)\n                && !(resource == Resource.SENSITIVE_PII && op == Operation.WRITE);\n        };\n    }\n\n    @TestFactory\n    @DisplayName(\"Dynamic Verification of Complete RBAC Matrix\")\n    Stream<DynamicContainer> verifyRbacCartesianMatrix() {\n        return Stream.of(Role.values()).map(role -> {\n            var tests = Stream.of(Resource.values()).flatMap(resource ->\n                Stream.of(Operation.values()).flatMap(op ->\n                    Stream.of(true, false).map(owner -> {\n                        AccessRequest req = new AccessRequest(role, resource, op, owner);\n                        String testName = String.format(\"%s on %s (owner=%s)\", op, resource, owner);\n                        return DynamicTest.dynamicTest(testName, () -> {\n                            AccessDecision decision = engine.evaluate(req);\n                            assertThat(decision.isAllowed()).isEqualTo(expectedAllowed(role, resource, op, owner));\n                        });\n                    })\n                )\n            );\n            return DynamicContainer.dynamicContainer(\"Role: \" + role, tests);\n        });\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_admin_pii",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @Test\n    @DisplayName(\"Weak admin PII probe\")\n    void adminCanReadSensitivePii() {\n        AccessDecision decision = engine.evaluate(new AccessRequest(Role.ADMIN, Resource.SENSITIVE_PII, Operation.READ, false));\n        assertThat(decision.isAllowed()).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_auditor_write",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @Test\n    @DisplayName(\"Weak auditor write probe\")\n    void auditorCannotWriteOrders() {\n        AccessDecision decision = engine.evaluate(new AccessRequest(Role.AUDITOR, Resource.ORDERS, Operation.WRITE, true));\n        assertThat(decision.isAllowed()).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_support_pii",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @Test\n    @DisplayName(\"Weak support PII probe\")\n    void supportCannotReadSensitivePii() {\n        AccessDecision decision = engine.evaluate(new AccessRequest(Role.SUPPORT, Resource.SENSITIVE_PII, Operation.READ, true));\n        assertThat(decision.isAllowed()).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_buyer_foreign",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @Test\n    @DisplayName(\"Weak buyer foreign probe\")\n    void buyerCannotWriteForeignOrder() {\n        AccessDecision decision = engine.evaluate(new AccessRequest(Role.BUYER, Resource.ORDERS, Operation.WRITE, false));\n        assertThat(decision.isAllowed()).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_buyer_delete_refund",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @Test\n    @DisplayName(\"Weak buyer refund delete probe\")\n    void buyerCannotDeleteOwnRefund() {\n        AccessDecision decision = engine.evaluate(new AccessRequest(Role.BUYER, Resource.REFUNDS, Operation.DELETE, true));\n        assertThat(decision.isAllowed()).isFalse();\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/bigtech/identity/rbac/RbacPolicyEngineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.identity.rbac;\n\nimport com.bigtech.identity.rbac.RbacPolicyEngine.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.DynamicContainer;\nimport org.junit.jupiter.api.DynamicTest;\nimport org.junit.jupiter.api.TestFactory;\nimport java.util.stream.Stream;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass RbacPolicyEngineTest {\n\n    private final RbacPolicyEngine engine = new RbacPolicyEngine();\n\n    @TestFactory\n    @DisplayName(\"Dynamic Verification of Complete RBAC Matrix\")\n    Stream<DynamicContainer> verifyRbacCartesianMatrix() {\n        return Stream.of(Role.values()).map(role -> {\n            var tests = Stream.of(Resource.values()).flatMap(resource ->\n                Stream.of(Operation.values()).flatMap(op ->\n                    Stream.of(true, false).map(owner -> {\n                        AccessRequest req = new AccessRequest(role, resource, op, owner);\n                        String testName = String.format(\"%s on %s (owner=%s)\", op, resource, owner);\n                        return DynamicTest.dynamicTest(testName, () -> {\n                            AccessDecision decision = engine.evaluate(req);\n                            if (role == Role.ADMIN) {\n                                assertThat(decision.isAllowed()).isTrue();\n                            }\n                            // TODO: Для AUDITOR, SUPPORT и BUYER добавьте явные ожидания матрицы доступа,\n                            // чтобы уничтожить мутантов M2-M5. Одиночного isNotNull() недостаточно.\n                        });\n                    })\n                )\n            );\n            return DynamicContainer.dynamicContainer(\"Role: \" + role, tests);\n        });\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter admin-only factory: baseline passes, 1/5 explicit kill (AdminPiiDenial), zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_dynamic_rbac_matrix_testfactory (shard 04) is distinct from other matrix katas: it isolates RBAC policy branches through AccessRequest records."
+}

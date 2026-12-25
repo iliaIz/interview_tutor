@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_banking_account_lifecycle_nested",
+  "fixtureId": "kata_test_banking_account_lifecycle_nested",
+  "description": "Legacy L3 boundary kata kata_test_banking_account_lifecycle_nested at in_sandbox_now tier: golden uses nested Given-When-Then suites with typed assertThrows for pending deposit, overdraft, frozen withdrawal, non-zero closure and terminal state, killing all 5 AccountLifecycleService mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter create smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Nested\n    @DisplayName(\"Given a PendingKyc Account\")\n    class GivenPendingKyc {\n        @Test\n        @DisplayName(\"Should reject deposits before KYC verification (Kills M1)\")\n        void shouldRejectDepositInPendingKyc() {\n            AccountState state = service.create(\"ACC-1\");\n            assertThrows(IllegalStateException.class, () -> service.deposit(state, new BigDecimal(\"100.00\")));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given an Active Account\")\n    class GivenActiveAccount {\n        @Test\n        @DisplayName(\"Should reject withdrawal exceeding available balance (Kills M2)\")\n        void shouldRejectOverdraft() {\n            AccountState state = service.deposit(activeAccount(), new BigDecimal(\"50.00\"));\n            assertThrows(IllegalStateException.class, () -> service.withdraw(state, new BigDecimal(\"100.00\")));\n        }\n\n        @Test\n        @DisplayName(\"Should reject closure when balance is non-zero (Kills M4)\")\n        void shouldRejectClosureWithNonZeroBalance() {\n            AccountState state = service.deposit(activeAccount(), new BigDecimal(\"10.00\"));\n            assertThrows(IllegalStateException.class, () -> service.close(state));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given a Frozen Account\")\n    class GivenFrozenAccount {\n        @Test\n        @DisplayName(\"Should reject withdrawals when frozen (Kills M3)\")\n        void shouldRejectWithdrawalWhenFrozen() {\n            AccountState frozen = service.freeze(activeAccount());\n            assertThrows(IllegalStateException.class, () -> service.withdraw(frozen, new BigDecimal(\"10.00\")));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given a Closed Account\")\n    class GivenClosedAccount {\n        @Test\n        @DisplayName(\"Should reject operations in terminal Closed state (Kills M5)\")\n        void shouldRejectOperationsOnClosed() {\n            AccountState closed = service.close(activeAccount());\n            assertThrows(IllegalStateException.class, () -> service.deposit(closed, new BigDecimal(\"10.00\")));\n        }\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_als_01_pending_deposit",
+      "mutant_als_02_overdraft_allowed",
+      "mutant_als_03_frozen_withdraw",
+      "mutant_als_04_non_zero_closure",
+      "mutant_als_05_terminal_reactivation"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Nested\n    @DisplayName(\"Given a PendingKyc Account\")\n    class GivenPendingKyc {\n        @Test\n        @DisplayName(\"Should reject deposits before KYC verification (Kills M1)\")\n        void shouldRejectDepositInPendingKyc() {\n            AccountState state = service.create(\"ACC-1\");\n            assertThrows(IllegalStateException.class, () -> service.deposit(state, new BigDecimal(\"100.00\")));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given an Active Account\")\n    class GivenActiveAccount {\n        @Test\n        @DisplayName(\"Should reject withdrawal exceeding available balance (Kills M2)\")\n        void shouldRejectOverdraft() {\n            AccountState state = service.deposit(activeAccount(), new BigDecimal(\"50.00\"));\n            assertThrows(IllegalStateException.class, () -> service.withdraw(state, new BigDecimal(\"100.00\")));\n        }\n\n        @Test\n        @DisplayName(\"Should reject closure when balance is non-zero (Kills M4)\")\n        void shouldRejectClosureWithNonZeroBalance() {\n            AccountState state = service.deposit(activeAccount(), new BigDecimal(\"10.00\"));\n            assertThrows(IllegalStateException.class, () -> service.close(state));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given a Frozen Account\")\n    class GivenFrozenAccount {\n        @Test\n        @DisplayName(\"Should reject withdrawals when frozen (Kills M3)\")\n        void shouldRejectWithdrawalWhenFrozen() {\n            AccountState frozen = service.freeze(activeAccount());\n            assertThrows(IllegalStateException.class, () -> service.withdraw(frozen, new BigDecimal(\"10.00\")));\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given a Closed Account\")\n    class GivenClosedAccount {\n        @Test\n        @DisplayName(\"Should reject operations in terminal Closed state (Kills M5)\")\n        void shouldRejectOperationsOnClosed() {\n            AccountState closed = service.close(activeAccount());\n            assertThrows(IllegalStateException.class, () -> service.deposit(closed, new BigDecimal(\"10.00\")));\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_pending_deposit",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Test\n    @DisplayName(\"Weak pending deposit probe\")\n    void pendingKycRejectsDeposit() {\n        AccountState state = service.create(\"ACC-1\");\n        assertThatThrownBy(() -> service.deposit(state, new BigDecimal(\"100.00\")))\n            .isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_overdraft_allowed",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Test\n    @DisplayName(\"Weak overdraft probe\")\n    void withdrawalAboveBalanceIsRejected() {\n        AccountState state = service.deposit(activeAccount(), new BigDecimal(\"50.00\"));\n        assertThatThrownBy(() -> service.withdraw(state, new BigDecimal(\"100.00\")))\n            .isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_frozen_withdraw",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Test\n    @DisplayName(\"Weak frozen withdrawal probe\")\n    void frozenAccountRejectsWithdrawal() {\n        AccountState frozen = service.freeze(activeAccount());\n        assertThatThrownBy(() -> service.withdraw(frozen, new BigDecimal(\"10.00\")))\n            .isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_non_zero_closure",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Test\n    @DisplayName(\"Weak non-zero closure probe\")\n    void nonZeroBalanceBlocksClosure() {\n        AccountState state = service.deposit(activeAccount(), new BigDecimal(\"10.00\"));\n        assertThatThrownBy(() -> service.close(state))\n            .isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_terminal_reactivation",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    private AccountState activeAccount() {\n        return service.verifyKyc(service.create(\"ACC-1\"));\n    }\n\n    @Test\n    @DisplayName(\"Weak closed account probe\")\n    void closedAccountRejectsDeposit() {\n        AccountState closed = service.close(activeAccount());\n        assertThatThrownBy(() -> service.deposit(closed, new BigDecimal(\"10.00\")))\n            .isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/bigtech/banking/lifecycle/AccountLifecycleServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.banking.lifecycle;\n\nimport com.bigtech.banking.lifecycle.AccountLifecycleService.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass AccountLifecycleServiceTest {\n\n    private final AccountLifecycleService service = new AccountLifecycleService();\n\n    @Nested\n    @DisplayName(\"Given a new Account\")\n    class GivenNewAccount {\n        @Test\n        @DisplayName(\"Should start in PendingKyc with zero balance (smoke)\")\n        void shouldCreatePendingKycAccount() {\n            AccountState state = service.create(\"ACC-1\");\n            assertThat(state).isInstanceOf(PendingKycState.class);\n            assertThat(state.balance()).isEqualByComparingTo(BigDecimal.ZERO);\n        }\n    }\n\n    @Nested\n    @DisplayName(\"Given an Active Account\")\n    class GivenActiveAccount {\n        // TODO: overdraft at withdrawal (M2) и закрытие с ненулевым балансом (M4)\n    }\n\n    @Nested\n    @DisplayName(\"Given a Frozen Account\")\n    class GivenFrozenAccount {\n        // TODO: снятие средств с замороженного счета (M3)\n    }\n\n    @Nested\n    @DisplayName(\"Given a Closed Account\")\n    class GivenClosedAccount {\n        // TODO: любые операции в терминальном состоянии (M5)\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter create smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_banking_account_lifecycle_nested (shard 04) is distinct from other lifecycle katas: it exercises sealed AccountState switches in AccountLifecycleService."
+}

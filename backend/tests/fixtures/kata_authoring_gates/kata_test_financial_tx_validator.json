@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_financial_tx_validator",
+  "fixtureId": "kata_test_financial_tx_validator",
+  "description": "Legacy L3 boundary kata kata_test_financial_tx_validator at in_sandbox_now tier: golden covers zero/negative amounts, inclusive 10000.00 limit, 1% fee boundary, currency whitelist and balance check, killing all 5 TransactionValidator mutants explicitly; five weak suites isolate each mutant (reason-based assertions prevent group kills) and calibration reuses the starter smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation boundary matrix\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\",\n        \"0.00, RUB, 500.00, false\",\n        \"-1.00, USD, 500.00, false\",\n        \"10000.00, USD, 20000.00, true\",\n        \"100.00, RUB, 101.00, true\",\n        \"100.00, RUB, 100.99, false\",\n        \"100.00, GBP, 500.00, false\",\n        \"100.00, RUB, 100.50, false\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_tx_01_zero_boundary",
+      "mutant_tx_02_max_limit_boundary",
+      "mutant_tx_03_fee_math",
+      "mutant_tx_04_currency_negate",
+      "mutant_tx_05_balance_omission"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation boundary matrix\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\",\n        \"0.00, RUB, 500.00, false\",\n        \"-1.00, USD, 500.00, false\",\n        \"10000.00, USD, 20000.00, true\",\n        \"100.00, RUB, 101.00, true\",\n        \"100.00, RUB, 100.99, false\",\n        \"100.00, GBP, 500.00, false\",\n        \"100.00, RUB, 100.50, false\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_zero_boundary",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @Test\n    @DisplayName(\"Weak zero boundary probe\")\n    void zeroAmountMustBeRejected() {\n        ValidationResult result = validator.validate(new BigDecimal(\"0.00\"), \"RUB\", new BigDecimal(\"500.00\"));\n        assertThat(result.isValid()).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_max_limit_boundary",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @Test\n    @DisplayName(\"Weak max limit probe\")\n    void exactLimitMustNotFailOnLimitReason() {\n        ValidationResult result = validator.validate(new BigDecimal(\"10000.00\"), \"USD\", new BigDecimal(\"20000.00\"));\n        assertThat(result.reason()).isNotEqualTo(\"Amount exceeds single transaction limit\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_fee_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @Test\n    @DisplayName(\"Weak fee math probe\")\n    void onePercentFeeMustNotFailOnFundsReason() {\n        ValidationResult result = validator.validate(new BigDecimal(\"100.00\"), \"RUB\", new BigDecimal(\"101.00\"));\n        assertThat(result.reason()).isNotEqualTo(\"No funds\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_currency_negate",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @Test\n    @DisplayName(\"Weak currency probe\")\n    void supportedCurrencyMustBeValid() {\n        ValidationResult result = validator.validate(new BigDecimal(\"100.00\"), \"RUB\", new BigDecimal(\"500.00\"));\n        assertThat(result.isValid()).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_balance_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @Test\n    @DisplayName(\"Weak balance probe\")\n    void insufficientBalanceMustBeRejected() {\n        ValidationResult result = validator.validate(new BigDecimal(\"100.00\"), \"RUB\", new BigDecimal(\"100.50\"));\n        assertThat(result.isValid()).isFalse();\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/fintech/TransactionValidatorTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.fintech;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass TransactionValidatorTest {\n\n    private final TransactionValidator validator = new TransactionValidator();\n\n    @ParameterizedTest(name = \"[{index}] amount={0} currency={1} balance={2} => valid={3}\")\n    @DisplayName(\"Transaction validation matrix (extend @CsvSource rows to kill all 5 mutants)\")\n    @CsvSource({\n        \"100.00, RUB, 500.00, true\"\n    })\n    void shouldValidateTransactionMatrix(String amount, String currency, String balance, boolean expectedValid) {\n        ValidationResult result = validator.validate(new BigDecimal(amount), currency, new BigDecimal(balance));\n        assertThat(result.isValid()).isEqualTo(expectedValid);\n    }\n\n    // TODO: Добавьте строки в @CsvSource, чтобы уничтожить всех 5 мутантов:\n    //  1. ZeroBoundary:         amount = 0.00 (или -1.00), валидная валюта и баланс -> false\n    //  2. MaxLimitBoundary:     amount = 10000.00 при достаточном балансе -> true (лимит включителен)\n    //  3. FeeMath:              amount = 100.00, balance = 101.00 -> true; balance = 100.99 -> false (комиссия 1%)\n    //  4. CurrencyNegate:       currency = GBP -> false (и любая поддерживаемая валюта -> true)\n    //  5. BalanceCheckOmission: amount = 100.00, balance = 100.50 -> false (100.00 + комиссия > 100.50)\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 1/5 explicit kill (CurrencyNegate), zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_financial_tx_validator (shard 04) is distinct from other boundary katas: it isolates BigDecimal amount/fee/currency/balance rules on TransactionValidator."
+}

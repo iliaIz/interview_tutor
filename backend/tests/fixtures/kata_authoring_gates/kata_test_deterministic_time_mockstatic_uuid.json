@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_deterministic_time_mockstatic_uuid",
+  "fixtureId": "kata_test_deterministic_time_mockstatic_uuid",
+  "description": "Legacy L3 Mockito kata kata_test_deterministic_time_mockstatic_uuid at in_sandbox_now tier: golden pins Instant.now() and UUID.randomUUID() with CALLS_REAL_METHODS, asserts exact SHA-256 token, 3600s expiry, createdAt and collision resistance, and exposes the naive-mockStatic trap, killing all 5 LegacyComplianceTokenService mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter non-blank token smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Pinned Instant+UUID produce the exact SHA-256 token (Kills M1, M2, M3, M4)\")\n    void shouldGenerateExactDeterministicToken() {\n        UUID fixedUuid = UUID.fromString(\"00000000-0000-0000-0000-000000000001\");\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS);\n             MockedStatic<UUID> uuidMock = Mockito.mockStatic(UUID.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            uuidMock.when(UUID::randomUUID).thenReturn(fixedUuid);\n\n            var token = service.generateToken(\"user-42\");\n\n            assertThat(token.userId()).isEqualTo(\"user-42\");\n            assertThat(token.createdAt()).isEqualTo(pinned);\n            assertThat(token.expiresAt()).isEqualTo(pinned.plusSeconds(3600));\n            assertThat(token.tokenString())\n                .isEqualTo(\"b29f63dd889ae0cd68d219d8b214a782fc9577bf17c682c8d1542349d835cf6d\");\n        }\n    }\n\n    @Test\n    @DisplayName(\"With real UUID under pinned Instant, tokens never collide (Kills M5)\")\n    void shouldNeverCollideTokensWithRealUuid() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n\n            var first = service.generateToken(\"user-42\");\n            var second = service.generateToken(\"user-42\");\n\n            assertThat(first.tokenString()).hasSize(64).isNotEqualTo(second.tokenString());\n        }\n    }\n\n    @Test\n    @DisplayName(\"Naive mockStatic nulls plusSeconds; CALLS_REAL_METHODS restores it (JDK 21 trap)\")\n    void shouldExposeJdk21CallsRealMethodsTrap() {\n        try (MockedStatic<Instant> naive = Mockito.mockStatic(Instant.class)) {\n            assertThatThrownBy(() -> service.generateToken(\"user-42\"))\n                .isInstanceOf(NullPointerException.class);\n        }\n        try (MockedStatic<Instant> honest = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.tokenString()).hasSize(64);\n        }\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_lct_01_expiry_math",
+      "mutant_lct_02_omit_uuid",
+      "mutant_lct_03_epoch_now",
+      "mutant_lct_04_md5_hash",
+      "mutant_lct_05_static_leak"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Pinned Instant+UUID produce the exact SHA-256 token (Kills M1, M2, M3, M4)\")\n    void shouldGenerateExactDeterministicToken() {\n        UUID fixedUuid = UUID.fromString(\"00000000-0000-0000-0000-000000000001\");\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS);\n             MockedStatic<UUID> uuidMock = Mockito.mockStatic(UUID.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            uuidMock.when(UUID::randomUUID).thenReturn(fixedUuid);\n\n            var token = service.generateToken(\"user-42\");\n\n            assertThat(token.userId()).isEqualTo(\"user-42\");\n            assertThat(token.createdAt()).isEqualTo(pinned);\n            assertThat(token.expiresAt()).isEqualTo(pinned.plusSeconds(3600));\n            assertThat(token.tokenString())\n                .isEqualTo(\"b29f63dd889ae0cd68d219d8b214a782fc9577bf17c682c8d1542349d835cf6d\");\n        }\n    }\n\n    @Test\n    @DisplayName(\"With real UUID under pinned Instant, tokens never collide (Kills M5)\")\n    void shouldNeverCollideTokensWithRealUuid() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n\n            var first = service.generateToken(\"user-42\");\n            var second = service.generateToken(\"user-42\");\n\n            assertThat(first.tokenString()).hasSize(64).isNotEqualTo(second.tokenString());\n        }\n    }\n\n    @Test\n    @DisplayName(\"Naive mockStatic nulls plusSeconds; CALLS_REAL_METHODS restores it (JDK 21 trap)\")\n    void shouldExposeJdk21CallsRealMethodsTrap() {\n        try (MockedStatic<Instant> naive = Mockito.mockStatic(Instant.class)) {\n            assertThatThrownBy(() -> service.generateToken(\"user-42\"))\n                .isInstanceOf(NullPointerException.class);\n        }\n        try (MockedStatic<Instant> honest = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.tokenString()).hasSize(64);\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_expiry_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Weak expiry math probe\")\n    void expiryIsOneHourAfterPinnedNow() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.expiresAt().getEpochSecond() - token.createdAt().getEpochSecond()).isEqualTo(3600L);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_omit_uuid",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Weak UUID hash probe\")\n    void tokenHashDoesNotUseNoUuidSentinel() {\n        UUID fixedUuid = UUID.fromString(\"00000000-0000-0000-0000-000000000001\");\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS);\n             MockedStatic<UUID> uuidMock = Mockito.mockStatic(UUID.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            uuidMock.when(UUID::randomUUID).thenReturn(fixedUuid);\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.tokenString())\n                .isNotEqualTo(\"534f8ed4008cff4f017e5f932b1add25bfaec2715eb1adaf5794cad2d7733c75\");\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_epoch_now",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Weak createdAt probe\")\n    void createdAtMatchesPinnedInstant() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.createdAt()).isEqualTo(pinned);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_md5_hash",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Weak hash length probe\")\n    void sha256TokenHasSixtyFourHexChars() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.tokenString()).hasSize(64);\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_static_leak",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.MockedStatic;\nimport org.mockito.Mockito;\nimport java.time.Instant;\nimport java.util.UUID;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Weak UUID collision probe\")\n    void fixedUuidMutantMustNotMatchGoldenHash() {\n        Instant pinned = Instant.parse(\"2026-04-01T10:00:00Z\");\n        try (MockedStatic<Instant> instantMock = Mockito.mockStatic(Instant.class, Mockito.CALLS_REAL_METHODS)) {\n            instantMock.when(Instant::now).thenReturn(pinned);\n            var token = service.generateToken(\"user-42\");\n            assertThat(token.tokenString())\n                .isNotEqualTo(\"b29f63dd889ae0cd68d219d8b214a782fc9577bf17c682c8d1542349d835cf6d\");\n        }\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/compliance/token/LegacyComplianceTokenServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.compliance.token;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LegacyComplianceTokenServiceTest {\n\n    private final LegacyComplianceTokenService service = new LegacyComplianceTokenService();\n\n    @Test\n    @DisplayName(\"Should generate a non-blank compliance token (weak smoke test)\")\n    void shouldGenerateToken() {\n        var token = service.generateToken(\"user-42\");\n\n        assertThat(token.userId()).isEqualTo(\"user-42\");\n        assertThat(token.tokenString()).isNotBlank();\n        // TODO: замокируйте Instant.now()/UUID.randomUUID() через mockStatic + CALLS_REAL_METHODS,\n        //       проверьте точный SHA-256, окно валидности 3600s и отсутствие коллизий.\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter non-blank token smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_deterministic_time_mockstatic_uuid (shard 05) is distinct from other Mockito katas: it isolates MockedStatic Instant/UUID seams with CALLS_REAL_METHODS."
+}

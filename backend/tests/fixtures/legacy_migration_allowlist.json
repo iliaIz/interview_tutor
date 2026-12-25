@@ -1,34 +1,32 @@
 {
   "schemaVersion": 1,
   "phase": "legacy_cohort_semantic_v2_migration",
-  "batch": "B2-shards-02-03",
+  "batch": "B3-shards-04-05",
   "allowedKataIds": [
-    "kata_rev_01_fake_assertion",
-    "kata_rev_02_survived_boundary",
-    "kata_rev_03_over_mocking_trap",
-    "kata_rev_04_flaky_sleep_race",
-    "kata_rev_05_void_bypass_audit",
-    "kata_rev_06_archunit_cyclic_hole",
-    "kata_test_trip_service_seam",
-    "kata_test_gilded_rose_approval",
-    "kata_test_overloaded_constructor_clock_seam",
-    "kata_test_legacy_security_context_seam",
-    "kata_test_legacy_tax_engine_golden_master"
+    "kata_test_financial_tx_validator",
+    "kata_test_combinatorial_pricing_discounts",
+    "kata_test_dynamic_rbac_matrix_testfactory",
+    "kata_test_banking_account_lifecycle_nested",
+    "kata_test_security_context_cleanup_extension",
+    "kata_test_strict_in_order_audit",
+    "kata_test_async_event_dto_captor",
+    "kata_test_spy_partial_mocking_var",
+    "kata_test_resilient_cascading_retry",
+    "kata_test_deterministic_time_mockstatic_uuid"
   ],
   "allowedSnapshotChanges": {
     "catalog": [],
     "evaluation": [
-      "kata_rev_01_fake_assertion",
-      "kata_rev_02_survived_boundary",
-      "kata_rev_03_over_mocking_trap",
-      "kata_rev_04_flaky_sleep_race",
-      "kata_rev_05_void_bypass_audit",
-      "kata_rev_06_archunit_cyclic_hole",
-      "kata_test_trip_service_seam",
-      "kata_test_gilded_rose_approval",
-      "kata_test_overloaded_constructor_clock_seam",
-      "kata_test_legacy_security_context_seam",
-      "kata_test_legacy_tax_engine_golden_master"
+      "kata_test_financial_tx_validator",
+      "kata_test_combinatorial_pricing_discounts",
+      "kata_test_dynamic_rbac_matrix_testfactory",
+      "kata_test_banking_account_lifecycle_nested",
+      "kata_test_security_context_cleanup_extension",
+      "kata_test_strict_in_order_audit",
+      "kata_test_async_event_dto_captor",
+      "kata_test_spy_partial_mocking_var",
+      "kata_test_resilient_cascading_retry",
+      "kata_test_deterministic_time_mockstatic_uuid"
     ]
   },
   "expiresWhenPhaseCloses": true

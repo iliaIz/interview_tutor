@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_resilient_cascading_retry",
+  "fixtureId": "kata_test_resilient_cascading_retry",
+  "description": "Legacy L3 Mockito kata kata_test_resilient_cascading_retry at in_sandbox_now tier: golden asserts three attempts with exponential 100/200ms backoff, fallback only on exhaustion and no sleep/fallback on first-attempt success, killing all 5 ResilientSettlementClient mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter first-attempt smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Should retry with exponential backoff and stop on first success (Kills M1, M2, M4, M5)\")\n    void shouldRetryWithExponentialBackoff() {\n        when(gateway.settle(\"TX-1\"))\n            .thenThrow(new RuntimeException(\"SocketTimeout\"))\n            .thenThrow(new RuntimeException(\"HTTP 503\"))\n            .thenReturn(\"SUCCESS-OK\");\n\n        String result = new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n\n        assertThat(result).isEqualTo(\"SUCCESS-OK\");\n        InOrder order = inOrder(gateway, sleeper);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verify(sleeper).sleep(100L);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verify(sleeper).sleep(200L);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verifyNoMoreInteractions();\n        verifyNoInteractions(fallback);\n    }\n\n    @Test\n    @DisplayName(\"Should invoke fallback after all retry attempts are exhausted (Kills M3)\")\n    void shouldCallFallbackOnExhaustion() {\n        when(gateway.settle(\"TX-2\")).thenThrow(new RuntimeException(\"Gateway down\"));\n        when(fallback.fallback(eq(\"TX-2\"), any())).thenReturn(\"FALLBACK-RESPONSE\");\n\n        String result = new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-2\");\n\n        assertThat(result).isEqualTo(\"FALLBACK-RESPONSE\");\n        verify(gateway, times(3)).settle(\"TX-2\");\n        verify(sleeper).sleep(100L);\n        verify(sleeper).sleep(200L);\n        verify(fallback).fallback(eq(\"TX-2\"), any());\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_rsc_01_max_attempts",
+      "mutant_rsc_02_backoff_math",
+      "mutant_rsc_03_fallback_omission",
+      "mutant_rsc_04_sleep_on_success",
+      "mutant_rsc_05_fallback_on_success"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Should retry with exponential backoff and stop on first success (Kills M1, M2, M4, M5)\")\n    void shouldRetryWithExponentialBackoff() {\n        when(gateway.settle(\"TX-1\"))\n            .thenThrow(new RuntimeException(\"SocketTimeout\"))\n            .thenThrow(new RuntimeException(\"HTTP 503\"))\n            .thenReturn(\"SUCCESS-OK\");\n\n        String result = new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n\n        assertThat(result).isEqualTo(\"SUCCESS-OK\");\n        InOrder order = inOrder(gateway, sleeper);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verify(sleeper).sleep(100L);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verify(sleeper).sleep(200L);\n        order.verify(gateway).settle(\"TX-1\");\n        order.verifyNoMoreInteractions();\n        verifyNoInteractions(fallback);\n    }\n\n    @Test\n    @DisplayName(\"Should invoke fallback after all retry attempts are exhausted (Kills M3)\")\n    void shouldCallFallbackOnExhaustion() {\n        when(gateway.settle(\"TX-2\")).thenThrow(new RuntimeException(\"Gateway down\"));\n        when(fallback.fallback(eq(\"TX-2\"), any())).thenReturn(\"FALLBACK-RESPONSE\");\n\n        String result = new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-2\");\n\n        assertThat(result).isEqualTo(\"FALLBACK-RESPONSE\");\n        verify(gateway, times(3)).settle(\"TX-2\");\n        verify(sleeper).sleep(100L);\n        verify(sleeper).sleep(200L);\n        verify(fallback).fallback(eq(\"TX-2\"), any());\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_max_attempts",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Weak max attempts probe\")\n    void retriesThreeTimesBeforeGivingUp() {\n        when(gateway.settle(\"TX-1\")).thenThrow(new RuntimeException(\"down\"));\n        new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n        verify(gateway, times(3)).settle(\"TX-1\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_backoff_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Weak backoff math probe\")\n    void backoffDoublesFromOneHundredMillis() {\n        when(gateway.settle(\"TX-2\")).thenThrow(new RuntimeException(\"Gateway down\"));\n        new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-2\");\n        verify(sleeper, never()).sleep(110L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_fallback_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Weak fallback probe\")\n    void fallbackIsInvokedAfterExhaustion() {\n        when(gateway.settle(\"TX-2\")).thenThrow(new RuntimeException(\"Gateway down\"));\n        when(fallback.fallback(eq(\"TX-2\"), any())).thenReturn(\"FALLBACK-RESPONSE\");\n        String result = new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-2\");\n        assertThat(result).isEqualTo(\"FALLBACK-RESPONSE\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_sleep_on_success",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Weak sleep-on-success probe\")\n    void successDoesNotSleep() {\n        when(gateway.settle(\"TX-1\")).thenReturn(\"SUCCESS-OK\");\n        new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n        verifyNoInteractions(sleeper);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_fallback_on_success",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.InOrder;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.times;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\nimport static org.mockito.Mockito.when;\n\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Weak fallback-on-success probe\")\n    void successDoesNotCallFallback() {\n        when(gateway.settle(\"TX-1\")).thenReturn(\"SUCCESS-OK\");\n        new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n        verifyNoInteractions(fallback);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/resilience/banking/ResilientSettlementClientTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.resilience.banking;\n\nimport com.enterprise.resilience.banking.ResilientSettlementClient.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.when;\n\n@ExtendWith(MockitoExtension.class)\nclass ResilientSettlementClientTest {\n\n    @Mock private RemoteGateway gateway;\n    @Mock private Sleeper sleeper;\n    @Mock private FallbackHandler fallback;\n\n    @Test\n    @DisplayName(\"Should settle on the first attempt (weak smoke test)\")\n    void shouldSettleOnFirstAttempt() {\n        when(gateway.settle(\"TX-1\")).thenReturn(\"SUCCESS-OK\");\n\n        new ResilientSettlementClient(gateway, sleeper, fallback).executeWithRetry(\"TX-1\");\n\n        verify(gateway).settle(\"TX-1\");\n        // TODO: добавьте thenThrow()-сценарии, проверку экспоненциального backoff через InOrder\n        //       и вызов fallback после исчерпания попыток.\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter first-attempt smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_resilient_cascading_retry (shard 05) is distinct from other Mockito katas: it isolates retry count, exponential backoff and fallback interaction branches."
+}

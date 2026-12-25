@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_strict_in_order_audit",
+  "fixtureId": "kata_test_strict_in_order_audit",
+  "description": "Legacy L3 Mockito kata kata_test_strict_in_order_audit at in_sandbox_now tier: golden asserts strict debit -> audit -> SMS ordering with InOrder and abort-on-failure semantics, killing all 4 PaymentProcessingService mutants explicitly; four weak suites isolate out-of-order audit, SMS before audit, SMS on failure and audit omission; calibration reuses the starter weak smoke test (4-mutant count preserved).",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private final LedgerPort ledger = mock(LedgerPort.class);\n    private final AuditLoggerPort auditLogger = mock(AuditLoggerPort.class);\n    private final NotificationPort notification = mock(NotificationPort.class);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Should execute debit -> audit -> notification in strict order (Kills M1, M2, M4)\")\n    void shouldExecuteInStrictSequence() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n\n        InOrder order = inOrder(ledger, auditLogger, notification);\n        order.verify(ledger).debit(eq(\"user-1\"), eq(new BigDecimal(\"100.00\")));\n        order.verify(auditLogger).logEvent(eq(\"user-1\"), eq(\"DEBIT\"), eq(new BigDecimal(\"100.00\")));\n        order.verify(notification).sendSms(eq(\"user-1\"), anyString());\n        order.verifyNoMoreInteractions();\n    }\n\n    @Test\n    @DisplayName(\"Should never audit or notify when the debit fails (Kills M3)\")\n    void shouldAbortOnDebitFailure() {\n        doThrow(new IllegalStateException(\"insufficient funds\"))\n            .when(ledger).debit(anyString(), any(BigDecimal.class));\n\n        assertThatThrownBy(() -> service.processPayment(\"user-1\", new BigDecimal(\"100.00\")))\n            .isInstanceOf(IllegalStateException.class)\n            .hasMessageContaining(\"insufficient funds\");\n\n        verifyNoInteractions(auditLogger);\n        verifyNoInteractions(notification);\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_audit_01_out_of_order",
+      "mutant_audit_02_sms_before_audit",
+      "mutant_audit_03_sms_on_failure",
+      "mutant_audit_04_omission"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private final LedgerPort ledger = mock(LedgerPort.class);\n    private final AuditLoggerPort auditLogger = mock(AuditLoggerPort.class);\n    private final NotificationPort notification = mock(NotificationPort.class);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Should execute debit -> audit -> notification in strict order (Kills M1, M2, M4)\")\n    void shouldExecuteInStrictSequence() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n\n        InOrder order = inOrder(ledger, auditLogger, notification);\n        order.verify(ledger).debit(eq(\"user-1\"), eq(new BigDecimal(\"100.00\")));\n        order.verify(auditLogger).logEvent(eq(\"user-1\"), eq(\"DEBIT\"), eq(new BigDecimal(\"100.00\")));\n        order.verify(notification).sendSms(eq(\"user-1\"), anyString());\n        order.verifyNoMoreInteractions();\n    }\n\n    @Test\n    @DisplayName(\"Should never audit or notify when the debit fails (Kills M3)\")\n    void shouldAbortOnDebitFailure() {\n        doThrow(new IllegalStateException(\"insufficient funds\"))\n            .when(ledger).debit(anyString(), any(BigDecimal.class));\n\n        assertThatThrownBy(() -> service.processPayment(\"user-1\", new BigDecimal(\"100.00\")))\n            .isInstanceOf(IllegalStateException.class)\n            .hasMessageContaining(\"insufficient funds\");\n\n        verifyNoInteractions(auditLogger);\n        verifyNoInteractions(notification);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_out_of_order",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private static final class RecordingLedger implements LedgerPort {\n        private final List<String> events;\n        RecordingLedger(List<String> events) { this.events = events; }\n        @Override public void debit(String userId, BigDecimal amount) { events.add(\"debit\"); }\n    }\n\n    private static final class RecordingAuditLogger implements AuditLoggerPort {\n        private final List<String> events;\n        RecordingAuditLogger(List<String> events) { this.events = events; }\n        @Override public void logEvent(String userId, String action, BigDecimal amount) { events.add(\"audit\"); }\n    }\n\n    private static final class RecordingNotification implements NotificationPort {\n        private final List<String> events;\n        RecordingNotification(List<String> events) { this.events = events; }\n        @Override public void sendSms(String userId, String message) { events.add(\"sms\"); }\n    }\n\n    private final List<String> events = new ArrayList<>();\n    private final LedgerPort ledger = new RecordingLedger(events);\n    private final AuditLoggerPort auditLogger = new RecordingAuditLogger(events);\n    private final NotificationPort notification = new RecordingNotification(events);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Weak audit order probe\")\n    void debitHappensBeforeAudit() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n        assertThat(events.get(0)).isEqualTo(\"debit\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_sms_before_audit",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private static final class RecordingLedger implements LedgerPort {\n        private final List<String> events;\n        RecordingLedger(List<String> events) { this.events = events; }\n        @Override public void debit(String userId, BigDecimal amount) { events.add(\"debit\"); }\n    }\n\n    private static final class RecordingAuditLogger implements AuditLoggerPort {\n        private final List<String> events;\n        RecordingAuditLogger(List<String> events) { this.events = events; }\n        @Override public void logEvent(String userId, String action, BigDecimal amount) { events.add(\"audit\"); }\n    }\n\n    private static final class RecordingNotification implements NotificationPort {\n        private final List<String> events;\n        RecordingNotification(List<String> events) { this.events = events; }\n        @Override public void sendSms(String userId, String message) { events.add(\"sms\"); }\n    }\n\n    private final List<String> events = new ArrayList<>();\n    private final LedgerPort ledger = new RecordingLedger(events);\n    private final AuditLoggerPort auditLogger = new RecordingAuditLogger(events);\n    private final NotificationPort notification = new RecordingNotification(events);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Weak sms order probe\")\n    void auditHappensBeforeSms() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n        assertThat(events.indexOf(\"sms\")).isGreaterThan(events.indexOf(\"audit\"));\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_sms_on_failure",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private final LedgerPort ledger = mock(LedgerPort.class);\n    private final AuditLoggerPort auditLogger = mock(AuditLoggerPort.class);\n    private final NotificationPort notification = mock(NotificationPort.class);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Weak debit failure probe\")\n    void debitFailureSendsNoSms() {\n        doThrow(new IllegalStateException(\"insufficient funds\"))\n            .when(ledger).debit(anyString(), any(BigDecimal.class));\n        assertThatThrownBy(() -> service.processPayment(\"user-1\", new BigDecimal(\"100.00\")))\n            .isInstanceOf(IllegalStateException.class);\n        verifyNoInteractions(notification);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.mockito.InOrder;\nimport java.math.BigDecimal;\nimport java.util.ArrayList;\nimport java.util.List;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.ArgumentMatchers.eq;\nimport static org.mockito.Mockito.doThrow;\nimport static org.mockito.Mockito.inOrder;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.never;\nimport static org.mockito.Mockito.verify;\nimport static org.mockito.Mockito.verifyNoInteractions;\n\nclass PaymentProcessingServiceTest {\n\n    private final LedgerPort ledger = mock(LedgerPort.class);\n    private final AuditLoggerPort auditLogger = mock(AuditLoggerPort.class);\n    private final NotificationPort notification = mock(NotificationPort.class);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Weak audit omission probe\")\n    void successfulPaymentIsAudited() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n        verify(auditLogger).logEvent(eq(\"user-1\"), eq(\"DEBIT\"), eq(new BigDecimal(\"100.00\")));\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/audit/PaymentProcessingServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.audit;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.ArgumentMatchers.anyString;\nimport static org.mockito.Mockito.mock;\nimport static org.mockito.Mockito.verify;\n\nclass PaymentProcessingServiceTest {\n\n    private final LedgerPort ledger = mock(LedgerPort.class);\n    private final AuditLoggerPort auditLogger = mock(AuditLoggerPort.class);\n    private final NotificationPort notification = mock(NotificationPort.class);\n    private final PaymentProcessingService service = new PaymentProcessingService(ledger, auditLogger, notification);\n\n    @Test\n    @DisplayName(\"Should debit the customer account (weak smoke test)\")\n    void shouldDebitAccount() {\n        service.processPayment(\"user-1\", new BigDecimal(\"100.00\"));\n        verify(ledger).debit(anyString(), any(BigDecimal.class));\n        // TODO: проверьте строгую хронологию через Mockito.inOrder(...) и отсутствие\n        //       аудита/SMS при падении списания.\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter weak smoke test: baseline passes, 0/4 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_strict_in_order_audit (shard 05) is distinct from other Mockito katas: it isolates interaction ordering with InOrder across three ports."
+}

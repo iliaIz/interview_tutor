@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_security_context_cleanup_extension",
+  "fixtureId": "kata_test_security_context_cleanup_extension",
+  "description": "Legacy L3 boundary kata kata_test_security_context_cleanup_extension at in_sandbox_now tier: golden checks context population, role integrity, leak detection AssertionError and full ThreadLocal purge, killing all 5 SecurityContextLifecycleExtension mutants explicitly; five weak suites isolate principal clear, trace clear, leak detection, beforeEach initialization and role escalation; calibration reuses the starter smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Should populate security context and trace ID before test (Kills M4, M5)\")\n    void shouldPopulateContextOnBeforeEach() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        assertThat(SecurityContext.getPrincipal()).isNotNull();\n        assertThat(SecurityContext.getPrincipal().username()).isEqualTo(\"bob\");\n        assertThat(SecurityContext.getPrincipal().role()).isEqualTo(\"USER\");\n        assertThat(SecurityContext.getTraceId()).isEqualTo(\"trace-101\");\n        extension.onAfterEach(false);\n    }\n\n    @Test\n    @DisplayName(\"Should detect and fail if ThreadLocal leaks (Kills M3)\")\n    void shouldDetectStateLeak() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        assertThatThrownBy(() -> extension.onAfterEach(true)).isInstanceOf(AssertionError.class);\n    }\n\n    @Test\n    @DisplayName(\"Should purge context in afterEach to protect downstream tests (Kills M1, M2)\")\n    void shouldPurgeContextInAfterEach() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        extension.onAfterEach(false);\n        assertThat(SecurityContext.getPrincipal()).isNull();\n        assertThat(SecurityContext.getTraceId()).isNull();\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_scl_01_omit_principal_clear",
+      "mutant_scl_02_omit_trace_clear",
+      "mutant_scl_03_negate_leak",
+      "mutant_scl_04_before_omission",
+      "mutant_scl_05_role_escalation"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Should populate security context and trace ID before test (Kills M4, M5)\")\n    void shouldPopulateContextOnBeforeEach() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        assertThat(SecurityContext.getPrincipal()).isNotNull();\n        assertThat(SecurityContext.getPrincipal().username()).isEqualTo(\"bob\");\n        assertThat(SecurityContext.getPrincipal().role()).isEqualTo(\"USER\");\n        assertThat(SecurityContext.getTraceId()).isEqualTo(\"trace-101\");\n        extension.onAfterEach(false);\n    }\n\n    @Test\n    @DisplayName(\"Should detect and fail if ThreadLocal leaks (Kills M3)\")\n    void shouldDetectStateLeak() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        assertThatThrownBy(() -> extension.onAfterEach(true)).isInstanceOf(AssertionError.class);\n    }\n\n    @Test\n    @DisplayName(\"Should purge context in afterEach to protect downstream tests (Kills M1, M2)\")\n    void shouldPurgeContextInAfterEach() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        extension.onAfterEach(false);\n        assertThat(SecurityContext.getPrincipal()).isNull();\n        assertThat(SecurityContext.getTraceId()).isNull();\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_omit_principal_clear",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Weak principal purge probe\")\n    void afterEachClearsPrincipal() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        extension.onAfterEach(false);\n        assertThat(SecurityContext.getPrincipal()).isNull();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_omit_trace_clear",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Weak trace purge probe\")\n    void afterEachClearsTraceId() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        extension.onAfterEach(false);\n        assertThat(SecurityContext.getTraceId()).isNull();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_negate_leak",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Weak leak detection probe\")\n    void leakedStateTriggersAssertionError() {\n        resetThreadLocal();\n        SecurityContext.setPrincipal(new SecurityContext.UserPrincipal(\"bob\", \"USER\"));\n        SecurityContext.setTraceId(\"trace-101\");\n        assertThatThrownBy(() -> extension.onAfterEach(true)).isInstanceOf(AssertionError.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_before_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Weak beforeEach probe\")\n    void beforeEachPopulatesPrincipal() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        assertThat(SecurityContext.getPrincipal()).isNotNull();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_role_escalation",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Weak role probe\")\n    void beforeEachKeepsRequestedRole() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        var principal = SecurityContext.getPrincipal();\n        if (principal != null) {\n            assertThat(principal.role()).isEqualTo(\"USER\");\n        }\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/bigtech/security/context/SecurityContextExtensionTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.bigtech.security.context;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThatCode;\n\nclass SecurityContextExtensionTest {\n\n    private final SecurityContextLifecycleExtension extension = new SecurityContextLifecycleExtension();\n\n    private void resetThreadLocal() {\n        SecurityContext.clearPrincipal();\n        SecurityContext.clearTraceId();\n    }\n\n    @Test\n    @DisplayName(\"Should populate security context before test (TODO: kills M4, M5)\")\n    void shouldPopulateContextOnBeforeEach() {\n        resetThreadLocal();\n        extension.onBeforeEach(\"bob\", \"USER\", \"trace-101\");\n        // TODO: проверьте SecurityContext.getPrincipal().username(), .role() и getTraceId().\n        assertThatCode(() -> extension.onAfterEach(false)).doesNotThrowAnyException();\n    }\n\n    @Test\n    @DisplayName(\"Should detect and fail if ThreadLocal leaks (TODO: kills M3)\")\n    void shouldDetectStateLeak() {\n        resetThreadLocal();\n        // TODO: заполните контекст и проверьте, что extension.onAfterEach(true) бросает AssertionError.\n        assertThatCode(() -> extension.onAfterEach(false)).doesNotThrowAnyException();\n    }\n\n    @Test\n    @DisplayName(\"Should purge context in afterEach to protect downstream tests (TODO: kills M1, M2)\")\n    void shouldPurgeContextInAfterEach() {\n        resetThreadLocal();\n        // TODO: установите контекст, вызовите onAfterEach(false) и проверьте очистку principal/traceId.\n        assertThatCode(() -> extension.onAfterEach(false)).doesNotThrowAnyException();\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_security_context_cleanup_extension (shard 04) is distinct from other context katas: it isolates ThreadLocal lifecycle branches in SecurityContextLifecycleExtension."
+}

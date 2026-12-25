@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ, BigDecimal",
     "timeLimitMinutes": 40,
     "shortDescription": "Параметризованное тестирование граничных условий финансовых переводов на BigDecimal.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nБанковский сервис валидации транзакций **TransactionValidator** проверяет правила переводов:\n- Сумма перевода обязана быть строго $> 0.00$.\n- Максимальный разовый лимит составляет ровно $10000.00$ включительно.\n- Валюта обязана быть одной из поддерживаемых (`RUB`, `USD`, `EUR`).\n- Баланс отправителя после списания комиссии (1%) не может быть отрицательным.\n\n### 🧪 Ваша цель\nВ файле `TransactionValidatorTest.java` напишите параметризованный тест-сьют, уничтожающий всех 5 мутантов:\n1. **Mutant 1 (ZeroBoundary):** Замена строгого $> 0$ на $\\ge 0$ (пропуск нулевой суммы).\n2. **Mutant 2 (MaxLimitBoundary):** Замена $\\le 10000$ на $< 10000$ (отказ на сумме ровно 10000.00).\n3. **Mutant 3 (FeeMath):** Расчет комиссии $0.05$ вместо $0.01$.\n4. **Mutant 4 (CurrencyNegate):** Инверсия валидации валюты.\n5. **Mutant 5 (BalanceCheckOmission):** Пропуск проверки остатка баланса.\n\n> 💡 Используйте `@ParameterizedTest` + `@CsvSource` со String/boolean-параметрами и создавайте `BigDecimal` внутри метода теста.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nБанковский сервис валидации транзакций **TransactionValidator** проверяет правила переводов:\n- Сумма перевода обязана быть строго $> 0.00$.\n- Максимальный разовый лимит составляет ровно $10000.00$ включительно.\n- Валюта обязана быть одной из поддерживаемых (`RUB`, `USD`, `EUR`).\n- Баланс отправителя после списания комиссии (1%) не может быть отрицательным.\n\n### 🧪 Ваша цель\nВ файле `TransactionValidatorTest.java` напишите параметризованный тест-сьют, уничтожающий всех 5 мутантов:\n1. **Mutant 1 (ZeroBoundary):** Замена строгого $> 0$ на $\\ge 0$ (пропуск нулевой суммы).\n2. **Mutant 2 (MaxLimitBoundary):** Замена $\\le 10000$ на $< 10000$ (отказ на сумме ровно 10000.00).\n3. **Mutant 3 (FeeMath):** Расчет комиссии $0.05$ вместо $0.01$.\n4. **Mutant 4 (CurrencyNegate):** Инверсия валидации валюты.\n5. **Mutant 5 (BalanceCheckOmission):** Пропуск проверки остатка баланса.\n\n> 💡 Используйте `@ParameterizedTest` + `@CsvSource` со String/boolean-параметрами и создавайте `BigDecimal` внутри метода теста.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте все правила валидации на точных границах: нулевая сумма, лимит 10000.00 включительно, комиссия 1%, поддерживаемые валюты и достаточность баланса с комиссией; искажение любого правила должно доходить до AssertionError на результате `ValidationResult`.\n- Test-double discipline: тестируйте реальные `TransactionValidator`, `ValidationResult` и `BigDecimal`; не мокайте CUT и value-объекты.\n- Maintainability & determinism: AAA, `@ParameterizedTest` + `@CsvSource` с явными строками для каждой границы, точные проверки `isValid()`/`reason()`; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/assessment/fintech/ValidationResult.java",
@@ -36,36 +36,56 @@
       {
         "id": "mutant_tx_01_zero_boundary",
         "name": "ZeroBoundaryMutator",
+        "mutatorType": "ZeroBoundaryMutator",
         "file": "src/main/java/com/assessment/fintech/TransactionValidator.java",
         "line": 12,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.assessment.fintech;\nimport java.math.BigDecimal;\nimport java.util.Set;\n\npublic class TransactionValidator {\n    private static final BigDecimal MAX_LIMIT = new BigDecimal(\"10000.00\");\n    private static final BigDecimal FEE_RATE = new BigDecimal(\"0.01\");\n    private static final Set<String> ALLOWED_CURRENCIES = Set.of(\"RUB\", \"USD\", \"EUR\");\n\n    public ValidationResult validate(BigDecimal amount, String currency, BigDecimal senderBalance) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) < 0) { // MUTANT: < 0 allows 0.00!\n            return ValidationResult.invalid(\"Amount must be strictly positive\");\n        }\n        if (amount.compareTo(MAX_LIMIT) > 0) return ValidationResult.invalid(\"Amount exceeds limit\");\n        if (currency == null || !ALLOWED_CURRENCIES.contains(currency)) return ValidationResult.invalid(\"Bad currency\");\n        BigDecimal fee = amount.multiply(FEE_RATE);\n        BigDecimal totalRequired = amount.add(fee);\n        if (senderBalance == null || senderBalance.compareTo(totalRequired) < 0) return ValidationResult.invalid(\"No funds\");\n        return ValidationResult.valid();\n    }\n}"
       },
       {
         "id": "mutant_tx_02_max_limit_boundary",
         "name": "MaxLimitBoundaryMutator",
+        "mutatorType": "MaxLimitBoundaryMutator",
         "file": "src/main/java/com/assessment/fintech/TransactionValidator.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.assessment.fintech;\nimport java.math.BigDecimal;\nimport java.util.Set;\n\npublic class TransactionValidator {\n    private static final BigDecimal MAX_LIMIT = new BigDecimal(\"10000.00\");\n    private static final BigDecimal FEE_RATE = new BigDecimal(\"0.01\");\n    private static final Set<String> ALLOWED_CURRENCIES = Set.of(\"RUB\", \"USD\", \"EUR\");\n\n    public ValidationResult validate(BigDecimal amount, String currency, BigDecimal senderBalance) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return ValidationResult.invalid(\"Bad amount\");\n        if (amount.compareTo(MAX_LIMIT) >= 0) { // MUTANT: rejects 10000.00 exactly!\n            return ValidationResult.invalid(\"Amount exceeds single transaction limit\");\n        }\n        if (currency == null || !ALLOWED_CURRENCIES.contains(currency)) return ValidationResult.invalid(\"Bad currency\");\n        BigDecimal fee = amount.multiply(FEE_RATE);\n        BigDecimal totalRequired = amount.add(fee);\n        if (senderBalance == null || senderBalance.compareTo(totalRequired) < 0) return ValidationResult.invalid(\"No funds\");\n        return ValidationResult.valid();\n    }\n}"
       },
       {
         "id": "mutant_tx_03_fee_math",
         "name": "FeeRateMathMutator",
+        "mutatorType": "FeeRateMathMutator",
         "file": "src/main/java/com/assessment/fintech/TransactionValidator.java",
         "line": 21,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.assessment.fintech;\nimport java.math.BigDecimal;\nimport java.util.Set;\n\npublic class TransactionValidator {\n    private static final BigDecimal MAX_LIMIT = new BigDecimal(\"10000.00\");\n    private static final BigDecimal FEE_RATE = new BigDecimal(\"0.05\"); // MUTANT: 5% fee instead of 1%\n    private static final Set<String> ALLOWED_CURRENCIES = Set.of(\"RUB\", \"USD\", \"EUR\");\n\n    public ValidationResult validate(BigDecimal amount, String currency, BigDecimal senderBalance) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return ValidationResult.invalid(\"Bad amount\");\n        if (amount.compareTo(MAX_LIMIT) > 0) return ValidationResult.invalid(\"Exceeds limit\");\n        if (currency == null || !ALLOWED_CURRENCIES.contains(currency)) return ValidationResult.invalid(\"Bad currency\");\n        BigDecimal fee = amount.multiply(FEE_RATE);\n        BigDecimal totalRequired = amount.add(fee);\n        if (senderBalance == null || senderBalance.compareTo(totalRequired) < 0) return ValidationResult.invalid(\"No funds\");\n        return ValidationResult.valid();\n    }\n}"
       },
       {
         "id": "mutant_tx_04_currency_negate",
         "name": "CurrencyNegateMutator",
+        "mutatorType": "CurrencyNegateMutator",
         "file": "src/main/java/com/assessment/fintech/TransactionValidator.java",
         "line": 18,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONDITION_INVERSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.assessment.fintech;\nimport java.math.BigDecimal;\nimport java.util.Set;\n\npublic class TransactionValidator {\n    private static final BigDecimal MAX_LIMIT = new BigDecimal(\"10000.00\");\n    private static final BigDecimal FEE_RATE = new BigDecimal(\"0.01\");\n    private static final Set<String> ALLOWED_CURRENCIES = Set.of(\"RUB\", \"USD\", \"EUR\");\n\n    public ValidationResult validate(BigDecimal amount, String currency, BigDecimal senderBalance) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return ValidationResult.invalid(\"Bad amount\");\n        if (amount.compareTo(MAX_LIMIT) > 0) return ValidationResult.invalid(\"Exceeds limit\");\n        if (currency != null && ALLOWED_CURRENCIES.contains(currency)) { // MUTANT: inverted! rejects valid currencies\n            return ValidationResult.invalid(\"Unsupported currency: \" + currency);\n        }\n        BigDecimal fee = amount.multiply(FEE_RATE);\n        BigDecimal totalRequired = amount.add(fee);\n        if (senderBalance == null || senderBalance.compareTo(totalRequired) < 0) return ValidationResult.invalid(\"No funds\");\n        return ValidationResult.valid();\n    }\n}"
       },
       {
         "id": "mutant_tx_05_balance_omission",
         "name": "BalanceCheckOmissionMutator",
+        "mutatorType": "BalanceCheckOmissionMutator",
         "file": "src/main/java/com/assessment/fintech/TransactionValidator.java",
         "line": 23,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.assessment.fintech;\nimport java.math.BigDecimal;\nimport java.util.Set;\n\npublic class TransactionValidator {\n    private static final BigDecimal MAX_LIMIT = new BigDecimal(\"10000.00\");\n    private static final BigDecimal FEE_RATE = new BigDecimal(\"0.01\");\n    private static final Set<String> ALLOWED_CURRENCIES = Set.of(\"RUB\", \"USD\", \"EUR\");\n\n    public ValidationResult validate(BigDecimal amount, String currency, BigDecimal senderBalance) {\n        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return ValidationResult.invalid(\"Bad amount\");\n        if (amount.compareTo(MAX_LIMIT) > 0) return ValidationResult.invalid(\"Exceeds limit\");\n        if (currency == null || !ALLOWED_CURRENCIES.contains(currency)) return ValidationResult.invalid(\"Bad currency\");\n        // MUTANT: Balance check completely omitted!\n        return ValidationResult.valid();\n    }\n}"
       }
     ],
@@ -79,7 +99,8 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
-    ]
+    ],
+    "gradingContract": "semantic_v2"
   },
   {
     "id": "kata_test_combinatorial_pricing_discounts",
@@ -92,7 +113,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ, BigDecimal",
     "timeLimitMinutes": 45,
     "shortDescription": "Параметризованное тестирование ценообразования с @CsvSource (String-параметры + сборка Money внутри теста).",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **PricingService** вычисляет итоговую стоимость корзины покупок:\n- Проверяет однородность валюты корзины (иначе `CurrencyMismatchException`).\n- Применяет скидки последовательно: сначала процентную скидку к субтоталу, затем фиксированную скидку.\n- Проверяет порог минимальной суммы заказа и окно действия купона (`validFrom` / `validUntil`).\n- Баланс корзины не может опускаться ниже нуля (прижимается к `0.00`).\n- Округление выполняется по стандарту `RoundingMode.HALF_EVEN`.\n\n### 🧪 Ваша цель\nВ `PricingServiceTest.java` напишите параметризованные тесты, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (PercentageValidation):** Разрешение скидок $\\le 0\\%$.\n2. **Mutant 2 (CouponValidityWindow):** Игнорирование проверки окна времени купона.\n3. **Mutant 3 (MinBasketThreshold):** Смещение границы минимального порога корзины ($<$ на $\\le$).\n4. **Mutant 4 (CurrencyMismatchOmission):** Допуск смешивания валют без исключения.\n5. **Mutant 5 (FloorClampZeroOmission):** Итоговый баланс уходит в отрицательные значения.\n\n> 💡 Используйте `@CsvSource` со String-параметрами (`subtotal, currency, percent, expectedTotal`) и создавайте `Money` внутри теста: кастомные `ArgumentConverter` песочницей не поддерживаются.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **PricingService** вычисляет итоговую стоимость корзины покупок:\n- Проверяет однородность валюты корзины (иначе `CurrencyMismatchException`).\n- Применяет скидки последовательно: сначала процентную скидку к субтоталу, затем фиксированную скидку.\n- Проверяет порог минимальной суммы заказа и окно действия купона (`validFrom` / `validUntil`).\n- Баланс корзины не может опускаться ниже нуля (прижимается к `0.00`).\n- Округление выполняется по стандарту `RoundingMode.HALF_EVEN`.\n\n### 🧪 Ваша цель\nВ `PricingServiceTest.java` напишите параметризованные тесты, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (PercentageValidation):** Разрешение скидок $\\le 0\\%$.\n2. **Mutant 2 (CouponValidityWindow):** Игнорирование проверки окна времени купона.\n3. **Mutant 3 (MinBasketThreshold):** Смещение границы минимального порога корзины ($<$ на $\\le$).\n4. **Mutant 4 (CurrencyMismatchOmission):** Допуск смешивания валют без исключения.\n5. **Mutant 5 (FloorClampZeroOmission):** Итоговый баланс уходит в отрицательные значения.\n\n> 💡 Используйте `@CsvSource` со String-параметрами (`subtotal, currency, percent, expectedTotal`) и создавайте `Money` внутри теста: кастомные `ArgumentConverter` песочницей не поддерживаются.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте валидацию процента, окно действия купона, границу минимального порога (равенство допускается), смешивание валют и прижим итога к нулю; каждое нарушение правила должно доходить до AssertionError или типизированного исключения.\n- Test-double discipline: тестируйте реальные `PricingService` и value-объекты `Money`/`CartItem`/`DiscountPolicy`; не мокайте CUT и значения.\n- Maintainability & determinism: AAA, один Act на тест, `assertThrows` для типизированных исключений и `assertThatCode` для точной границы, денежные сравнения `isEqualByComparingTo`; без `Thread.sleep`, незасеянной случайности и системных часов (используйте фиксированный `Instant`).\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/bigtech/billing/pricing/PricingModels.java",
@@ -118,8 +139,12 @@
       {
         "id": "mutant_psp_01_percentage_check",
         "name": "PercentageValidationMutator",
+        "mutatorType": "PercentageValidationMutator",
         "file": "src/main/java/com/bigtech/billing/pricing/PricingService.java",
         "line": 28,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 28,
           "removed": [
@@ -134,8 +159,12 @@
       {
         "id": "mutant_psp_02_coupon_window",
         "name": "CouponValidityWindowMutator",
+        "mutatorType": "CouponValidityWindowMutator",
         "file": "src/main/java/com/bigtech/billing/pricing/PricingService.java",
         "line": 18,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 17,
           "removed": [
@@ -150,8 +179,12 @@
       {
         "id": "mutant_psp_03_min_threshold",
         "name": "MinBasketThresholdMutator",
+        "mutatorType": "MinBasketThresholdMutator",
         "file": "src/main/java/com/bigtech/billing/pricing/PricingService.java",
         "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 20,
           "removed": [
@@ -166,8 +199,12 @@
       {
         "id": "mutant_psp_04_currency_mismatch",
         "name": "CurrencyMismatchOmissionMutator",
+        "mutatorType": "CurrencyMismatchOmissionMutator",
         "file": "src/main/java/com/bigtech/billing/pricing/PricingService.java",
         "line": 41,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 42,
           "removed": [
@@ -185,8 +222,12 @@
       {
         "id": "mutant_psp_05_clamp_zero",
         "name": "FloorClampZeroOmissionMutator",
+        "mutatorType": "FloorClampZeroOmissionMutator",
         "file": "src/main/java/com/bigtech/billing/pricing/PricingService.java",
         "line": 63,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 62,
           "removed": [
@@ -209,6 +250,12 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION",
+      "BOUNDARY_PARAMETERIZED_INPUT"
     ]
   },
   {
@@ -222,7 +269,7 @@
     "targetStack": "Java 21 LTS, JUnit 5 Jupiter, DynamicNode",
     "timeLimitMinutes": 45,
     "shortDescription": "Генерация динамического дерева DynamicContainer для проверки 72 комбинаций матрицы доступа RBAC.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **RbacPolicyEngine** реализует проверку прав для 4 ролей, 3 ресурсов и 3 операций:\n- Роли: `ADMIN`, `AUDITOR`, `SUPPORT`, `BUYER`.\n- Ресурсы: `ORDERS`, `REFUNDS`, `SENSITIVE_PII`.\n- Операции: `READ`, `WRITE`, `DELETE`.\n- Флаг владения: `isResourceOwner`.\n\nПравила:\n1. `ADMIN` имеет полный доступ ко всем ресурсам и действиям.\n2. `AUDITOR` имеет доступ только на чтение (`READ`) ко всем ресурсам. Любые `WRITE` или `DELETE` строго запрещены.\n3. `SUPPORT` имеет `READ` и `WRITE` для `ORDERS` и `REFUNDS`, но не имеет доступа к `SENSITIVE_PII` и не может вызывать `DELETE`.\n4. `BUYER` может читать, менять и удалять **только свои** заказы (`isResourceOwner = true`), запрашивать возврат, для своих `SENSITIVE_PII` может выполнять `READ` и `DELETE`, но `WRITE` строго запрещен.\n\n### 🧪 Ваша цель\nВ файле `RbacPolicyEngineTest.java` используйте `@TestFactory` для генерации структурированного дерева `DynamicContainer`, уничтожающего всех 5 мутантов:\n1. **Mutant 1 (AdminPiiDenial):** Ограничение прав ADMIN на PII.\n2. **Mutant 2 (AuditorWriteAllowed):** Разрешение AUDITOR выполнять запись.\n3. **Mutant 3 (SupportPiiAllowed):** Разрешение SUPPORT читать PII.\n4. **Mutant 4 (BuyerForeignOrderAllowed):** Разрешение BUYER изменять чужие заказы.\n5. **Mutant 5 (BuyerDeleteRefundAllowed):** Разрешение BUYER удалять заявки на возврат.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **RbacPolicyEngine** реализует проверку прав для 4 ролей, 3 ресурсов и 3 операций:\n- Роли: `ADMIN`, `AUDITOR`, `SUPPORT`, `BUYER`.\n- Ресурсы: `ORDERS`, `REFUNDS`, `SENSITIVE_PII`.\n- Операции: `READ`, `WRITE`, `DELETE`.\n- Флаг владения: `isResourceOwner`.\n\nПравила:\n1. `ADMIN` имеет полный доступ ко всем ресурсам и действиям.\n2. `AUDITOR` имеет доступ только на чтение (`READ`) ко всем ресурсам. Любые `WRITE` или `DELETE` строго запрещены.\n3. `SUPPORT` имеет `READ` и `WRITE` для `ORDERS` и `REFUNDS`, но не имеет доступа к `SENSITIVE_PII` и не может вызывать `DELETE`.\n4. `BUYER` может читать, менять и удалять **только свои** заказы (`isResourceOwner = true`), запрашивать возврат, для своих `SENSITIVE_PII` может выполнять `READ` и `DELETE`, но `WRITE` строго запрещен.\n\n### 🧪 Ваша цель\nВ файле `RbacPolicyEngineTest.java` используйте `@TestFactory` для генерации структурированного дерева `DynamicContainer`, уничтожающего всех 5 мутантов:\n1. **Mutant 1 (AdminPiiDenial):** Ограничение прав ADMIN на PII.\n2. **Mutant 2 (AuditorWriteAllowed):** Разрешение AUDITOR выполнять запись.\n3. **Mutant 3 (SupportPiiAllowed):** Разрешение SUPPORT читать PII.\n4. **Mutant 4 (BuyerForeignOrderAllowed):** Разрешение BUYER изменять чужие заказы.\n5. **Mutant 5 (BuyerDeleteRefundAllowed):** Разрешение BUYER удалять заявки на возврат.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: матрица должна явно проверять все сочетания ролей, ресурсов, операций и владения: права ADMIN на PII, запрет WRITE для AUDITOR, запрет PII для SUPPORT, запрет чужих ресурсов и удаления возвратов для BUYER; отклонение от политики должно доходить до AssertionError.\n- Test-double discipline: тестируйте реальный `RbacPolicyEngine` и value-объекты `AccessRequest`/`AccessDecision`; не мокайте CUT и значения.\n- Maintainability & determinism: AAA, `@TestFactory` с `DynamicContainer`/`DynamicTest` и точным ожидаемым `isAllowed()` для каждого узла матрицы; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
@@ -242,8 +289,12 @@
       {
         "id": "mutant_rbac_01_admin_pii",
         "name": "AdminPiiDenialMutator",
+        "mutatorType": "AdminPiiDenialMutator",
         "file": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
         "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "POLICY_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 21,
           "removed": [],
@@ -256,8 +307,12 @@
       {
         "id": "mutant_rbac_02_auditor_write",
         "name": "AuditorWriteAllowedMutator",
+        "mutatorType": "AuditorWriteAllowedMutator",
         "file": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
         "line": 26,
+        "riprStage": "RIPR_2",
+        "faultClass": "PRIVILEGE_ESCALATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 25,
           "removed": [
@@ -272,8 +327,12 @@
       {
         "id": "mutant_rbac_03_support_pii",
         "name": "SupportPiiAllowedMutator",
+        "mutatorType": "SupportPiiAllowedMutator",
         "file": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
         "line": 32,
+        "riprStage": "RIPR_2",
+        "faultClass": "PRIVILEGE_ESCALATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 30,
           "removed": [
@@ -288,8 +347,12 @@
       {
         "id": "mutant_rbac_04_buyer_foreign",
         "name": "BuyerForeignOrderAllowedMutator",
+        "mutatorType": "BuyerForeignOrderAllowedMutator",
         "file": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
         "line": 41,
+        "riprStage": "RIPR_2",
+        "faultClass": "AUTHORIZATION_BYPASS",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 40,
           "removed": [
@@ -304,8 +367,12 @@
       {
         "id": "mutant_rbac_05_buyer_delete_refund",
         "name": "BuyerDeleteRefundAllowedMutator",
+        "mutatorType": "BuyerDeleteRefundAllowedMutator",
         "file": "src/main/java/com/bigtech/identity/rbac/RbacPolicyEngine.java",
         "line": 49,
+        "riprStage": "RIPR_2",
+        "faultClass": "AUTHORIZATION_BYPASS",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 47,
           "removed": [
@@ -328,6 +395,10 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -341,7 +412,7 @@
     "targetStack": "Java 21 LTS, JUnit 5 @Nested, AssertJ",
     "timeLimitMinutes": 45,
     "shortDescription": "Построение Given-When-Then иерархии тестов для запечатанных состояний банковского счета.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **AccountLifecycleService** управляет жизненным циклом банковского аккаунта:\n`PendingKyc -> Active -> Frozen -> Closed`:\n- `PendingKyc`: запрещены депозиты, снятия и заморозка. Переход в `Active` возможен только после верификации compliance officer.\n- `Active`: разрешены депозиты и снятия в пределах баланса (овердрафт запрещен). Возможен переход в `Frozen` или `Closed`.\n- `Frozen`: запрещены снятия и закрытие, но разрешены депозиты и разморозка.\n- `Closed`: терминальное состояние. Закрытие возможно **только при строго нулевом балансе** ($0.00$).\n\n### 🧪 Ваша цель\nВ `AccountLifecycleServiceTest.java` постройте чистую Given-When-Then иерархию с `@Nested`, уничтожающую всех 5 мутантов:\n1. **Mutant 1 (PendingKycDepositAllowed):** Разрешение депозитов до верификации KYC.\n2. **Mutant 2 (OverdraftAllowed):** Допуск отрицательного баланса при снятии.\n3. **Mutant 3 (FrozenWithdrawAllowed):** Снятие средств с замороженного счета.\n4. **Mutant 4 (NonZeroClosureAllowed):** Закрытие счета с положительным балансом.\n5. **Mutant 5 (TerminalStateReactivation):** Разрешение переходов из закрытого счета.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **AccountLifecycleService** управляет жизненным циклом банковского аккаунта:\n`PendingKyc -> Active -> Frozen -> Closed`:\n- `PendingKyc`: запрещены депозиты, снятия и заморозка. Переход в `Active` возможен только после верификации compliance officer.\n- `Active`: разрешены депозиты и снятия в пределах баланса (овердрафт запрещен). Возможен переход в `Frozen` или `Closed`.\n- `Frozen`: запрещены снятия и закрытие, но разрешены депозиты и разморозка.\n- `Closed`: терминальное состояние. Закрытие возможно **только при строго нулевом балансе** ($0.00$).\n\n### 🧪 Ваша цель\nВ `AccountLifecycleServiceTest.java` постройте чистую Given-When-Then иерархию с `@Nested`, уничтожающую всех 5 мутантов:\n1. **Mutant 1 (PendingKycDepositAllowed):** Разрешение депозитов до верификации KYC.\n2. **Mutant 2 (OverdraftAllowed):** Допуск отрицательного баланса при снятии.\n3. **Mutant 3 (FrozenWithdrawAllowed):** Снятие средств с замороженного счета.\n4. **Mutant 4 (NonZeroClosureAllowed):** Закрытие счета с положительным балансом.\n5. **Mutant 5 (TerminalStateReactivation):** Разрешение переходов из закрытого счета.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: покрывайте все состояния жизненного цикла и запреты: депозит в PendingKyc, овердрафт Active, снятие из Frozen, закрытие при ненулевом балансе и операции над Closed; нарушение инварианта должно доходить до AssertionError или типизированного исключения.\n- Test-double discipline: используйте реальный `AccountLifecycleService` и sealed-состояния аккаунта как value-объекты; не мокайте CUT и состояния.\n- Maintainability & determinism: AAA, вложенные `@Nested` классы с Given-When-Then именами, `assertThrows(IllegalStateException.class, ...)` для запретов и точные проверки состояния; без `Thread.sleep`, незасеянной случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
@@ -361,8 +432,12 @@
       {
         "id": "mutant_als_01_pending_deposit",
         "name": "PendingKycDepositAllowedMutator",
+        "mutatorType": "PendingKycDepositAllowedMutator",
         "file": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
         "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 30,
           "removed": [
@@ -377,8 +452,12 @@
       {
         "id": "mutant_als_02_overdraft_allowed",
         "name": "OverdraftAllowedMutator",
+        "mutatorType": "OverdraftAllowedMutator",
         "file": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
         "line": 38,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 41,
           "removed": [
@@ -396,8 +475,12 @@
       {
         "id": "mutant_als_03_frozen_withdraw",
         "name": "FrozenWithdrawAllowedMutator",
+        "mutatorType": "FrozenWithdrawAllowedMutator",
         "file": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
         "line": 42,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 45,
           "removed": [
@@ -412,8 +495,12 @@
       {
         "id": "mutant_als_04_non_zero_closure",
         "name": "NonZeroClosureAllowedMutator",
+        "mutatorType": "NonZeroClosureAllowedMutator",
         "file": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
         "line": 58,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 62,
           "removed": [
@@ -428,8 +515,12 @@
       {
         "id": "mutant_als_05_terminal_reactivation",
         "name": "TerminalStateReactivationMutator",
+        "mutatorType": "TerminalStateReactivationMutator",
         "file": "src/main/java/com/bigtech/banking/lifecycle/AccountLifecycleService.java",
         "line": 31,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 33,
           "removed": [
@@ -452,6 +543,10 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "TYPED_NEGATIVE_EXCEPTION"
     ]
   },
   {
@@ -465,7 +560,7 @@
     "targetStack": "Java 21 LTS, JUnit 5 Extensions, ThreadLocal",
     "timeLimitMinutes": 45,
     "shortDescription": "Тестирование жизненного цикла ThreadLocal-контекста безопасности через SecurityContextLifecycleExtension и SecurityContext.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nВ многопоточных средах пул потоков переиспользует воркеры. Класс `SecurityContextLifecycleExtension` управляет ThreadLocal-состоянием между тестами через `onBeforeEach(username, role, traceId)` и `onAfterEach(expectCleanState)`, а `SecurityContext` хранит `UserPrincipal` и `traceId`:\n- Если после теста остался principal или traceId, следующий запрос на переиспользованном потоке унаследует права предыдущего пользователя (**Cross-Tenant Leakage**).\n- `onAfterEach(true)` обязан обнаружить утечку, очистить оба ThreadLocal и бросить `AssertionError`.\n- `onAfterEach(false)` просто очищает оба ThreadLocal, не выполняя проверку утечки.\n\n### 🧪 Ваша цель\nВ `SecurityContextExtensionTest.java` напишите тесты жизненного цикла для `SecurityContextLifecycleExtension`, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (OmitAfterEachClear):** Пропуск очистки principal в `onAfterEach`.\n2. **Mutant 2 (IgnoreMdcClear):** Пропуск очистки traceId в `onAfterEach`.\n3. **Mutant 3 (NegateLeakDetection):** Отключение детекции утечек при наличии неубранного контекста.\n4. **Mutant 4 (BeforeEachOmission):** Пропуск инициализации пользователя перед тестом.\n5. **Mutant 5 (RoleEscalationMutator):** Подмена роли обычного пользователя на ADMIN.\n\nПроверяйте состояние строго через `SecurityContext.getPrincipal()`, `SecurityContext.getTraceId()` и `SecurityContext.hasLeakedState()`.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nВ многопоточных средах пул потоков переиспользует воркеры. Класс `SecurityContextLifecycleExtension` управляет ThreadLocal-состоянием между тестами через `onBeforeEach(username, role, traceId)` и `onAfterEach(expectCleanState)`, а `SecurityContext` хранит `UserPrincipal` и `traceId`:\n- Если после теста остался principal или traceId, следующий запрос на переиспользованном потоке унаследует права предыдущего пользователя (**Cross-Tenant Leakage**).\n- `onAfterEach(true)` обязан обнаружить утечку, очистить оба ThreadLocal и бросить `AssertionError`.\n- `onAfterEach(false)` просто очищает оба ThreadLocal, не выполняя проверку утечки.\n\n### 🧪 Ваша цель\nВ `SecurityContextExtensionTest.java` напишите тесты жизненного цикла для `SecurityContextLifecycleExtension`, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (OmitAfterEachClear):** Пропуск очистки principal в `onAfterEach`.\n2. **Mutant 2 (IgnoreMdcClear):** Пропуск очистки traceId в `onAfterEach`.\n3. **Mutant 3 (NegateLeakDetection):** Отключение детекции утечек при наличии неубранного контекста.\n4. **Mutant 4 (BeforeEachOmission):** Пропуск инициализации пользователя перед тестом.\n5. **Mutant 5 (RoleEscalationMutator):** Подмена роли обычного пользователя на ADMIN.\n\nПроверяйте состояние строго через `SecurityContext.getPrincipal()`, `SecurityContext.getTraceId()` и `SecurityContext.hasLeakedState()`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте инициализацию контекста перед тестом, роль без эскалации, детекцию утечки с `AssertionError`, а также полную очистку principal и traceId в `onAfterEach`; любой пропуск очистки или проверки должен доходить до AssertionError.\n- Test-double discipline: тестируйте реальные `SecurityContext` и `SecurityContextLifecycleExtension`; не подменяйте ThreadLocal-состояние и CUT моками.\n- Maintainability & determinism: AAA, изоляция ThreadLocal между тестами через сброс состояния, точные проверки `getPrincipal()`, `getTraceId()`, `hasLeakedState()` и типизированного `AssertionError`; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/bigtech/security/context/SecurityContext.java",
@@ -491,8 +586,12 @@
       {
         "id": "mutant_scl_01_omit_principal_clear",
         "name": "OmitPrincipalClearMutator",
+        "mutatorType": "OmitPrincipalClearMutator",
         "file": "src/main/java/com/bigtech/security/context/SecurityContextLifecycleExtension.java",
         "line": 19,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 15,
           "removed": [
@@ -513,8 +612,12 @@
       {
         "id": "mutant_scl_02_omit_trace_clear",
         "name": "OmitTraceClearMutator",
+        "mutatorType": "OmitTraceClearMutator",
         "file": "src/main/java/com/bigtech/security/context/SecurityContextLifecycleExtension.java",
         "line": 20,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 16,
           "removed": [
@@ -535,8 +638,12 @@
       {
         "id": "mutant_scl_03_negate_leak",
         "name": "NegateLeakDetectionMutator",
+        "mutatorType": "NegateLeakDetectionMutator",
         "file": "src/main/java/com/bigtech/security/context/SecurityContextLifecycleExtension.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 17,
           "removed": [
@@ -549,8 +656,12 @@
       {
         "id": "mutant_scl_04_before_omission",
         "name": "BeforeEachOmissionMutator",
+        "mutatorType": "BeforeEachOmissionMutator",
         "file": "src/main/java/com/bigtech/security/context/SecurityContextLifecycleExtension.java",
         "line": 9,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 8,
           "removed": [
@@ -567,8 +678,12 @@
       {
         "id": "mutant_scl_05_role_escalation",
         "name": "RoleEscalationMutator",
+        "mutatorType": "RoleEscalationMutator",
         "file": "src/main/java/com/bigtech/security/context/SecurityContextLifecycleExtension.java",
         "line": 11,
+        "riprStage": "RIPR_2",
+        "faultClass": "PRIVILEGE_ESCALATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 9,
           "removed": [
@@ -591,6 +706,10 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   }
 ]
