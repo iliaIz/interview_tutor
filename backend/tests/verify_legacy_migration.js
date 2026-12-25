@@ -20,6 +20,7 @@ const {
   loadAllowlist,
   validateAllowlistEntries
 } = require('./legacy_migration_allowlist');
+const { runGoldenGateSeam } = require('./legacy_migration_golden_seam');
 
 const BACKEND_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -137,6 +138,13 @@ function summarizeOutput(stdout, stderr) {
 }
 
 function defaultRunSeam(seamSpec) {
+  if (seamSpec.seam === 'verify_mutation_golden_gate') {
+    return runGoldenGateSeam(seamSpec, () => spawnSeam(seamSpec));
+  }
+  return spawnSeam(seamSpec);
+}
+
+function spawnSeam(seamSpec) {
   const isWin = process.platform === 'win32';
   const command = seamSpec.kind === 'node' ? process.execPath : isWin ? 'npm.cmd' : 'npm';
   const args = seamSpec.kind === 'node' ? [path.resolve(BACKEND_DIR, seamSpec.target)] : ['run', seamSpec.target];
@@ -335,6 +343,7 @@ module.exports = {
   checkAllowlistEntries,
   checkModeInvariants,
   evaluateMigration,
+  defaultRunSeam,
   formatHumanTable,
   runCli
 };
