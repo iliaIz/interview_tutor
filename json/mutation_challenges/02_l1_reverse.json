@@ -304,7 +304,7 @@
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/modular/billing/BillingService.java",
-        "content": "package com.curriculum.modular.billing;\n\npublic class BillingService {\n    public void processInvoice() {}\n}",
+        "content": "package com.curriculum.modular.billing;\n\npublic class BillingService {\n    public void processInvoice() {}\n\n    public String settlementCurrency() {\n        return \"EUR\";\n    }\n}\n",
         "readOnly": true,
         "hidden": false
       },
@@ -328,7 +328,7 @@
         "description": "Внедрение двунаправленной циклической зависимости BillingService <-> ShippingService",
         "file": "src/main/java/com/curriculum/modular/billing/BillingService.java",
         "line": 4,
-        "mutatedContent": "package com.curriculum.modular.billing;\n\nimport com.curriculum.modular.shipping.ShippingService;\n\npublic class BillingService {\n    private final ShippingService shippingService = new ShippingService();\n\n    public void processInvoice() {\n        shippingService.scheduleDelivery();\n    }\n}"
+        "mutatedContent": "package com.curriculum.modular.billing;\n\nimport com.curriculum.modular.shipping.ShippingService;\n\npublic class BillingService {\n    private ShippingService shippingService;\n\n    public void processInvoice() {\n        shippingService.scheduleDelivery();\n    }\n\n    public String settlementCurrency() {\n        return \"EUR\";\n    }\n}"
       }
     ],
     "curriculumOrder": 12,
@@ -336,7 +336,7 @@
     "referenceSolutionFiles": [
       {
         "path": "src/test/java/com/curriculum/modular/ArchitectureRulesTest.java",
-        "content": "package com.curriculum.modular;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n}",
+        "content": "package com.curriculum.modular;\n\nimport com.curriculum.modular.billing.BillingService;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class ArchitectureRulesTest {\n\n    private final JavaClasses classes = new ClassFileImporter().importPackages(\"com.curriculum.modular\");\n\n    @Test\n    @DisplayName(\"Domain packages should be completely free of cyclic dependencies\")\n    public void slicesShouldBeFreeOfCycles() {\n        SlicesRuleDefinition.slices()\n            .matching(\"com.curriculum.modular.(*)..\")\n            .should()\n            .beFreeOfCycles()\n            .check(classes);\n    }\n\n    @Test\n    @DisplayName(\"Billing service reports its settlement currency\")\n    public void billingServiceReportsSettlementCurrency() {\n        assertThat(new BillingService().settlementCurrency()).isEqualTo(\"EUR\");\n    }\n}\n",
         "readOnly": false,
         "hidden": false
       }
