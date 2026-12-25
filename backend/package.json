@@ -43,6 +43,7 @@
     "pretest:practice:authoring-gates": "npm run build",
     "test:practice:authoring-gates": "node tests/verify_kata_authoring_gates.js",
     "test:practice:mutation-baselines": "node tests/verify_mutation_baselines.js",
+    "test:practice:legacy-migration": "node tests/verify_legacy_migration.js",
     "test:practice:mutation-representation": "node tests/measure_mutation_representation.js",
     "test:practice:jfr-pinning": "node tests/test_jfr_pinning_monitor.js",
     "pretest:mutation:stubs": "npm run build",

@@ -5,6 +5,7 @@ import {
   CodingChallenge,
   CodingChallengeSchema,
   Value,
+  findSemanticClassificationViolations,
   resolveCatalogMeta
 } from '@interview-prep/shared';
 import { resolveJsonCatalogPath } from '../../utils/pathResolver';
@@ -123,6 +124,14 @@ export class ChallengeCatalogLoader {
 
     for (const item of parsed) {
       if (!Value.Check(CodingChallengeSchema, item)) {
+        // Spec 81 §4.1: semantic_v2 mutants must carry non-empty classification fields.
+        const semanticViolations = findSemanticClassificationViolations(item);
+        if (semanticViolations.length > 0) {
+          const first = semanticViolations[0];
+          throw new Error(
+            `[CATALOG_SCHEMA_ERROR] SEMANTIC_CLASSIFICATION_INVALID: kata '${first.kataId}' mutant '${first.mutantId}' field '${first.field}' must be a non-empty string (${label})`
+          );
+        }
         // Spec 77 §4.1: malformed mutant union/versioning fails with PATCH_FORMAT_INVALID.
         if (Array.isArray(item?.mutants)) {
           for (const mutant of item.mutants) {

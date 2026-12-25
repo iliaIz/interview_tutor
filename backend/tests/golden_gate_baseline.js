@@ -14,6 +14,13 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
+const {
+  resolveGuardAllowlist,
+  validateAllowlistEntries,
+  compareAllowlistedEvaluationRow,
+  isAllowlistedId
+} = require('./legacy_migration_allowlist');
+
 const EVALUATION_BASELINE_PATH = path.resolve(__dirname, 'fixtures/mutation_evaluation_baseline.json');
 const GOLDEN_SCORE = 100;
 const ALLOWED_S3_LEGACY_UPGRADE_IDS = new Set([
@@ -70,6 +77,7 @@ function rowFromResult(result) {
     starterStillborn: starter ? starter.stillborn : null,
     goldenStillborn: golden ? golden.stillborn : null,
     scannerVerdict: combinedScannerVerdict(starter, golden),
+    mutantsCount: typeof result.mutantsCount === 'number' ? result.mutantsCount : null,
     starterLatencyMs: starter ? starter.latencyMs : null,
     goldenLatencyMs: golden ? golden.latencyMs : null
   };
@@ -129,19 +137,35 @@ function compareS3UpgradeRowToExpected(row, expected) {
 /**
  * Compare real golden-gate per-kata results against the committed baseline snapshot.
  * `results` entries must expose `id`, `status`, and structured starter/golden pass fields
- * added by golden_gate_rules.evaluatePass (score, killed, stillborn, scannerVerdict).
+ * added by golden_gate_rules.evaluatePass (score, killed, stillborn, scannerVerdict) plus
+ * `mutantsCount` (manifest mutants.length) for the Spec 81 transition predicate.
+ * Spec 81 §4.4: allowlisted evaluation rows are evaluated against the permitted-transition
+ * predicate instead of byte-equality; every other row stays byte-identical.
  */
-function compareGoldenGateResultsToBaseline(results, baseline) {
+function compareGoldenGateResultsToBaseline(results, baseline, options = {}) {
   const failures = [];
+  const { allowlist, failures: allowlistFailures } = resolveGuardAllowlist(options);
+  failures.push(...allowlistFailures);
   const resultById = new Map(results.map((r) => [r.id, r]));
   const baselineIds = new Set(baseline.katas.map((k) => k.id));
+  const knownKataIds = new Set([...baselineIds, ...resultById.keys()]);
+  if (allowlist && allowlistFailures.length === 0) {
+    failures.push(...validateAllowlistEntries(allowlist, { knownKataIds, baselineKataIds: baselineIds }));
+  }
   const perKata = [];
 
   for (const expected of baseline.katas) {
     const result = resultById.get(expected.id);
     const row = result ? rowFromResult(result) : null;
     const upgradeDiffs = compareS3UpgradeRowToExpected(row, expected);
-    const diffs = upgradeDiffs !== null ? upgradeDiffs : compareRowToExpected(row, expected);
+    let diffs;
+    if (upgradeDiffs !== null) {
+      diffs = upgradeDiffs;
+    } else if (allowlist && isAllowlistedId(allowlist, expected.id)) {
+      diffs = compareAllowlistedEvaluationRow(row, expected, row ? row.mutantsCount : null);
+    } else {
+      diffs = compareRowToExpected(row, expected);
+    }
     if (diffs.length > 0) failures.push(`${expected.id}: ${diffs.join('; ')}`);
     perKata.push({
       id: expected.id,
@@ -154,6 +178,7 @@ function compareGoldenGateResultsToBaseline(results, baseline) {
       starterStillborn: row ? row.starterStillborn : null,
       goldenStillborn: row ? row.goldenStillborn : null,
       scannerVerdict: row ? row.scannerVerdict : null,
+      mutantsCount: row ? row.mutantsCount : null,
       starterLatencyMs: row ? row.starterLatencyMs : null,
       goldenLatencyMs: row ? row.goldenLatencyMs : null,
       matchesBaseline: diffs.length === 0,
@@ -179,7 +204,8 @@ function compareGoldenGateResultsToBaseline(results, baseline) {
       goldenKilled: extraRow ? extraRow.goldenKilled : null,
       starterStillborn: extraRow ? extraRow.starterStillborn : null,
       goldenStillborn: extraRow ? extraRow.goldenStillborn : null,
-      scannerVerdict: extraRow ? extraRow.scannerVerdict : null
+      scannerVerdict: extraRow ? extraRow.scannerVerdict : null,
+      mutantsCount: extraRow ? extraRow.mutantsCount : null
     });
   }
 

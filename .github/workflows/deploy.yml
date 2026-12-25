@@ -150,6 +150,10 @@ jobs:
         working-directory: backend
         run: npm run test:practice:mutation-baselines
 
+      - name: Run Legacy Cohort Migration Verifier (Spec 81)
+        working-directory: backend
+        run: npm run test:practice:legacy-migration
+
       - name: Run JFR Pinning Attribution Tests
         working-directory: backend
         run: npm run test:practice:jfr-pinning

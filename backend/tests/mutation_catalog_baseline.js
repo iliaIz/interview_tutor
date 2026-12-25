@@ -16,6 +16,7 @@ try {
   sharedModule = require('../../shared/dist');
 }
 const { resolveCatalogMeta } = sharedModule;
+const { resolveGuardAllowlist, validateAllowlistEntries } = require('./legacy_migration_allowlist');
 
 const BASELINE_PATH = path.resolve(__dirname, 'fixtures/mutation_catalog_baseline.json');
 
@@ -53,13 +54,26 @@ function isAllowedS3LegacyScoreUpgrade(expected, current, meta) {
 
 /**
  * Compares the loaded catalog against every baseline entry by id and identity fields.
+ * Spec 81 §4.4: the transition allowlist is consumed and validated fail-closed, but
+ * catalog rows (thresholds/identity) stay frozen for the whole phase.
  * Returns per-kata failures (removals / identity changes), ADDED ids, and UPDATED ids
  * (only the approved Spec 79 U1/U2 legacy -> S3 real_classpath_spike transitions).
  */
-function compareMutationCatalogToBaseline(challenges, baseline) {
+function compareMutationCatalogToBaseline(challenges, baseline, options = {}) {
   const failures = [];
   const updatedIds = [];
+  const { allowlist, failures: allowlistFailures } = resolveGuardAllowlist(options);
+  failures.push(...allowlistFailures);
   const currentById = new Map(challenges.map((c) => [c.id, c]));
+  if (allowlist && allowlistFailures.length === 0) {
+    const baselineIds = new Set(baseline.katas.map((k) => k.id));
+    failures.push(
+      ...validateAllowlistEntries(allowlist, {
+        knownKataIds: new Set(currentById.keys()),
+        baselineKataIds: baselineIds
+      })
+    );
+  }
   if (challenges.length < baseline.totalChallenges) {
     failures.push(`Loaded catalog count ${challenges.length} is below baseline snapshot count ${baseline.totalChallenges}`);
   }

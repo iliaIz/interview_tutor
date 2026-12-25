@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "phase": "legacy_cohort_semantic_v2_migration",
+  "batch": "expand-scaffold",
+  "allowedKataIds": [],
+  "allowedSnapshotChanges": {
+    "catalog": [],
+    "evaluation": []
+  },
+  "expiresWhenPhaseCloses": true
+}

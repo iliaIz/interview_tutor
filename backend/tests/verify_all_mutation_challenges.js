@@ -21,10 +21,31 @@ try {
 } catch {
   sharedModule = require('../../shared/dist');
 }
-const { Value, CodingChallengeSchema, resolveCatalogMeta, CATALOG_TIERS, CATALOG_CAPABILITY_TIERS } = sharedModule;
+const {
+  Value,
+  CodingChallengeSchema,
+  resolveCatalogMeta,
+  CATALOG_TIERS,
+  CATALOG_CAPABILITY_TIERS,
+  findSemanticClassificationViolations
+} = sharedModule;
 const { applyMutantPatch } = require('../dist/services/sandbox/MutantPatchDecoder');
 
 const SHARD_DIR = path.resolve(__dirname, '../../json/mutation_challenges');
+
+function assertChallengeSchema(challenge) {
+  const violations = findSemanticClassificationViolations(challenge);
+  if (violations.length > 0) {
+    const first = violations[0];
+    assert.fail(
+      `[CATALOG_SCHEMA_ERROR] SEMANTIC_CLASSIFICATION_INVALID: kata '${first.kataId}' mutant '${first.mutantId}' field '${first.field}' must be a non-empty string`
+    );
+  }
+  assert.ok(
+    Value.Check(CodingChallengeSchema, challenge),
+    `Challenge '${challenge?.id ?? 'unknown'}' failed CodingChallengeSchema validation`
+  );
+}
 
 function deriveSummaryFallback(challenges, shardCount) {
   const tiers = {};
@@ -81,10 +102,7 @@ function loadCatalog() {
 
   const challenges = shardArrays.flat();
   for (const challenge of challenges) {
-    assert.ok(
-      Value.Check(CodingChallengeSchema, challenge),
-      `Challenge '${challenge?.id ?? 'unknown'}' failed CodingChallengeSchema validation`
-    );
+    assertChallengeSchema(challenge);
   }
   return { challenges, summary: deriveSummaryFallback(challenges, shardFiles.length), shardFiles };
 }
@@ -212,10 +230,7 @@ let totalMutantsChecked = 0;
 let fullUnitMutantsCount = 0;
 
 for (const challenge of ALL_MUTATION_CHALLENGES) {
-  assert.ok(
-    Value.Check(CodingChallengeSchema, challenge),
-    `Challenge '${challenge?.id ?? 'unknown'}' failed CodingChallengeSchema validation`
-  );
+  assertChallengeSchema(challenge);
   assert(challenge.id, `Challenge must have an id: ${JSON.stringify(challenge)}`);
   assert(challenge.title, `Challenge ${challenge.id} must have a title`);
   assert(Array.isArray(challenge.workspaceFiles) && challenge.workspaceFiles.length >= 2,

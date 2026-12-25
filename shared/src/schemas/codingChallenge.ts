@@ -119,6 +119,14 @@ const ChallengeMutantBaseProperties = {
   expectedKillMode: Type.Optional(Type.String())
 };
 
+/** Spec 81 §4.1: classification fields required non-empty only for semantic_v2 manifests. */
+const SemanticMutantClassificationFields = {
+  mutatorType: Type.String({ minLength: 1, pattern: '\\S' }),
+  riprStage: Type.String({ minLength: 1, pattern: '\\S' }),
+  faultClass: Type.String({ minLength: 1, pattern: '\\S' }),
+  expectedKillMode: Type.String({ minLength: 1, pattern: '\\S' })
+};
+
 /**
  * Spec 77 §4.1: exactly one representation per mutant.
  * - legacy full-compilation-unit `mutatedContent` (formatVersion 1 or absent)
@@ -140,6 +148,65 @@ export const ChallengeMutantSchema = Type.Union([
   })
 ]);
 export type ChallengeMutant = Static<typeof ChallengeMutantSchema>;
+
+/**
+ * Spec 81 §4.1: semantic_v2 mutant variant. Same Spec 77 representation union,
+ * plus mandatory non-empty semantic classification fields (no silent default).
+ */
+export const SemanticChallengeMutantSchema = Type.Union([
+  Type.Object({
+    ...ChallengeMutantBaseProperties,
+    ...SemanticMutantClassificationFields,
+    formatVersion: Type.Optional(Type.Literal(1)),
+    mutatedContent: Type.String(),
+    patch: Type.Optional(Type.Never())
+  }),
+  Type.Object({
+    ...ChallengeMutantBaseProperties,
+    ...SemanticMutantClassificationFields,
+    formatVersion: Type.Optional(Type.Literal(2)),
+    mutatedContent: Type.Optional(Type.Never()),
+    patch: MutantPatchSchema
+  })
+]);
+
+export const SEMANTIC_MUTANT_CLASSIFICATION_FIELDS = [
+  'mutatorType',
+  'riprStage',
+  'faultClass',
+  'expectedKillMode'
+] as const;
+export type SemanticMutantClassificationField = (typeof SEMANTIC_MUTANT_CLASSIFICATION_FIELDS)[number];
+
+export interface SemanticClassificationViolation {
+  kataId: string;
+  mutantId: string;
+  field: SemanticMutantClassificationField;
+}
+
+/**
+ * Returns every missing/empty semantic classification field for a semantic_v2
+ * manifest, with kata id, mutant id and field name. Legacy manifests (absent or
+ * `legacy_percentage`) always return an empty list.
+ */
+export function findSemanticClassificationViolations(challenge: unknown): SemanticClassificationViolation[] {
+  const record = challenge as { id?: unknown; gradingContract?: unknown; mutants?: unknown } | null;
+  if (!record || record.gradingContract !== 'semantic_v2' || !Array.isArray(record.mutants)) return [];
+  const kataId = typeof record.id === 'string' && record.id.length > 0 ? record.id : 'unknown';
+  const violations: SemanticClassificationViolation[] = [];
+  record.mutants.forEach((mutant, index) => {
+    const fields = (mutant && typeof mutant === 'object' ? mutant : {}) as Record<string, unknown>;
+    const rawId = fields.id;
+    const mutantId = typeof rawId === 'string' && rawId.length > 0 ? rawId : `#${index}`;
+    for (const field of SEMANTIC_MUTANT_CLASSIFICATION_FIELDS) {
+      const value = fields[field];
+      if (typeof value !== 'string' || value.trim().length === 0) {
+        violations.push({ kataId, mutantId, field });
+      }
+    }
+  });
+  return violations;
+}
 
 export const ChallengeScoringWeightsSchema = Type.Object({
   functionalCorrectness: Type.Number(),
@@ -238,19 +305,29 @@ const CodingChallengeObjectSchema = Type.Object(CodingChallengeProperties);
 
 /**
  * Spec 74 4.1: `starterTestMode: 'review_repair'` is valid only when the manifest also
- * declares `gradingContract: 'semantic_v2'` and `catalogTier: 'L3'`. All other combinations
- * (including absent/false) fail closed while preserving legacy manifests unchanged.
+ * declares `gradingContract: 'semantic_v2'` and `catalogTier: 'L3'`.
+ * Spec 81 §4.1: when `gradingContract === 'semantic_v2'`, every mutant must carry
+ * non-empty semantic classification fields; legacy branches (absent or
+ * `legacy_percentage`) keep the optional-field mutant schema unchanged.
  */
 export const CodingChallengeSchema = Type.Union([
   Type.Object({
     ...CodingChallengeProperties,
+    gradingContract: Type.Optional(Type.Literal('legacy_percentage')),
+    starterTestMode: Type.Optional(Type.Never())
+  }),
+  Type.Object({
+    ...CodingChallengeProperties,
+    gradingContract: Type.Literal('semantic_v2'),
+    mutants: Type.Optional(Type.Array(SemanticChallengeMutantSchema)),
     starterTestMode: Type.Optional(Type.Never())
   }),
   Type.Object({
     ...CodingChallengeProperties,
     starterTestMode: Type.Literal('review_repair'),
     gradingContract: Type.Literal('semantic_v2'),
-    catalogTier: Type.Literal('L3')
+    catalogTier: Type.Literal('L3'),
+    mutants: Type.Optional(Type.Array(SemanticChallengeMutantSchema))
   })
 ]);
 export type CodingChallenge = Static<typeof CodingChallengeObjectSchema>;

@@ -196,6 +196,7 @@ async function main() {
       order: kata.curriculumOrder,
       id: kata.id,
       requiredMutationScore: kata.requiredMutationScore,
+      mutantsCount: Array.isArray(kata.mutants) ? kata.mutants.length : 0,
       passes: [],
       failures: [],
       status: 'PASS'
