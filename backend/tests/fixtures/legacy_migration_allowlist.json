@@ -1,14 +1,22 @@
 {
   "schemaVersion": 1,
   "phase": "legacy_cohort_semantic_v2_migration",
-  "batch": "B0-pilot-kata_prim_01",
+  "batch": "B1-shard-01-remainder",
   "allowedKataIds": [
-    "kata_prim_01_scalar_assertions"
+    "kata_prim_02_exception_handling",
+    "kata_prim_03_parameterized_boundaries",
+    "kata_prim_04_mock_void_command",
+    "kata_prim_05_argument_captor",
+    "kata_prim_06_time_virtualization"
   ],
   "allowedSnapshotChanges": {
     "catalog": [],
     "evaluation": [
-      "kata_prim_01_scalar_assertions"
+      "kata_prim_02_exception_handling",
+      "kata_prim_03_parameterized_boundaries",
+      "kata_prim_04_mock_void_command",
+      "kata_prim_05_argument_captor",
+      "kata_prim_06_time_virtualization"
     ]
   },
   "expiresWhenPhaseCloses": true

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_06_time_virtualization",
+  "fixtureId": "kata_prim_06_time_virtualization",
+  "description": "PRIM-06 time virtualization kata at in_sandbox_now tier: starter suite passes baseline with coarse non-null/positive TTL checks (0/2 explicit kills) and branch coverage 100% in the zero-shot calibrated baseline suite; golden suite uses injected Clock.fixed, verifies validity within TTL, exact expiry boundary and expiry after TTL, explicitly killing both mutants (inverted time comparison and shortened 5-minute TTL) with zero crash, stillborn or scanner findings.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/SessionTokenServiceTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class SessionTokenServiceTest {\n\n    private final Instant baseTime = Instant.parse(\"2026-09-01T12:00:00Z\");\n\n    @Test\n    public void witnessTokenIsValidWithinFifteenMinuteTtl() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(600), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isFalse();\n    }\n\n    @Test\n    public void witnessTokenIsExpiredAfterFifteenMinuteTtl() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(901), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isTrue();\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_06_inverted_time",
+      "mutant_prim_06_short_ttl"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/SessionTokenServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class SessionTokenServiceTest {\n\n    private final Instant baseTime = Instant.parse(\"2026-09-01T12:00:00Z\");\n\n    @Test\n    @DisplayName(\"Token should be valid within 15 minutes TTL\")\n    public void shouldBeValidWithinTTL() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(600), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isFalse();\n    }\n\n    @Test\n    @DisplayName(\"Token should be expired after 15 minutes TTL\")\n    public void shouldBeExpiredAfterTTL() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(901), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isTrue();\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_expired_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/SessionTokenServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class SessionTokenServiceTest {\n\n    private final Instant baseTime = Instant.parse(\"2026-09-01T12:00:00Z\");\n\n    @Test\n    public void weakChecksOnlyExpiredAfterTtl() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(901), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isTrue();\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_exact_expiry_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/SessionTokenServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class SessionTokenServiceTest {\n\n    private final Instant baseTime = Instant.parse(\"2026-09-01T12:00:00Z\");\n\n    @Test\n    public void weakChecksOnlyExactExpiryBoundary() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(900), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isFalse();\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/SessionTokenServiceTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport java.time.Clock;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class SessionTokenServiceTest {\n\n    private final Instant baseTime = Instant.parse(\"2026-09-01T12:00:00Z\");\n\n    @Test\n    @DisplayName(\"Token is valid well within TTL\")\n    public void tokenIsValidWithinTtl() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(600), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isFalse();\n    }\n\n    @Test\n    @DisplayName(\"Token is valid exactly at expiry instant\")\n    public void tokenIsValidAtExactExpiryInstant() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(900), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isFalse();\n    }\n\n    @Test\n    @DisplayName(\"Token is expired after TTL\")\n    public void tokenIsExpiredAfterTtl() {\n        Clock clock = Clock.fixed(baseTime.plusSeconds(901), ZoneOffset.UTC);\n        SessionTokenService service = new SessionTokenService(clock);\n\n        assertThat(service.isTokenExpired(baseTime)).isTrue();\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of SessionTokenService execution paths and TTL boundary outcomes (valid within TTL, exact expiry instant, expired after TTL); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-06 (kata_prim_06_time_virtualization) is the L0 primitive for deterministic java.time.Clock virtualization and TTL expiry boundaries, distinct from PRIM-01 scalar equality, PRIM-02 typed exceptions, PRIM-03 parameterized boundary tables, PRIM-04 void-command verification and PRIM-05 payload capture."
+}

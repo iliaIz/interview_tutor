@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_04_mock_void_command",
+  "fixtureId": "kata_prim_04_mock_void_command",
+  "description": "PRIM-04 void command verification kata at in_sandbox_now tier: starter suite passes baseline and covers both valid and invalid paths (1/2 explicit kills) in the zero-shot calibrated baseline suite; golden suite verifies the mandatory send with exact argument on the valid path and verify(never()) on invalid paths, explicitly killing both mutants (omitted side effect and unconditional notification before validation) with zero crash, stillborn or scanner findings.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/RegistrationServiceTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.*;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class RegistrationServiceTest {\n\n    @Mock\n    private NotificationClient notificationClient;\n\n    private RegistrationService registrationService;\n\n    @BeforeEach\n    public void setUp() {\n        registrationService = new RegistrationService(notificationClient);\n    }\n\n    @Test\n    public void witnessSendsWelcomeEmailOnValidRegistration() {\n        registrationService.registerUser(\"user@example.com\");\n\n        verify(notificationClient, times(1)).sendWelcomeEmail(\"user@example.com\");\n    }\n\n    @Test\n    public void witnessDoesNotSendEmailOnInvalidRegistration() {\n        assertThatThrownBy(() -> registrationService.registerUser(\"invalid-email\"))\n            .isInstanceOf(IllegalArgumentException.class);\n\n        verify(notificationClient, never()).sendWelcomeEmail(any());\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_04_skip_notification",
+      "mutant_prim_04_send_always"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/RegistrationServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.*;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class RegistrationServiceTest {\n\n    @Mock\n    private NotificationClient notificationClient;\n\n    private RegistrationService registrationService;\n\n    @BeforeEach\n    public void setUp() {\n        registrationService = new RegistrationService(notificationClient);\n    }\n\n    @Test\n    @DisplayName(\"Should send welcome email on valid registration\")\n    public void shouldSendWelcomeEmail() {\n        registrationService.registerUser(\"user@example.com\");\n\n        verify(notificationClient, times(1)).sendWelcomeEmail(\"user@example.com\");\n    }\n\n    @Test\n    @DisplayName(\"Should NOT send welcome email when email is invalid\")\n    public void shouldNotSendEmailOnInvalidInput() {\n        assertThatThrownBy(() -> registrationService.registerUser(\"invalid-email\"))\n            .isInstanceOf(IllegalArgumentException.class);\n\n        verify(notificationClient, never()).sendWelcomeEmail(any());\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_valid_path_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/RegistrationServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.*;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class RegistrationServiceTest {\n\n    @Mock\n    private NotificationClient notificationClient;\n\n    private RegistrationService registrationService;\n\n    @BeforeEach\n    public void setUp() {\n        registrationService = new RegistrationService(notificationClient);\n    }\n\n    @Test\n    public void weakVerifiesOnlyValidPathNotification() {\n        registrationService.registerUser(\"user@example.com\");\n\n        verify(notificationClient, times(1)).sendWelcomeEmail(\"user@example.com\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_invalid_path_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/RegistrationServiceTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.*;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class RegistrationServiceTest {\n\n    @Mock\n    private NotificationClient notificationClient;\n\n    private RegistrationService registrationService;\n\n    @BeforeEach\n    public void setUp() {\n        registrationService = new RegistrationService(notificationClient);\n    }\n\n    @Test\n    public void weakVerifiesOnlyInvalidPathHasNoNotification() {\n        assertThatThrownBy(() -> registrationService.registerUser(\"invalid-email\"))\n            .isInstanceOf(IllegalArgumentException.class);\n\n        verify(notificationClient, never()).sendWelcomeEmail(any());\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/RegistrationServiceTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport static org.mockito.ArgumentMatchers.any;\nimport static org.mockito.Mockito.*;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class RegistrationServiceTest {\n\n    @Mock\n    private NotificationClient notificationClient;\n\n    private RegistrationService registrationService;\n\n    @BeforeEach\n    public void setUp() {\n        registrationService = new RegistrationService(notificationClient);\n    }\n\n    @Test\n    @DisplayName(\"Sends welcome email on valid registration\")\n    public void sendsWelcomeEmailOnValidRegistration() {\n        registrationService.registerUser(\"user@example.com\");\n        verify(notificationClient, times(1)).sendWelcomeEmail(\"user@example.com\");\n    }\n\n    @Test\n    @DisplayName(\"Does not send welcome email on malformed email\")\n    public void doesNotSendEmailOnMalformedInput() {\n        assertThatThrownBy(() -> registrationService.registerUser(\"invalid-email\"))\n            .isInstanceOf(IllegalArgumentException.class);\n        verify(notificationClient, never()).sendWelcomeEmail(any());\n    }\n\n    @Test\n    @DisplayName(\"Does not send welcome email on null email\")\n    public void doesNotSendEmailOnNullInput() {\n        assertThatThrownBy(() -> registrationService.registerUser(null))\n            .isInstanceOf(IllegalArgumentException.class);\n        verify(notificationClient, never()).sendWelcomeEmail(any());\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of RegistrationService branches (null email, email without @, valid email); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-04 (kata_prim_04_mock_void_command) is the L0 primitive for Mockito.verify on void side effects and never() on invalid input, distinct from PRIM-01 scalar equality, PRIM-02 typed exceptions, PRIM-03 parameterized boundary tables, PRIM-05 ArgumentCaptor payload inspection and PRIM-06 time virtualization."
+}

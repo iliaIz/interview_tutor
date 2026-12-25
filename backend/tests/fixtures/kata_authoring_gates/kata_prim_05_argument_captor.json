@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_05_argument_captor",
+  "fixtureId": "kata_prim_05_argument_captor",
+  "description": "PRIM-05 ArgumentCaptor payload inspection kata at in_sandbox_now tier: starter suite passes baseline with any() verification (0/2 explicit kills) and branch coverage 100% in the zero-shot calibrated baseline suite; golden suite captures the published OrderEvent and asserts orderId, amount and routingKey, explicitly killing both mutants (zeroed amount payload and wrong routing key) with zero crash, stillborn or scanner findings.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/OrderDispatcherTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.ArgumentCaptor;\nimport org.mockito.Captor;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class OrderDispatcherTest {\n\n    @Mock\n    private EventBus eventBus;\n\n    private OrderDispatcher dispatcher;\n\n    @Captor\n    private ArgumentCaptor<OrderEvent> eventCaptor;\n\n    @BeforeEach\n    public void setUp() {\n        dispatcher = new OrderDispatcher(eventBus);\n    }\n\n    @Test\n    public void witnessCapturesFullyPopulatedOrderEvent() {\n        dispatcher.dispatch(\"ORD-123\", new BigDecimal(\"450.00\"));\n\n        verify(eventBus).publish(eventCaptor.capture());\n        OrderEvent captured = eventCaptor.getValue();\n\n        assertThat(captured.orderId()).isEqualTo(\"ORD-123\");\n        assertThat(captured.amount()).isEqualByComparingTo(new BigDecimal(\"450.00\"));\n        assertThat(captured.routingKey()).isEqualTo(\"orders.finance\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_05_zero_amount",
+      "mutant_prim_05_wrong_route"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/OrderDispatcherTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.ArgumentCaptor;\nimport org.mockito.Captor;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class OrderDispatcherTest {\n\n    @Mock\n    private EventBus eventBus;\n\n    private OrderDispatcher dispatcher;\n\n    @Captor\n    private ArgumentCaptor<OrderEvent> eventCaptor;\n\n    @BeforeEach\n    public void setUp() {\n        dispatcher = new OrderDispatcher(eventBus);\n    }\n\n    @Test\n    @DisplayName(\"Should publish correctly populated OrderEvent\")\n    public void shouldPublishCorrectEvent() {\n        dispatcher.dispatch(\"ORD-123\", new BigDecimal(\"450.00\"));\n\n        verify(eventBus).publish(eventCaptor.capture());\n        OrderEvent captured = eventCaptor.getValue();\n\n        assertThat(captured.orderId()).isEqualTo(\"ORD-123\");\n        assertThat(captured.amount()).isEqualByComparingTo(new BigDecimal(\"450.00\"));\n        assertThat(captured.routingKey()).isEqualTo(\"orders.finance\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_amount_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/OrderDispatcherTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.ArgumentCaptor;\nimport org.mockito.Captor;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class OrderDispatcherTest {\n\n    @Mock\n    private EventBus eventBus;\n\n    private OrderDispatcher dispatcher;\n\n    @Captor\n    private ArgumentCaptor<OrderEvent> eventCaptor;\n\n    @BeforeEach\n    public void setUp() {\n        dispatcher = new OrderDispatcher(eventBus);\n    }\n\n    @Test\n    public void weakChecksCapturedOrderIdAndAmountOnly() {\n        dispatcher.dispatch(\"ORD-123\", new BigDecimal(\"450.00\"));\n\n        verify(eventBus).publish(eventCaptor.capture());\n        OrderEvent captured = eventCaptor.getValue();\n\n        assertThat(captured.orderId()).isEqualTo(\"ORD-123\");\n        assertThat(captured.amount()).isEqualByComparingTo(new BigDecimal(\"450.00\"));\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_route_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/OrderDispatcherTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.ArgumentCaptor;\nimport org.mockito.Captor;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class OrderDispatcherTest {\n\n    @Mock\n    private EventBus eventBus;\n\n    private OrderDispatcher dispatcher;\n\n    @Captor\n    private ArgumentCaptor<OrderEvent> eventCaptor;\n\n    @BeforeEach\n    public void setUp() {\n        dispatcher = new OrderDispatcher(eventBus);\n    }\n\n    @Test\n    public void weakChecksCapturedRoutingKeyOnly() {\n        dispatcher.dispatch(\"ORD-123\", new BigDecimal(\"450.00\"));\n\n        verify(eventBus).publish(eventCaptor.capture());\n        OrderEvent captured = eventCaptor.getValue();\n\n        assertThat(captured.routingKey()).isEqualTo(\"orders.finance\");\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/OrderDispatcherTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.BeforeEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.extension.ExtendWith;\nimport org.mockito.ArgumentCaptor;\nimport org.mockito.Captor;\nimport org.mockito.Mock;\nimport org.mockito.junit.jupiter.MockitoExtension;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.mockito.Mockito.verify;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\n@ExtendWith(MockitoExtension.class)\npublic class OrderDispatcherTest {\n\n    @Mock\n    private EventBus eventBus;\n\n    private OrderDispatcher dispatcher;\n\n    @Captor\n    private ArgumentCaptor<OrderEvent> eventCaptor;\n\n    @BeforeEach\n    public void setUp() {\n        dispatcher = new OrderDispatcher(eventBus);\n    }\n\n    @Test\n    @DisplayName(\"Should publish correctly populated OrderEvent\")\n    public void baselinePublishesCorrectEvent() {\n        dispatcher.dispatch(\"ORD-123\", new BigDecimal(\"450.00\"));\n\n        verify(eventBus).publish(eventCaptor.capture());\n        OrderEvent captured = eventCaptor.getValue();\n\n        assertThat(captured.orderId()).isEqualTo(\"ORD-123\");\n        assertThat(captured.amount()).isEqualByComparingTo(new BigDecimal(\"450.00\"));\n        assertThat(captured.routingKey()).isEqualTo(\"orders.finance\");\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of OrderDispatcher execution paths (single straight-line dispatch with exact orderId, amount and routingKey assertions); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-05 (kata_prim_05_argument_captor) is the L0 primitive for Mockito ArgumentCaptor payload inspection of a generated value object, distinct from PRIM-04 void-command verification, PRIM-01 scalar equality, PRIM-02 typed exceptions, PRIM-03 parameterized boundaries and PRIM-06 time virtualization."
+}

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_02_exception_handling",
+  "fixtureId": "kata_prim_02_exception_handling",
+  "description": "PRIM-02 exception assertions kata at in_sandbox_now tier: starter suite passes baseline with coarse AssertJ checks (0/2 explicit kills) and branch coverage 100% in the zero-shot calibrated baseline suite; golden suite asserts exact exception types and exact messages and explicitly kills both mutants (empty message and wrong exception type) with zero crash, stillborn or scanner findings.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/UserValidatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class UserValidatorTest {\n    private final UserValidator validator = new UserValidator();\n\n    @Test\n    public void witnessRejectsBlankUsernameWithExactMessage() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"  \")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username must not be empty\");\n    }\n\n    @Test\n    public void witnessRejectsShortUsernameWithExactTypeAndMessage() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"ab\")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username is too short (min 3 chars)\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_02_empty_msg",
+      "mutant_prim_02_wrong_type"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/UserValidatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class UserValidatorTest {\n    private final UserValidator validator = new UserValidator();\n\n    @Test\n    @DisplayName(\"Rejects blank username with explicit message\")\n    public void goldenRejectsBlankUsername() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"  \")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username must not be empty\");\n    }\n\n    @Test\n    @DisplayName(\"Rejects username shorter than 3 characters\")\n    public void goldenRejectsShortUsername() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"ab\")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username is too short (min 3 chars)\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_empty_msg_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/UserValidatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class UserValidatorTest {\n    private final UserValidator validator = new UserValidator();\n\n    @Test\n    public void weakChecksOnlyBlankUsernameMessage() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"  \")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username must not be empty\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_wrong_type_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/UserValidatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class UserValidatorTest {\n    private final UserValidator validator = new UserValidator();\n\n    @Test\n    public void weakChecksOnlyShortUsernameTypeAndMessage() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"ab\")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username is too short (min 3 chars)\");\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/UserValidatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class UserValidatorTest {\n    private final UserValidator validator = new UserValidator();\n\n    @Test\n    @DisplayName(\"Rejects null username with exact message\")\n    public void rejectsNullUsername() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(null)\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username must not be empty\");\n    }\n\n    @Test\n    @DisplayName(\"Rejects blank username with exact message\")\n    public void rejectsBlankUsername() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"  \")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username must not be empty\");\n    }\n\n    @Test\n    @DisplayName(\"Rejects short username with exact type and message\")\n    public void rejectsTooShortUsername() {\n        IllegalArgumentException exception = assertThrows(\n            IllegalArgumentException.class,\n            () -> validator.validateUsername(\"ab\")\n        );\n        assertThat(exception.getMessage()).isEqualTo(\"Username is too short (min 3 chars)\");\n    }\n\n    @Test\n    @DisplayName(\"Accepts valid username\")\n    public void acceptsValidUsername() {\n        assertThatCode(() -> validator.validateUsername(\"alice\")).doesNotThrowAnyException();\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of UserValidator branches (null username, blank username, too-short username, valid username); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-02 (kata_prim_02_exception_handling) is the L0 primitive for typed exception oracles and exact exception messages, distinct from PRIM-01 scalar equality, PRIM-03 parameterized boundary values, PRIM-04 void-command verification, PRIM-05 payload capture and PRIM-06 time virtualization."
+}

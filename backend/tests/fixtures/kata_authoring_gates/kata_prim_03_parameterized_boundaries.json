@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_prim_03_parameterized_boundaries",
+  "fixtureId": "kata_prim_03_parameterized_boundaries",
+  "description": "PRIM-03 parameterized boundaries kata at in_sandbox_now tier: starter suite passes baseline with coarse non-null/non-negative checks (0/2 explicit kills) and branch coverage 100% in the zero-shot calibrated baseline suite; golden suite asserts exact fees at 999.99, 1000.00 and 1000.01 and explicitly kills both mutants (threshold boundary relaxation and premium fee rate change) with zero crash, stillborn or scanner findings.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/TieredFeeCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class TieredFeeCalculatorTest {\n    private final TieredFeeCalculator calculator = new TieredFeeCalculator();\n\n    @Test\n    public void witnessConfirmsExactBoundaryAndPremiumFee() {\n        assertThat(calculator.calculateFee(new BigDecimal(\"1000.00\")))\n            .isEqualByComparingTo(new BigDecimal(\"10.00\"));\n        assertThat(calculator.calculateFee(new BigDecimal(\"1000.01\")))\n            .isEqualByComparingTo(new BigDecimal(\"20.00\"));\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_prim_03_boundary",
+      "mutant_prim_03_fee_rate"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/TieredFeeCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class TieredFeeCalculatorTest {\n    private final TieredFeeCalculator calculator = new TieredFeeCalculator();\n\n    @ParameterizedTest(name = \"Amount {0} should have fee {1}\")\n    @CsvSource({\n        \"999.99, 10.00\",\n        \"1000.00, 10.00\",\n        \"1000.01, 20.00\"\n    })\n    @DisplayName(\"Should enforce exact tier threshold boundaries\")\n    public void shouldEnforceExactTierThreshold(String inputAmount, String expectedFee) {\n        BigDecimal actual = calculator.calculateFee(new BigDecimal(inputAmount));\n\n        assertThat(actual).isEqualByComparingTo(new BigDecimal(expectedFee));\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_boundary_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/TieredFeeCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class TieredFeeCalculatorTest {\n    private final TieredFeeCalculator calculator = new TieredFeeCalculator();\n\n    @Test\n    public void weakChecksExactThresholdOnly() {\n        assertThat(calculator.calculateFee(new BigDecimal(\"1000.00\")))\n            .isEqualByComparingTo(new BigDecimal(\"10.00\"));\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_fee_rate_only",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/curriculum/primitives/TieredFeeCalculatorTest.java",
+          "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class TieredFeeCalculatorTest {\n    private final TieredFeeCalculator calculator = new TieredFeeCalculator();\n\n    @Test\n    public void weakChecksPremiumAmountOnly() {\n        assertThat(calculator.calculateFee(new BigDecimal(\"1000.01\")))\n            .isEqualByComparingTo(new BigDecimal(\"20.00\"));\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/curriculum/primitives/TieredFeeCalculatorTest.java",
+        "content": "package com.curriculum.primitives;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.ParameterizedTest;\nimport org.junit.jupiter.params.provider.CsvSource;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\n// AUTHORING_GATE_FIXTURE_MARKER_74\npublic class TieredFeeCalculatorTest {\n    private final TieredFeeCalculator calculator = new TieredFeeCalculator();\n\n    @ParameterizedTest(name = \"Amount {0} should have fee {1}\")\n    @CsvSource({\n        \"999.99, 10.00\",\n        \"1000.00, 10.00\",\n        \"1000.01, 20.00\"\n    })\n    @DisplayName(\"Enforces exact tier threshold boundaries\")\n    public void enforcesExactTierThreshold(String inputAmount, String expectedFee) {\n        BigDecimal actual = calculator.calculateFee(new BigDecimal(inputAmount));\n        assertThat(actual).isEqualByComparingTo(new BigDecimal(expectedFee));\n    }\n\n    @Test\n    @DisplayName(\"Rejects null amount\")\n    public void rejectsNullAmount() {\n        assertThrows(IllegalArgumentException.class, () -> calculator.calculateFee(null));\n    }\n\n    @Test\n    @DisplayName(\"Rejects negative amount\")\n    public void rejectsNegativeAmount() {\n        assertThrows(IllegalArgumentException.class, () -> calculator.calculateFee(new BigDecimal(\"-1.00\")));\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 100,
+    "evidence": "Zero-shot baseline suite passes baseline and covers 100% of TieredFeeCalculator branches (null amount, negative amount, standard <= 1000.00, premium > 1000.00); explicit kills 2/2 (within CALIBRATION_MAX_KILLS=2), stillborn 0, zero scanner ERROR findings."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-74-authoring-gates",
+    "reviewedAt": "2026-12-21",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "TST-03 (kata_prim_03_parameterized_boundaries) is the L0 primitive for @ParameterizedTest/@CsvSource boundary tables on BigDecimal fees, distinct from PRIM-01 scalar equality, PRIM-02 typed exceptions, PRIM-04 void-command verification, PRIM-05 payload capture and PRIM-06 time virtualization."
+}

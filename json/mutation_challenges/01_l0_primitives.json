@@ -95,7 +95,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ",
     "timeLimitMinutes": 15,
     "shortDescription": "Узнайте, как строго верифицировать исключения и их сообщения с помощью assertThatThrownBy.",
-    "instructionsMarkdown": "### 🎯 Учебная цель\nТестирование ошибок — это не просто перехват исключения через `try-catch`.\nНеобходимо гарантировать:\n1. Точный тип выбрасываемого исключения (например, `IllegalArgumentException`, а не общий `RuntimeException`).\n2. Содержимое сообщения об ошибке (`.hasMessage(...)`).\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `UserValidatorTest.java`:\n1. **Mutant 1 (EmptyExceptionMessage):** Выброс исключения с пустой строкой вместо понятного сообщения.\n2. **Mutant 2 (WrongExceptionType):** Выброс `IllegalStateException` вместо `IllegalArgumentException`.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\nТестирование ошибок — это не просто перехват исключения через `try-catch`.\nНеобходимо гарантировать:\n1. Точный тип выбрасываемого исключения (например, `IllegalArgumentException`, а не общий `RuntimeException`).\n2. Содержимое сообщения об ошибке (`.hasMessage(...)`).\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `UserValidatorTest.java`:\n1. **Mutant 1 (EmptyExceptionMessage):** Выброс исключения с пустой строкой вместо понятного сообщения.\n2. **Mutant 2 (WrongExceptionType):** Выброс `IllegalStateException` вместо `IllegalArgumentException`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: каждый тест доводит дефект по цепочке Reachability → Infection → Propagation до наблюдаемого AssertionError: проверяйте и точный тип исключения, и точный текст сообщения, а не только факт выброса.\n- Test-double discipline: тестируйте реальный `UserValidator` как CUT и реальные строковые значения; не подменяйте value-объекты и исключения моками.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, типизированный `assertThrows` с проверкой точного сообщения; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/UserValidator.java",
@@ -115,8 +115,12 @@
         "id": "mutant_prim_02_empty_msg",
         "name": "EmptyExceptionMessage",
         "description": "Выброс исключения с пустой строкой в сообщении",
+        "mutatorType": "EmptyExceptionMessageMutator",
         "file": "src/main/java/com/curriculum/primitives/UserValidator.java",
         "line": 6,
+        "riprStage": "RIPR_3",
+        "faultClass": "EXCEPTION_MESSAGE_LOST",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 5,
           "removed": [
@@ -132,8 +136,12 @@
         "id": "mutant_prim_02_wrong_type",
         "name": "WrongExceptionType",
         "description": "Выброс IllegalStateException вместо IllegalArgumentException",
+        "mutatorType": "WrongExceptionTypeMutator",
         "file": "src/main/java/com/curriculum/primitives/UserValidator.java",
         "line": 9,
+        "riprStage": "RIPR_3",
+        "faultClass": "WRONG_EXCEPTION_TYPE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 8,
           "removed": [
@@ -155,6 +163,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "TYPED_NEGATIVE_EXCEPTION"
     ]
   },
   {
@@ -168,7 +180,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, AssertJ, @ParameterizedTest",
     "timeLimitMinutes": 20,
     "shortDescription": "Тестирование граничных условий предикатов через @ParameterizedTest и @CsvSource.",
-    "instructionsMarkdown": "### 🎯 Учебная цель\nОшибка на единицу (**off-by-one**) — самый частый дефект в коде (замена `>` на `>=`).\nПараметризованный тест с таблицей значений позволяет в одном методе проверить границу, шаг ниже и шаг выше.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `TieredFeeCalculatorTest.java`:\n1. **Mutant 1 (ConditionalsBoundary):** Замена `amount.compareTo(TIER_THRESHOLD) > 0` на `>= 0`.\n2. **Mutant 2 (FeeRateMath):** Расчет повышенной комиссии 0.05 вместо 0.02.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\nОшибка на единицу (**off-by-one**) — самый частый дефект в коде (замена `>` на `>=`).\nПараметризованный тест с таблицей значений позволяет в одном методе проверить границу, шаг ниже и шаг выше.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `TieredFeeCalculatorTest.java`:\n1. **Mutant 1 (ConditionalsBoundary):** Замена `amount.compareTo(TIER_THRESHOLD) > 0` на `>= 0`.\n2. **Mutant 2 (FeeRateMath):** Расчет повышенной комиссии 0.05 вместо 0.02.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: каждый тест доводит дефект до наблюдаемого AssertionError на точном значении комиссии; параметризованная таблица должна покрывать значение строго ниже порога, ровно на пороге и строго выше, чтобы граничный мутант не выжил.\n- Test-double discipline: тестируйте реальный `TieredFeeCalculator` и реальные `BigDecimal` как value-объекты; не мокайте CUT, значения и коллекции.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, `@ParameterizedTest`/`@CsvSource` с точным `isEqualByComparingTo` для денежных величин; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/TieredFeeCalculator.java",
@@ -188,8 +200,12 @@
         "id": "mutant_prim_03_boundary",
         "name": "ConditionalsBoundaryMutator (> to >=)",
         "description": "Замена amount.compareTo(TIER_THRESHOLD) > 0 на >= 0",
+        "mutatorType": "ConditionalsBoundaryMutator",
         "file": "src/main/java/com/curriculum/primitives/TieredFeeCalculator.java",
         "line": 14,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 15,
           "removed": [
@@ -205,8 +221,12 @@
         "id": "mutant_prim_03_fee_rate",
         "name": "MathMutator (Fee Rate)",
         "description": "Использование PREMIUM_FEE = 0.05 вместо 0.02",
+        "mutatorType": "MathMutator",
         "file": "src/main/java/com/curriculum/primitives/TieredFeeCalculator.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 16,
           "removed": [
@@ -228,6 +248,11 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
     ]
   },
   {
@@ -241,7 +266,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Верификация побочных эффектов методов без возвращаемого значения через Mockito.verify().",
-    "instructionsMarkdown": "### 🎯 Учебная цель\nМетоды командной логики (CQS) возвращают `void`, выполняя побочный эффект (сохранение в БД, отправка нотификации).\nИх невозможно протестировать через `assertEquals`. Единственный надежный способ — **Mockito.verify()**.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `RegistrationServiceTest.java`:\n1. **Mutant 1 (VoidMethodCallMutator):** Удаление вызова `notificationClient.sendWelcomeEmail(email)`.\n2. **Mutant 2 (UnwantedCall):** Отправка письма даже при ошибке валидации email.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\nМетоды командной логики (CQS) возвращают `void`, выполняя побочный эффект (сохранение в БД, отправка нотификации).\nИх невозможно протестировать через `assertEquals`. Единственный надежный способ — **Mockito.verify()**.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `RegistrationServiceTest.java`:\n1. **Mutant 1 (VoidMethodCallMutator):** Удаление вызова `notificationClient.sendWelcomeEmail(email)`.\n2. **Mutant 2 (UnwantedCall):** Отправка письма даже при ошибке валидации email.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / Mockito / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: побочный void-эффект наблюдаем только через `Mockito.verify()`; проверяйте и обязательный вызов с ожидаемым аргументом на валидном пути, и отсутствие вызова (`never()`) на невалидном пути.\n- Test-double discipline: мокайте только внешний интерфейс-коллаборатор `NotificationClient`, а реальный `RegistrationService` тестируйте как CUT; value-объекты и коллекции не мокайте.\n- Maintainability & determinism: AAA, одно действие Act на тест, описательные имена, строгий `verify(...).sendWelcomeEmail(...)` и `never()` для запрещённого побочного эффекта; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/NotificationClient.java",
@@ -267,8 +292,12 @@
         "id": "mutant_prim_04_skip_notification",
         "name": "VoidMethodCallMutator",
         "description": "Удаление вызова sendWelcomeEmail",
+        "mutatorType": "VoidMethodCallMutator",
         "file": "src/main/java/com/curriculum/primitives/RegistrationService.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 13,
           "removed": [
@@ -285,8 +314,12 @@
         "id": "mutant_prim_04_send_always",
         "name": "UnconditionalNotificationMutator",
         "description": "Отправка нотификации до валидации",
+        "mutatorType": "UnconditionalNotificationMutator",
         "file": "src/main/java/com/curriculum/primitives/RegistrationService.java",
         "line": 12,
+        "riprStage": "RIPR_2",
+        "faultClass": "INPUT_VALIDATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 10,
           "removed": [
@@ -315,6 +348,10 @@
         "readOnly": false,
         "hidden": false
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "SELECTIVE_NON_STUBBED_INTERACTION"
     ]
   },
   {
@@ -328,7 +365,7 @@
     "targetStack": "Java 21 LTS, Mockito 5, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Захват и инспекция сложных объектов-аргументов через Mockito ArgumentCaptor.",
-    "instructionsMarkdown": "### 🎯 Учебная цель\nИногда мок вызывается с объектом (DTO / Record), который создается динамически внутри сервиса.\nЧтобы проверить правильность заполнения его полей, используют **ArgumentCaptor**.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `OrderDispatcherTest.java`:\n1. **Mutant 1 (CorruptedPayload):** Передача суммы 0.0 вместо реальной суммы заказа в Event.\n2. **Mutant 2 (WrongRoutingKey):** Подмена ключа маршрутизации события.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\nИногда мок вызывается с объектом (DTO / Record), который создается динамически внутри сервиса.\nЧтобы проверить правильность заполнения его полей, используют **ArgumentCaptor**.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `OrderDispatcherTest.java`:\n1. **Mutant 1 (CorruptedPayload):** Передача суммы 0.0 вместо реальной суммы заказа в Event.\n2. **Mutant 2 (WrongRoutingKey):** Подмена ключа маршрутизации события.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / Mockito / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: захватывайте реальный опубликованный payload через `ArgumentCaptor` и проверяйте каждое наблюдаемое поле события (`orderId`, `amount`, `routingKey`), чтобы искажение любого из них доходило до AssertionError.\n- Test-double discipline: мокайте только внешний интерфейс-коллаборатор `EventBus`, а реальный `OrderDispatcher` и value-объект `OrderEvent` используйте без моков.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, `ArgumentCaptor` + `isEqualByComparingTo` для денежной суммы; без `Thread.sleep`, незасеянной случайности и зависимости от системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/OrderEvent.java",
@@ -360,8 +397,12 @@
         "id": "mutant_prim_05_zero_amount",
         "name": "CorruptedPayloadMutator",
         "description": "Передача BigDecimal.ZERO вместо фактической суммы",
+        "mutatorType": "CorruptedPayloadMutator",
         "file": "src/main/java/com/curriculum/primitives/OrderDispatcher.java",
         "line": 14,
+        "riprStage": "RIPR_3",
+        "faultClass": "ARGUMENT_CORRUPTION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 13,
           "removed": [
@@ -377,8 +418,12 @@
         "id": "mutant_prim_05_wrong_route",
         "name": "RoutingKeyMutator",
         "description": "Подмена routingKey на orders.default",
+        "mutatorType": "RoutingKeyMutator",
         "file": "src/main/java/com/curriculum/primitives/OrderDispatcher.java",
         "line": 13,
+        "riprStage": "RIPR_3",
+        "faultClass": "ROUTING_KEY_CORRUPTION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 12,
           "removed": [
@@ -400,7 +445,8 @@
         "readOnly": false,
         "hidden": false
       }
-    ]
+    ],
+    "gradingContract": "semantic_v2"
   },
   {
     "id": "kata_prim_06_time_virtualization",
@@ -413,7 +459,7 @@
     "targetStack": "Java 21 LTS, java.time.Clock, AssertJ",
     "timeLimitMinutes": 20,
     "shortDescription": "Инъекция Clock вместо System.currentTimeMillis() для детерминированных тестов за 0 мс.",
-    "instructionsMarkdown": "### 🎯 Учебная цель\n**Хард-инвариант платформы:** Никогда не используйте `Instant.now()` или `Thread.sleep()`!\nИнъекция `java.time.Clock` позволяет мгновенно перемещать время в тестах вперед или назад через `Clock.fixed(...)`.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `SessionTokenServiceTest.java`:\n1. **Mutant 1 (ConditionalsBoundary):** Токен считается просроченным в момент экспирации (замена `isAfter` на `isBefore`).\n2. **Mutant 2 (DurationShift):** Использование времени жизни 5 минут вместо 15.",
+    "instructionsMarkdown": "### 🎯 Учебная цель\n**Хард-инвариант платформы:** Никогда не используйте `Instant.now()` или `Thread.sleep()`!\nИнъекция `java.time.Clock` позволяет мгновенно перемещать время в тестах вперед или назад через `Clock.fixed(...)`.\n\n### 🧪 Ваша задача:\nУничтожьте 2 мутантов в `SessionTokenServiceTest.java`:\n1. **Mutant 1 (ConditionalsBoundary):** Токен считается просроченным в момент экспирации (замена `isAfter` на `isBefore`).\n2. **Mutant 2 (DurationShift):** Использование времени жизни 5 минут вместо 15.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: инъекция `java.time.Clock` даёт детерминированную Reachability → Infection → Propagation; проверяйте обе стороны границы TTL и точное значение TTL, чтобы инверсия сравнения и сдвиг длительности доходили до AssertionError.\n- Test-double discipline: используйте реальный `SessionTokenService` и детерминированный `Clock.fixed(...)`; не подменяйте value-объекты (`Instant`, `Duration`) моками и не вызывайте системные часы.\n- Maintainability & determinism: AAA, один Act на тест, описательные имена, точные `Instant`/`Clock.fixed` без `Thread.sleep` и зависимости от системных часов; проверяйте наблюдаемый контракт `isTokenExpired`.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/curriculum/primitives/SessionTokenService.java",
@@ -433,8 +479,12 @@
         "id": "mutant_prim_06_inverted_time",
         "name": "InvertedTimeComparisonMutator",
         "description": "Замена isAfter на isBefore в проверке экспирации",
+        "mutatorType": "InvertedTimeComparisonMutator",
         "file": "src/main/java/com/curriculum/primitives/SessionTokenService.java",
         "line": 17,
+        "riprStage": "RIPR_2",
+        "faultClass": "TIME_COMPARISON_INVERSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 17,
           "removed": [
@@ -450,8 +500,12 @@
         "id": "mutant_prim_06_short_ttl",
         "name": "DurationShiftMutator",
         "description": "Уменьшение TTL до 5 минут",
+        "mutatorType": "DurationShiftMutator",
         "file": "src/main/java/com/curriculum/primitives/SessionTokenService.java",
         "line": 8,
+        "riprStage": "RIPR_2",
+        "faultClass": "DURATION_SHIFT",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 7,
           "removed": [
@@ -473,6 +527,7 @@
         "readOnly": false,
         "hidden": false
       }
-    ]
+    ],
+    "gradingContract": "semantic_v2"
   }
 ]
