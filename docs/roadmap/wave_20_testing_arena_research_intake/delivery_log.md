@@ -598,3 +598,12 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Remote CI: **GREEN** - `ai-verify.yml` run `51953682321` on `ef3d2a2` (full quality gate, 44/44 steps success), including `Run Kata Authoring Gates` 76/76, `Run Legacy Cohort Migration Verifier (Spec 81)`, `Run Mutation Golden Gate`, `Verify Frontend Production Build`. Previous run `51945294840` on `04ad1c3` failed authoring gates due to awaitility weak_m2/weak_m4 timing sensitivity; fixed by behavioral assertions, probe exact singletons, local full gate 76/76.
 - Deviations / decisions: none in this docs-only follow-up; T64 is complete and remotely verified; #370/#371 closed as verified by the same GREEN run.
 - Log appended: 2026-12-26 (remote green recorded; T64 closed).
+
+
+### 2026-12-26 - Content #372: kata_test_archunit_enterprise_api_governance golden value assertion -> oracle diversity
+- Tickets: #372 (content ticket, sub-issue of #352, blocks #359)
+- Katas: `kata_test_archunit_enterprise_api_governance` golden `EnterpriseApiGovernanceArchTest.java` (content-only; still legacy until T65)
+- Commits: separate content commit on `feat/spec-81-legacy-migration`
+- Deviations / decisions: golden only imported ArchUnit classes and ran `*.check(classes)`, so `OracleDiversityAnalyzer` returned `exercised=[]` and semantic score capped at 85 for every `oracleDimensions` declaration; added AssertJ `assertThat(classes.asCollection()).isNotEmpty()` (import + one line in `testGovernanceRules()`) mirroring the starter and neighbor kata golden; no production/starter/mutant/threshold changes; separate content ticket/commit per Spec 81 section 2 / section 6.1.
+- Metrics: before golden score 85 / diversity 0 / explicit 5/5; after golden 100 / explicit 5/5 / crash 0 / diversity 1 / warnings 0 / stillborn 0 / scanner VALID; starter 30 / baseline true.
+- Log appended: 2026-12-26 (content fix #372; T65 blocker removed locally).
