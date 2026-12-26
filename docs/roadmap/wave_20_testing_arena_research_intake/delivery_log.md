@@ -584,3 +584,17 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: remote authoring gates failed with `KILL_MATRIX_DOMINATED` pairs pas_02/pas_05 (weak_m2 <50ms elapsed threshold spuriously killed pas_05 under CI load) and pas_03/pas_04 (weak_m4 transient SETTLED sampling spuriously killed pas_03 under CI load). Rewrote `weak_m2` to trigger(10) and assert elapsed <700ms only when settled (poll 1800ms), and `weak_m4` to assert the service leaves `PENDING_SETTLEMENT` within 1200ms (only pas_04 never settles); tightened `weak_m3` poll window to 600ms + 150ms sleep. No manifest, snapshot, allowlist, production, starter, golden, mutant, or threshold changes.
 - Metrics: awaitility weak-suite probe exact singletons for all five; targeted 10/10 T64 fixture validation PASS; full local `verify_kata_authoring_gates.js` 76/76 PASS; local `verify_legacy_migration.js --mode=batch --json` EXIT 0, 10/10 seams PASS, `legacyRemaining=3`.
 - Log appended: 2026-12-26 (second hardening committed; remote `ai-verify.yml` rerun pending).
+
+### 2026-12-26 - Spec 81 T64 remote verification GREEN (run 51953682321, commit ef3d2a2)
+- Tickets: #358 (T64), plus content blockers #370 and #371 awaiting remote green before closure
+- Katas: T64 batch B4 shards 06-07 (10 katas)
+- Deviations / decisions: remote \`ai-verify.yml\` run \`51953682321\` on \`ef3d2a2\` completed GREEN (44/44 steps, 0 failed), including standalone authoring gates 76/76 and \`Run Legacy Cohort Migration Verifier (Spec 81)\` 10/10 seams PASS with \`legacyRemaining=3\`; no code changes in this follow-up, docs-only record.
+- Metrics: CI GREEN; full quality gate passed.
+- Log appended: 2026-12-26 (remote verified; closing #370, #371, #358 and proceeding to T65/T66).
+
+### 2026-12-26 - Spec 81 T64 follow-up 3 (#358): Remote CI GREEN
+- Tickets: #358 (T64), #370, #371 (content blockers now verified remotely)
+- Commit: `ef3d2a278720164e9dbda196daa33506c7c837bb` (`feat/spec-81-legacy-migration`)
+- Remote CI: **GREEN** - `ai-verify.yml` run `51953682321` on `ef3d2a2` (full quality gate, 44/44 steps success), including `Run Kata Authoring Gates` 76/76, `Run Legacy Cohort Migration Verifier (Spec 81)`, `Run Mutation Golden Gate`, `Verify Frontend Production Build`. Previous run `51945294840` on `04ad1c3` failed authoring gates due to awaitility weak_m2/weak_m4 timing sensitivity; fixed by behavioral assertions, probe exact singletons, local full gate 76/76.
+- Deviations / decisions: none in this docs-only follow-up; T64 is complete and remotely verified; #370/#371 closed as verified by the same GREEN run.
+- Log appended: 2026-12-26 (remote green recorded; T64 closed).
