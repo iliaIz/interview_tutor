@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, JUnit 5",
     "timeLimitMinutes": 40,
     "shortDescription": "Тестирование графа переходов состояний заказа: CREATED -> PAID -> SHIPPED -> DELIVERED с терминальными состояниями.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **OrderStateMachine** управляет жизненным циклом заказа:\n- Допустимые переходы:\n  - `CREATED` $\\to$ `PAID` или `CANCELLED`\n  - `PAID` $\\to$ `SHIPPED` или `CANCELLED`\n  - `SHIPPED` $\\to$ `DELIVERED` (после отгрузки отмена заказа строго запрещена!)\n  - `DELIVERED` и `CANCELLED` — терминальные состояния.\n  - Любой другой переход обязан выбрасывать `IllegalStateException`.\n\n### 🧪 Ваша цель\nНапишите тесты в `OrderStateMachineTest.java`, уничтожающие всех 4 мутантов (порог прохождения: **75%**):\n1. **CancelAfterShippedMutator:** разрешает отмену после отгрузки.\n2. **BackwardsTransitionMutator:** разрешает обратный переход `PAID` $\\to$ `CREATED`.\n3. **DeliveredPermitsTransitionMutator:** разрешает переходы из финального `DELIVERED`.\n4. **CancelledPermitsTransitionMutator:** разрешает переходы из терминального `CANCELLED`.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **OrderStateMachine** управляет жизненным циклом заказа:\n- Допустимые переходы:\n  - `CREATED` $\\to$ `PAID` или `CANCELLED`\n  - `PAID` $\\to$ `SHIPPED` или `CANCELLED`\n  - `SHIPPED` $\\to$ `DELIVERED` (после отгрузки отмена заказа строго запрещена!)\n  - `DELIVERED` и `CANCELLED` — терминальные состояния.\n  - Любой другой переход обязан выбрасывать `IllegalStateException`.\n\n### 🧪 Ваша цель\nНапишите тесты в `OrderStateMachineTest.java`, уничтожающие всех 4 мутантов (порог прохождения: **75%**):\n1. **CancelAfterShippedMutator:** разрешает отмену после отгрузки.\n2. **BackwardsTransitionMutator:** разрешает обратный переход `PAID` $\\to$ `CREATED`.\n3. **DeliveredPermitsTransitionMutator:** разрешает переходы из финального `DELIVERED`.\n4. **CancelledPermitsTransitionMutator:** разрешает переходы из терминального `CANCELLED`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте полный жизненный цикл заказа (`CREATED -> PAID -> SHIPPED -> DELIVERED`, `CANCELLED` только из разрешённых состояний): запрет отмены после отгрузки, запрет обратных переходов и запрет переходов из терминальных состояний; нарушение должно доходить до `AssertionError` или `IllegalStateException`.\n- Test-double discipline: тестируйте реальный `OrderStateMachine` и enum `OrderStatus`; не мокайте CUT и состояния.\n- Maintainability & determinism: AAA, один Act на тест, `assertThatThrownBy(...).isInstanceOf(IllegalStateException.class)` для запретов и точные проверки `getStatus()`; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "curriculumOrder": 28,
     "requiredMutationScore": 75,
     "workspaceFiles": [
@@ -38,8 +38,12 @@
       {
         "id": "mutant_sm_01_cancel_after_shipped",
         "name": "CancelAfterShippedMutator",
+        "mutatorType": "ShipAfterShippedCancelMutator",
         "file": "src/main/java/com/assessment/statemachine/OrderStateMachine.java",
         "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 21,
           "removed": [
@@ -54,8 +58,12 @@
       {
         "id": "mutant_sm_02_backwards_transition",
         "name": "BackwardsTransitionMutator",
+        "mutatorType": "BackwardTransitionMutator",
         "file": "src/main/java/com/assessment/statemachine/OrderStateMachine.java",
         "line": 17,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 16,
           "removed": [
@@ -70,8 +78,12 @@
       {
         "id": "mutant_sm_03_delivered_permits",
         "name": "DeliveredPermitsTransitionMutator",
+        "mutatorType": "DeliveredPermitsTransitionMutator",
         "file": "src/main/java/com/assessment/statemachine/OrderStateMachine.java",
         "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 26,
           "removed": [],
@@ -87,8 +99,12 @@
       {
         "id": "mutant_sm_04_cancelled_permits",
         "name": "CancelledPermitsTransitionMutator",
+        "mutatorType": "CancelledPermitsTransitionMutator",
         "file": "src/main/java/com/assessment/statemachine/OrderStateMachine.java",
         "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 26,
           "removed": [],
@@ -110,6 +126,11 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "TYPED_NEGATIVE_EXCEPTION"
     ]
   },
   {
@@ -123,7 +144,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, ConcurrentHashMap",
     "timeLimitMinutes": 45,
     "shortDescription": "Тестирование защиты от двойного списания по ключу идемпотентности при повторных запросах.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **IdempotentAccountService** гарантирует идемпотентность финансовых транзакций:\n- Каждый запрос сопровождается уникальным `idempotencyKey`.\n- Если запрос с таким ключом уже был обработан, сервис обязан вернуть сохраненный результат первичного списания без повторного изменения баланса.\n- Если транзакция падает из-за недостатка средств, запись об успешной транзакции не должна сохраняться.\n\n### 🧪 Ваша цель\nВ файле `IdempotentAccountServiceTest.java` напишите тесты, убивающие всех 4 мутантов (порог прохождения: **80%**):\n1. **IgnoreKeyMutator:** игнорирование проверки ключа (повторное списание).\n2. **SaveOnFailureMutator:** сохранение ключа даже при падении из-за нехватки баланса.\n3. **DoubleDebitMathMutator:** списание двойной суммы.\n4. **NegativeBalanceAllowedMutator:** разрешение ухода в отрицательный баланс.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **IdempotentAccountService** гарантирует идемпотентность финансовых транзакций:\n- Каждый запрос сопровождается уникальным `idempotencyKey`.\n- Если запрос с таким ключом уже был обработан, сервис обязан вернуть сохраненный результат первичного списания без повторного изменения баланса.\n- Если транзакция падает из-за недостатка средств, запись об успешной транзакции не должна сохраняться.\n\n### 🧪 Ваша цель\nВ файле `IdempotentAccountServiceTest.java` напишите тесты, убивающие всех 4 мутантов (порог прохождения: **80%**):\n1. **IgnoreKeyMutator:** игнорирование проверки ключа (повторное списание).\n2. **SaveOnFailureMutator:** сохранение ключа даже при падении из-за нехватки баланса.\n3. **DoubleDebitMathMutator:** списание двойной суммы.\n4. **NegativeBalanceAllowedMutator:** разрешение ухода в отрицательный баланс.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте повторный `debit` с тем же ключом (возврат сохранённого результата без повторного списания), сохранение результата только после успеха, точную арифметику `BigDecimal` и отказ при недостатке средств; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: тестируйте реальный `IdempotentAccountService` и value-объекты `AccountResponse`/`BigDecimal`; не мокайте CUT.\n- Maintainability & determinism: AAA, один Act на тест, сравнения денег через `isEqualByComparingTo`, явные сценарии успеха/отказа; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "curriculumOrder": 29,
     "requiredMutationScore": 80,
     "workspaceFiles": [
@@ -151,8 +172,12 @@
       {
         "id": "mutant_idemp_01_ignore_key",
         "name": "IgnoreKeyMutator",
+        "mutatorType": "IgnoreIdempotencyKeyMutator",
         "file": "src/main/java/com/assessment/idempotent/IdempotentAccountService.java",
         "line": 17,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 16,
           "removed": [
@@ -168,8 +193,12 @@
       {
         "id": "mutant_idemp_02_save_on_failure",
         "name": "SaveOnFailureMutator",
+        "mutatorType": "SaveFailedOperationMutator",
         "file": "src/main/java/com/assessment/idempotent/IdempotentAccountService.java",
         "line": 23,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_POLLUTION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 22,
           "removed": [
@@ -186,8 +215,12 @@
       {
         "id": "mutant_idemp_03_double_debit",
         "name": "DoubleDebitMathMutator",
+        "mutatorType": "DoubleDebitMutator",
         "file": "src/main/java/com/assessment/idempotent/IdempotentAccountService.java",
         "line": 26,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 25,
           "removed": [
@@ -202,8 +235,12 @@
       {
         "id": "mutant_idemp_04_negative_balance",
         "name": "NegativeBalanceAllowedMutator",
+        "mutatorType": "NegativeBalanceAllowedMutator",
         "file": "src/main/java/com/assessment/idempotent/IdempotentAccountService.java",
         "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 21,
           "removed": [
@@ -225,6 +262,10 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -238,7 +279,7 @@
     "targetStack": "Java 21 LTS, JUnit 5, java.time.Clock",
     "timeLimitMinutes": 45,
     "shortDescription": "Тестирование автомата состояний Circuit Breaker: CLOSED -> OPEN -> HALF_OPEN -> CLOSED на скользящем окне из 10 вызовов.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nКомпонент **SimpleCircuitBreaker** защищает микросервисную систему от каскадных сбоев:\n- Начальное состояние: `CLOSED` (все запросы разрешены).\n- Исходы последних **10 вызовов** хранятся в кольцевом окне. Если число сбоев в окне строго больше **5**, автомат переходит в `OPEN`.\n- В состоянии `OPEN` все входящие запросы немедленно отклоняются (`allowExecution() == false`) без вызова нижележащего сервиса.\n- По истечении `openTimeout` (время берется из инжектированного `java.time.Clock`) автомат переходит в `HALF_OPEN`.\n- Успех в `HALF_OPEN` возвращает автомат в `CLOSED` и очищает окно; сбой в `HALF_OPEN` снова переводит в `OPEN`.\n\n### 🧪 Ваша цель\nВ файле `SimpleCircuitBreakerTest.java` напишите тесты, убивающие всех 5 мутантов (порог прохождения: **85%**):\n1. **ThresholdBoundaryMutator:** порог сбоев сдвинут с 5 на 6.\n2. **OpenPermitsExecutionMutator:** в состоянии `OPEN` вызовы ошибочно пропускаются.\n3. **HalfOpenNeverResetsMutator:** при успехе в `HALF_OPEN` автомат не сбрасывается в `CLOSED`.\n4. **InitialStateOpenMutator:** начальное состояние ошибочно установлено в `OPEN`.\n5. **RingWindowNoEvictionMutator:** успешные вызовы не вытесняют старые сбои из кольцевого окна.\n\n> 💡 Для проверки таймаута используйте собственные `Clock`-реализации (`Clock.fixed`, либо изменяемые часы в тесте).",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nКомпонент **SimpleCircuitBreaker** защищает микросервисную систему от каскадных сбоев:\n- Начальное состояние: `CLOSED` (все запросы разрешены).\n- Исходы последних **10 вызовов** хранятся в кольцевом окне. Если число сбоев в окне строго больше **5**, автомат переходит в `OPEN`.\n- В состоянии `OPEN` все входящие запросы немедленно отклоняются (`allowExecution() == false`) без вызова нижележащего сервиса.\n- По истечении `openTimeout` (время берется из инжектированного `java.time.Clock`) автомат переходит в `HALF_OPEN`.\n- Успех в `HALF_OPEN` возвращает автомат в `CLOSED` и очищает окно; сбой в `HALF_OPEN` снова переводит в `OPEN`.\n\n### 🧪 Ваша цель\nВ файле `SimpleCircuitBreakerTest.java` напишите тесты, убивающие всех 5 мутантов (порог прохождения: **85%**):\n1. **ThresholdBoundaryMutator:** порог сбоев сдвинут с 5 на 6.\n2. **OpenPermitsExecutionMutator:** в состоянии `OPEN` вызовы ошибочно пропускаются.\n3. **HalfOpenNeverResetsMutator:** при успехе в `HALF_OPEN` автомат не сбрасывается в `CLOSED`.\n4. **InitialStateOpenMutator:** начальное состояние ошибочно установлено в `OPEN`.\n5. **RingWindowNoEvictionMutator:** успешные вызовы не вытесняют старые сбои из кольцевого окна.\n\n> 💡 Для проверки таймаута используйте собственные `Clock`-реализации (`Clock.fixed`, либо изменяемые часы в тесте).\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте переходы `CLOSED -> OPEN -> HALF_OPEN -> CLOSED`, точную границу порога отказов, пропуск вызовов в `OPEN`, сброс после успешного пробного вызова и вытеснение старых отказов окном; любое нарушение должно доходить до `AssertionError`.\n- Test-double discipline: используйте реальный `SimpleCircuitBreaker` с детерминированными `Clock.fixed`/изменяемыми часами; не мокайте CUT.\n- Maintainability & determinism: AAA, фиксированные `Instant` и `Clock`, явные последовательности `recordFailure`/`recordSuccess` и проверки `getState()`/`allowExecution()`; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "curriculumOrder": 30,
     "requiredMutationScore": 85,
     "workspaceFiles": [
@@ -266,8 +307,12 @@
       {
         "id": "mutant_cb_01_threshold_boundary",
         "name": "ThresholdBoundaryMutator",
+        "mutatorType": "ThresholdBoundaryMutator",
         "file": "src/main/java/com/assessment/resilience/SimpleCircuitBreaker.java",
         "line": 9,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 8,
           "removed": [
@@ -282,8 +327,12 @@
       {
         "id": "mutant_cb_02_open_permits",
         "name": "OpenPermitsExecutionMutator",
+        "mutatorType": "OpenPermitsExecutionMutator",
         "file": "src/main/java/com/assessment/resilience/SimpleCircuitBreaker.java",
         "line": 28,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONDITION_INVERSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 27,
           "removed": [
@@ -301,8 +350,12 @@
       {
         "id": "mutant_cb_03_half_open_never_resets",
         "name": "HalfOpenNeverResetsMutator",
+        "mutatorType": "HalfOpenNeverResetsMutator",
         "file": "src/main/java/com/assessment/resilience/SimpleCircuitBreaker.java",
         "line": 39,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 38,
           "removed": [
@@ -315,8 +368,12 @@
       {
         "id": "mutant_cb_04_initial_open",
         "name": "InitialStateOpenMutator",
+        "mutatorType": "InitialStateOpenMutator",
         "file": "src/main/java/com/assessment/resilience/SimpleCircuitBreaker.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONSTANT_REPLACEMENT",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 14,
           "removed": [
@@ -331,8 +388,12 @@
       {
         "id": "mutant_cb_05_ring_window_no_eviction",
         "name": "RingWindowNoEvictionMutator",
+        "mutatorType": "RingWindowNoEvictionMutator",
         "file": "src/main/java/com/assessment/resilience/SimpleCircuitBreaker.java",
         "line": 64,
+        "riprStage": "RIPR_2",
+        "faultClass": "WINDOW_EVICTION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 63,
           "removed": [
@@ -353,6 +414,10 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
     ]
   },
   {
@@ -366,7 +431,7 @@
     "targetStack": "Java 21 LTS, AtomicReference, Duration",
     "timeLimitMinutes": 45,
     "shortDescription": "Потокобезопасный конечный автомат лимитера на AtomicReference: Allowed -> Throttled -> Rejected со сбросом окна.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **SlidingWindowRateLimiter** реализует неблокирующий конечный автомат на `AtomicReference.updateAndGet()`:\n- Запечатанные состояния: `AllowedState`, `ThrottledState`, `RejectedState`.\n- Базовый лимит $Q$, буфер всплеска $B$.\n- Запросы $k \\le Q$ остаются в `AllowedState`, уменьшая `remainingQuota`.\n- Запросы $Q < k \\le Q + B$ переводят автомат в `ThrottledState` с линейным бэкоффом.\n- Запросы $k > Q + B$ переводят автомат в `RejectedState` с ростом счетчика и расчетом `retryAfter`.\n- При истечении окна скольжения $\\Delta t \\ge \\text{windowDuration}$ автомат сбрасывает лимиты и начинает окно заново.\n- Время строго монотонно: запрос «из прошлого» обязан бросать `IllegalArgumentException`.\n\n### 🧪 Ваша цель\nВ `SlidingWindowRateLimiterTest.java` протестируйте переходы автомата, уничтожив всех 5 мутантов (порог прохождения: **85%**):\n1. **WindowBoundaryConditionMutator:** $\\ge 0$ заменено на $> 0$ на миллисекундной границе сброса окна.\n2. **BurstCapacityThresholdMutator:** $\\le Q+B$ заменено на $< Q+B$ в буфере всплеска.\n3. **RejectedCounterMathMutator:** `+ 1` заменено на `+ 0` при подсчете попыток в `RejectedState`.\n4. **MonotonicViolationOmissionMutator:** удалена проверка монотонности времени.\n5. **RemainingQuotaMathMutator:** вычитание заменено на сложение при расчете `remainingQuota`.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **SlidingWindowRateLimiter** реализует неблокирующий конечный автомат на `AtomicReference.updateAndGet()`:\n- Запечатанные состояния: `AllowedState`, `ThrottledState`, `RejectedState`.\n- Базовый лимит $Q$, буфер всплеска $B$.\n- Запросы $k \\le Q$ остаются в `AllowedState`, уменьшая `remainingQuota`.\n- Запросы $Q < k \\le Q + B$ переводят автомат в `ThrottledState` с линейным бэкоффом.\n- Запросы $k > Q + B$ переводят автомат в `RejectedState` с ростом счетчика и расчетом `retryAfter`.\n- При истечении окна скольжения $\\Delta t \\ge \\text{windowDuration}$ автомат сбрасывает лимиты и начинает окно заново.\n- Время строго монотонно: запрос «из прошлого» обязан бросать `IllegalArgumentException`.\n\n### 🧪 Ваша цель\nВ `SlidingWindowRateLimiterTest.java` протестируйте переходы автомата, уничтожив всех 5 мутантов (порог прохождения: **85%**):\n1. **WindowBoundaryConditionMutator:** $\\ge 0$ заменено на $> 0$ на миллисекундной границе сброса окна.\n2. **BurstCapacityThresholdMutator:** $\\le Q+B$ заменено на $< Q+B$ в буфере всплеска.\n3. **RejectedCounterMathMutator:** `+ 1` заменено на `+ 0` при подсчете попыток в `RejectedState`.\n4. **MonotonicViolationOmissionMutator:** удалена проверка монотонности времени.\n5. **RemainingQuotaMathMutator:** вычитание заменено на сложение при расчете `remainingQuota`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте скользящее окно на точной границе, исчерпание базовой квоты и переход в `ThrottledState`/`RejectedState`, инкремент счётчика и корректный `remainingQuota`; отклонение от контракта должно доходить до `AssertionError` или типизированного исключения.\n- Test-double discipline: тестируйте реальный `SlidingWindowRateLimiter` и value-состояния `RateLimiterState`; не мокайте CUT.\n- Maintainability & determinism: AAA, детерминированные `Instant`/`Duration`, явные последовательности `evaluate` и точные проверки состояния и счётчика; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "curriculumOrder": 31,
     "requiredMutationScore": 85,
     "workspaceFiles": [
@@ -388,8 +453,12 @@
       {
         "id": "mutant_swr_01_window_boundary",
         "name": "WindowBoundaryConditionMutator",
+        "mutatorType": "WindowBoundaryMutator",
         "file": "src/main/java/com/distributed/ratelimiter/SlidingWindowRateLimiter.java",
         "line": 69,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 68,
           "removed": [
@@ -404,8 +473,12 @@
       {
         "id": "mutant_swr_02_burst_threshold",
         "name": "BurstCapacityThresholdMutator",
+        "mutatorType": "BurstThresholdMutator",
         "file": "src/main/java/com/distributed/ratelimiter/SlidingWindowRateLimiter.java",
         "line": 90,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 89,
           "removed": [
@@ -420,8 +493,12 @@
       {
         "id": "mutant_swr_03_rejected_counter",
         "name": "RejectedCounterMathMutator",
+        "mutatorType": "RejectedCounterOmissionMutator",
         "file": "src/main/java/com/distributed/ratelimiter/SlidingWindowRateLimiter.java",
         "line": 100,
+        "riprStage": "RIPR_2",
+        "faultClass": "COUNTER_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 99,
           "removed": [
@@ -436,8 +513,12 @@
       {
         "id": "mutant_swr_04_monotonic_violation",
         "name": "MonotonicViolationOmissionMutator",
+        "mutatorType": "MonotonicViolationMutator",
         "file": "src/main/java/com/distributed/ratelimiter/SlidingWindowRateLimiter.java",
         "line": 56,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 55,
           "removed": [
@@ -453,8 +534,12 @@
       {
         "id": "mutant_swr_05_remaining_quota_math",
         "name": "RemainingQuotaMathMutator",
+        "mutatorType": "RemainingQuotaMathMutator",
         "file": "src/main/java/com/distributed/ratelimiter/SlidingWindowRateLimiter.java",
         "line": 78,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 77,
           "removed": [
@@ -475,6 +560,11 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
     ]
   },
   {
@@ -488,7 +578,7 @@
     "targetStack": "Java 21 LTS, Mockito 5 InOrder, Deque",
     "timeLimitMinutes": 45,
     "shortDescription": "Тестирование отката распределенной транзакции в строгом LIFO-порядке с гарантией идемпотентности.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nОркестратор распределенной саги оформления заказа **OrderSagaOrchestrator** выполняет цепочку шагов:\n1. Авторизация платежа (`PaymentService.authorize`) $\\to$ `PaymentAuthorizedState`\n2. Резервирование товаров (`InventoryService.reserve`) $\\to$ `InventoryReservedState`\n3. Бронирование доставки (`ShipmentService.book`) $\\to$ `ShipmentBookedState`\n4. Завершение саги $\\to$ `Completed`\n\n**Инварианты компенсации (Rollback):**\n- При сбое на любом шаге сага откатывает успешно выполненные шаги в **строго обратном порядке (LIFO)**.\n- Каждый шаг компенсации снабжен детерминированным ключом идемпотентности (`orderId:compensate:step`).\n- Если один из шагов компенсации бросает ошибку, оркестратор обязан подавить её и **не прекращать откат остальных сервисов** (`CompensationFailedState`).\n- Успешный откат завершается состоянием `CancelledWithCompensation`, а не `null`.\n\n### 🧪 Ваша цель\nВ `OrderSagaOrchestratorTest.java` протестируйте сценарии саги, уничтожив всех 5 мутантов (порог прохождения: **85%**):\n1. **FifoCompensationOrderMutator:** порядок отката изменен с LIFO на FIFO.\n2. **OmitPaymentCompensationMutator:** пропуск отката платежа.\n3. **IdempotencyCheckNegateMutator:** повторный вызов уже скомпенсированного сервиса.\n4. **AbandonCompensationsOnErrorMutator:** прекращение отката остальных систем при ошибке в одной из них.\n5. **TerminalCancelledStateOmissionMutator:** возврат `null` вместо `CancelledWithCompensation`.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nОркестратор распределенной саги оформления заказа **OrderSagaOrchestrator** выполняет цепочку шагов:\n1. Авторизация платежа (`PaymentService.authorize`) $\\to$ `PaymentAuthorizedState`\n2. Резервирование товаров (`InventoryService.reserve`) $\\to$ `InventoryReservedState`\n3. Бронирование доставки (`ShipmentService.book`) $\\to$ `ShipmentBookedState`\n4. Завершение саги $\\to$ `Completed`\n\n**Инварианты компенсации (Rollback):**\n- При сбое на любом шаге сага откатывает успешно выполненные шаги в **строго обратном порядке (LIFO)**.\n- Каждый шаг компенсации снабжен детерминированным ключом идемпотентности (`orderId:compensate:step`).\n- Если один из шагов компенсации бросает ошибку, оркестратор обязан подавить её и **не прекращать откат остальных сервисов** (`CompensationFailedState`).\n- Успешный откат завершается состоянием `CancelledWithCompensation`, а не `null`.\n\n### 🧪 Ваша цель\nВ `OrderSagaOrchestratorTest.java` протестируйте сценарии саги, уничтожив всех 5 мутантов (порог прохождения: **85%**):\n1. **FifoCompensationOrderMutator:** порядок отката изменен с LIFO на FIFO.\n2. **OmitPaymentCompensationMutator:** пропуск отката платежа.\n3. **IdempotencyCheckNegateMutator:** повторный вызов уже скомпенсированного сервиса.\n4. **AbandonCompensationsOnErrorMutator:** прекращение отката остальных систем при ошибке в одной из них.\n5. **TerminalCancelledStateOmissionMutator:** возврат `null` вместо `CancelledWithCompensation`.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте порядок компенсаций, идемпотентность шагов, обработку сбоя компенсации и форму итогового состояния (`CancelledWithCompensation`/`CompensationFailedState`), а также пропуск уже выполненного шага; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: используйте реальный `OrderSagaOrchestrator` с простыми стабами портов `PaymentService`/`InventoryService`/`ShipmentService`; не мокайте CUT и не подменяйте порядок.\n- Maintainability & determinism: AAA, один Act на тест, явные списки ключей компенсаций и проверки `containsExactly`/`hasSize`; без `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "curriculumOrder": 32,
     "requiredMutationScore": 85,
     "workspaceFiles": [
@@ -510,8 +600,12 @@
       {
         "id": "mutant_sgo_01_fifo_order",
         "name": "FifoCompensationOrderMutator",
+        "mutatorType": "FifoOrderNegateMutator",
         "file": "src/main/java/com/distributed/saga/OrderSagaOrchestrator.java",
         "line": 81,
+        "riprStage": "RIPR_2",
+        "faultClass": "ORDERING_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 80,
           "removed": [
@@ -526,8 +620,12 @@
       {
         "id": "mutant_sgo_02_omit_payment",
         "name": "OmitPaymentCompensationMutator",
+        "mutatorType": "PaymentCompensationOmissionMutator",
         "file": "src/main/java/com/distributed/saga/OrderSagaOrchestrator.java",
         "line": 82,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 81,
           "removed": [],
@@ -540,8 +638,12 @@
       {
         "id": "mutant_sgo_03_idempotency_negate",
         "name": "IdempotencyCheckNegateMutator",
+        "mutatorType": "IdempotencyNegateMutator",
         "file": "src/main/java/com/distributed/saga/OrderSagaOrchestrator.java",
         "line": 82,
+        "riprStage": "RIPR_2",
+        "faultClass": "IDEMPOTENCY_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 81,
           "removed": [
@@ -554,8 +656,12 @@
       {
         "id": "mutant_sgo_04_abandon_on_error",
         "name": "AbandonCompensationsOnErrorMutator",
+        "mutatorType": "AbandonOnCompensationErrorMutator",
         "file": "src/main/java/com/distributed/saga/OrderSagaOrchestrator.java",
         "line": 90,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_ON_FAILURE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 89,
           "removed": [],
@@ -568,8 +674,12 @@
       {
         "id": "mutant_sgo_05_return_null",
         "name": "TerminalCancelledStateOmissionMutator",
+        "mutatorType": "CancelledStateOmissionMutator",
         "file": "src/main/java/com/distributed/saga/OrderSagaOrchestrator.java",
         "line": 96,
+        "riprStage": "RIPR_2",
+        "faultClass": "RETURN_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 95,
           "removed": [
@@ -590,6 +700,12 @@
         "hidden": false,
         "isMainEntryPoint": true
       }
+    ],
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT",
+      "SELECTIVE_NON_STUBBED_INTERACTION"
     ]
   }
 ]

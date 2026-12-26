@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "phase": "legacy_cohort_semantic_v2_migration",
-  "batch": "B3-shards-04-05",
+  "batch": "B4-shards-06-07",
   "allowedKataIds": [
-    "kata_test_financial_tx_validator",
-    "kata_test_combinatorial_pricing_discounts",
-    "kata_test_dynamic_rbac_matrix_testfactory",
-    "kata_test_banking_account_lifecycle_nested",
-    "kata_test_security_context_cleanup_extension",
-    "kata_test_strict_in_order_audit",
-    "kata_test_async_event_dto_captor",
-    "kata_test_spy_partial_mocking_var",
-    "kata_test_resilient_cascading_retry",
-    "kata_test_deterministic_time_mockstatic_uuid"
+    "kata_test_order_state_machine_dynamic",
+    "kata_test_idempotent_account_service",
+    "kata_test_resilience_circuit_breaker",
+    "kata_test_sliding_window_rate_limiter",
+    "kata_test_distributed_saga_orchestrator",
+    "kata_test_awaitility_polling_stability",
+    "kata_test_race_condition_ledger_transfer",
+    "kata_test_deadlock_provocation_ordered_locking",
+    "kata_test_virtual_thread_carrier_pinning",
+    "kata_test_lock_free_ringbuffer_contention"
   ],
   "allowedSnapshotChanges": {
     "catalog": [],
     "evaluation": [
-      "kata_test_financial_tx_validator",
-      "kata_test_combinatorial_pricing_discounts",
-      "kata_test_dynamic_rbac_matrix_testfactory",
-      "kata_test_banking_account_lifecycle_nested",
-      "kata_test_security_context_cleanup_extension",
-      "kata_test_strict_in_order_audit",
-      "kata_test_async_event_dto_captor",
-      "kata_test_spy_partial_mocking_var",
-      "kata_test_resilient_cascading_retry",
-      "kata_test_deterministic_time_mockstatic_uuid"
+      "kata_test_order_state_machine_dynamic",
+      "kata_test_idempotent_account_service",
+      "kata_test_resilience_circuit_breaker",
+      "kata_test_sliding_window_rate_limiter",
+      "kata_test_distributed_saga_orchestrator",
+      "kata_test_awaitility_polling_stability",
+      "kata_test_race_condition_ledger_transfer",
+      "kata_test_deadlock_provocation_ordered_locking",
+      "kata_test_virtual_thread_carrier_pinning",
+      "kata_test_lock_free_ringbuffer_contention"
     ]
   },
   "expiresWhenPhaseCloses": true

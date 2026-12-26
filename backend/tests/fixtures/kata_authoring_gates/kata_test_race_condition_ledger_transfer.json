@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_race_condition_ledger_transfer",
+  "fixtureId": "kata_test_race_condition_ledger_transfer",
+  "description": "Legacy L3 concurrency kata kata_test_race_condition_ledger_transfer at in_sandbox_now tier: golden proves atomic concurrent debits, conservation of transferred funds, overdraft rejection, recipient credit and lost-update prevention, killing all 5 LedgerAccount/LedgerTransferService mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter balance smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.CyclicBarrier;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    @DisplayName(\"Should conserve the ledger under 12 racing threads across 400 rounds\")\n    void shouldPreserveBalanceConservationUnderRace() throws Exception {\n        int threads = 12;\n        int roundsPerThread = 400;\n        long transferAmount = 100L;\n        long expectedTotal = (long) threads * roundsPerThread * transferAmount;\n\n        LedgerAccount from = new LedgerAccount(\"ACC-FROM\", expectedTotal);\n        LedgerAccount to = new LedgerAccount(\"ACC-TO\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n\n        ExecutorService executor = Executors.newFixedThreadPool(threads);\n        try {\n            CyclicBarrier barrier = new CyclicBarrier(threads);\n            CountDownLatch finish = new CountDownLatch(threads);\n            AtomicInteger successfulTransfers = new AtomicInteger();\n\n            for (int t = 0; t < threads; t++) {\n                executor.submit(() -> {\n                    try {\n                        barrier.await(2, TimeUnit.SECONDS);\n                        for (int r = 0; r < roundsPerThread; r++) {\n                            if (service.transfer(from, to, transferAmount)) {\n                                successfulTransfers.incrementAndGet();\n                            }\n                        }\n                    } catch (Exception ignored) {\n                    } finally {\n                        finish.countDown();\n                    }\n                });\n            }\n\n            assertThat(finish.await(5, TimeUnit.SECONDS)).isTrue();\n            assertThat(successfulTransfers.get()).isEqualTo(threads * roundsPerThread);\n            assertThat(from.getBalanceCents()).isZero();\n            assertThat(to.getBalanceCents()).isEqualTo(expectedTotal);\n            assertThat(from.getBalanceCents() + to.getBalanceCents()).isEqualTo(expectedTotal);\n        } finally {\n            executor.shutdownNow();\n            executor.awaitTermination(1, TimeUnit.SECONDS);\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should reject an overdraft without debiting the source account\")\n    void shouldRejectOverdraft() {\n        LedgerAccount poor = new LedgerAccount(\"ACC-POOR\", 100L);\n        LedgerAccount rich = new LedgerAccount(\"ACC-RICH\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n\n        assertThat(service.transfer(poor, rich, 150L)).isFalse();\n        assertThat(poor.getBalanceCents()).isEqualTo(100L);\n        assertThat(rich.getBalanceCents()).isZero();\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_lts_01_unsynced_debit",
+      "mutant_lts_02_conservation_violation",
+      "mutant_lts_03_overdraft_allowed",
+      "mutant_lts_04_partial_transfer",
+      "mutant_lts_05_lost_update"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.CyclicBarrier;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    @DisplayName(\"Should conserve the ledger under 12 racing threads across 400 rounds\")\n    void shouldPreserveBalanceConservationUnderRace() throws Exception {\n        int threads = 12;\n        int roundsPerThread = 400;\n        long transferAmount = 100L;\n        long expectedTotal = (long) threads * roundsPerThread * transferAmount;\n\n        LedgerAccount from = new LedgerAccount(\"ACC-FROM\", expectedTotal);\n        LedgerAccount to = new LedgerAccount(\"ACC-TO\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n\n        ExecutorService executor = Executors.newFixedThreadPool(threads);\n        try {\n            CyclicBarrier barrier = new CyclicBarrier(threads);\n            CountDownLatch finish = new CountDownLatch(threads);\n            AtomicInteger successfulTransfers = new AtomicInteger();\n\n            for (int t = 0; t < threads; t++) {\n                executor.submit(() -> {\n                    try {\n                        barrier.await(2, TimeUnit.SECONDS);\n                        for (int r = 0; r < roundsPerThread; r++) {\n                            if (service.transfer(from, to, transferAmount)) {\n                                successfulTransfers.incrementAndGet();\n                            }\n                        }\n                    } catch (Exception ignored) {\n                    } finally {\n                        finish.countDown();\n                    }\n                });\n            }\n\n            assertThat(finish.await(5, TimeUnit.SECONDS)).isTrue();\n            assertThat(successfulTransfers.get()).isEqualTo(threads * roundsPerThread);\n            assertThat(from.getBalanceCents()).isZero();\n            assertThat(to.getBalanceCents()).isEqualTo(expectedTotal);\n            assertThat(from.getBalanceCents() + to.getBalanceCents()).isEqualTo(expectedTotal);\n        } finally {\n            executor.shutdownNow();\n            executor.awaitTermination(1, TimeUnit.SECONDS);\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should reject an overdraft without debiting the source account\")\n    void shouldRejectOverdraft() {\n        LedgerAccount poor = new LedgerAccount(\"ACC-POOR\", 100L);\n        LedgerAccount rich = new LedgerAccount(\"ACC-RICH\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n\n        assertThat(service.transfer(poor, rich, 150L)).isFalse();\n        assertThat(poor.getBalanceCents()).isEqualTo(100L);\n        assertThat(rich.getBalanceCents()).isZero();\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_unsynced_debit",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    void weakUnsyncedDebit() throws Exception {\n        LedgerAccount account = new LedgerAccount(\"RACE-DEBIT\", 100_000L);\n        int threads = 8;\n        int perThread = 40;\n        ExecutorService executor = Executors.newFixedThreadPool(threads);\n        try {\n            CountDownLatch ready = new CountDownLatch(threads);\n            CountDownLatch go = new CountDownLatch(1);\n            CountDownLatch done = new CountDownLatch(threads);\n            for (int t = 0; t < threads; t++) {\n                executor.submit(() -> {\n                    ready.countDown();\n                    try {\n                        go.await();\n                        for (int i = 0; i < perThread; i++) account.debit(10L);\n                    } catch (InterruptedException ignored) {\n                        Thread.currentThread().interrupt();\n                    } finally {\n                        done.countDown();\n                    }\n                });\n            }\n            ready.await(2, TimeUnit.SECONDS);\n            go.countDown();\n            assertThat(done.await(5, TimeUnit.SECONDS)).isTrue();\n        } finally {\n            executor.shutdownNow();\n        }\n        assertThat(account.getBalanceCents()).isEqualTo(100_000L - (long) threads * perThread * 10L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_conservation_violation",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    void weakConservationViolation() {\n        LedgerAccount from = new LedgerAccount(\"FROM\", 100L);\n        LedgerAccount to = new LedgerAccount(\"TO\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n        service.transfer(from, to, 50L);\n        assertThat(to.getBalanceCents()).isLessThan(100L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_overdraft_allowed",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    void weakOverdraftAllowed() {\n        LedgerAccount account = new LedgerAccount(\"POOR\", 100L);\n        assertThat(account.debit(150L)).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_partial_transfer",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    void weakPartialTransfer() {\n        LedgerAccount from = new LedgerAccount(\"FROM\", 100L);\n        LedgerAccount to = new LedgerAccount(\"TO\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n        service.transfer(from, to, 50L);\n        assertThat(to.getBalanceCents()).isGreaterThan(0L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_lost_update",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicInteger;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    void weakLostUpdate() throws Exception {\n        ExecutorService executor = Executors.newFixedThreadPool(2);\n        try {\n            for (int round = 0; round < 12; round++) {\n                LedgerAccount account = new LedgerAccount(\"RACE-CREDIT-\" + round, 100L);\n                AtomicInteger ready = new AtomicInteger();\n                AtomicBoolean go = new AtomicBoolean(false);\n                CountDownLatch done = new CountDownLatch(2);\n                executor.submit(() -> {\n                    ready.incrementAndGet();\n                    while (!go.get()) Thread.onSpinWait();\n                    try { account.credit(50L); } finally { done.countDown(); }\n                });\n                executor.submit(() -> {\n                    ready.incrementAndGet();\n                    while (!go.get()) Thread.onSpinWait();\n                    try { account.debit(100L); } finally { done.countDown(); }\n                });\n                while (ready.get() < 2) Thread.onSpinWait();\n                go.set(true);\n                assertThat(done.await(2, TimeUnit.SECONDS)).isTrue();\n                assertThat(account.getBalanceCents()).isEqualTo(50L);\n            }\n        } finally {\n            executor.shutdownNow();\n        }\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/ledger/LedgerTransferServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.ledger;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass LedgerTransferServiceTest {\n\n    @Test\n    @DisplayName(\"Should transfer sequentially between two accounts\")\n    void shouldTransferSequentially() {\n        LedgerAccount from = new LedgerAccount(\"ACC-FROM\", 500L);\n        LedgerAccount to = new LedgerAccount(\"ACC-TO\", 0L);\n        LedgerTransferService service = new LedgerTransferService();\n\n        assertThat(service.transfer(from, to, 100L)).isTrue();\n\n        // TODO: замените smoke-проверку конкурентным сценарием с CyclicBarrier на 20 потоков,\n        //       законом сохранения баланса и проверкой отсутствия double-spending.\n        assertThat(from.getBalanceCents()).isGreaterThanOrEqualTo(0L);\n        assertThat(to.getBalanceCents()).isGreaterThanOrEqualTo(0L);\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_race_condition_ledger_transfer (shard 07) is distinct from other ledger katas: it isolates LedgerAccount concurrency and LedgerTransferService conservation."
+}

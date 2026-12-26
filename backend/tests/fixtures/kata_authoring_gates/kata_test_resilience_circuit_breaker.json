@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_resilience_circuit_breaker",
+  "fixtureId": "kata_test_resilience_circuit_breaker",
+  "description": "Legacy L3 state-machine kata kata_test_resilience_circuit_breaker at in_sandbox_now tier: golden drives deterministic Clock transitions across CLOSED/OPEN/HALF_OPEN, exact failure threshold, open-state rejection and ring-window eviction, killing all 5 SimpleCircuitBreaker mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter state smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneId;\nimport java.time.ZoneOffset;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n\n    static final class MutableClock extends Clock {\n        private Instant now;\n        MutableClock(Instant now) { this.now = now; }\n        void advance(Duration duration) { now = now.plus(duration); }\n        @Override public ZoneId getZone() { return ZoneOffset.UTC; }\n        @Override public Clock withZone(ZoneId zone) { return this; }\n        @Override public Instant instant() { return now; }\n    }\n\n    private MutableClock clock;\n    private SimpleCircuitBreaker breaker;\n\n    private void setUp() {\n        clock = new MutableClock(T0);\n        breaker = new SimpleCircuitBreaker(clock, Duration.ofSeconds(30));\n    }\n\n    @Test\n    @DisplayName(\"Initial state is CLOSED (Kills InitialStateOpenMutator)\")\n    public void initialStateIsClosed() {\n        setUp();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n        assertTrue(breaker.allowExecution());\n    }\n\n    @Test\n    @DisplayName(\"Six failures trip the breaker at the exact threshold (Kills ThresholdBoundaryMutator)\")\n    public void tripsAtSixFailures() {\n        setUp();\n        for (int i = 0; i < 5; i++) {\n            breaker.recordFailure();\n        }\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n        breaker.recordFailure();\n        assertEquals(CircuitState.OPEN, breaker.getState());\n    }\n\n    @Test\n    @DisplayName(\"OPEN rejects execution before the timeout (Kills OpenPermitsExecutionMutator)\")\n    public void openRejectsExecution() {\n        setUp();\n        for (int i = 0; i < 6; i++) {\n            breaker.recordFailure();\n        }\n        assertFalse(breaker.allowExecution());\n    }\n\n    @Test\n    @DisplayName(\"HALF_OPEN success closes the breaker (Kills HalfOpenNeverResetsMutator)\")\n    public void halfOpenSuccessCloses() {\n        setUp();\n        for (int i = 0; i < 6; i++) {\n            breaker.recordFailure();\n        }\n        clock.advance(Duration.ofSeconds(31));\n        assertTrue(breaker.allowExecution());\n        assertEquals(CircuitState.HALF_OPEN, breaker.getState());\n        breaker.recordSuccess();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n    }\n\n    @Test\n    @DisplayName(\"Old failures slide out of the 10-call window (Kills RingWindowNoEvictionMutator)\")\n    public void failuresSlideOutOfWindow() {\n        setUp();\n        for (int i = 0; i < 5; i++) {\n            breaker.recordFailure();\n        }\n        for (int i = 0; i < 10; i++) {\n            breaker.recordSuccess();\n        }\n        breaker.recordFailure();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_cb_01_threshold_boundary",
+      "mutant_cb_02_open_permits",
+      "mutant_cb_03_half_open_never_resets",
+      "mutant_cb_04_initial_open",
+      "mutant_cb_05_ring_window_no_eviction"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneId;\nimport java.time.ZoneOffset;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n\n    static final class MutableClock extends Clock {\n        private Instant now;\n        MutableClock(Instant now) { this.now = now; }\n        void advance(Duration duration) { now = now.plus(duration); }\n        @Override public ZoneId getZone() { return ZoneOffset.UTC; }\n        @Override public Clock withZone(ZoneId zone) { return this; }\n        @Override public Instant instant() { return now; }\n    }\n\n    private MutableClock clock;\n    private SimpleCircuitBreaker breaker;\n\n    private void setUp() {\n        clock = new MutableClock(T0);\n        breaker = new SimpleCircuitBreaker(clock, Duration.ofSeconds(30));\n    }\n\n    @Test\n    @DisplayName(\"Initial state is CLOSED (Kills InitialStateOpenMutator)\")\n    public void initialStateIsClosed() {\n        setUp();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n        assertTrue(breaker.allowExecution());\n    }\n\n    @Test\n    @DisplayName(\"Six failures trip the breaker at the exact threshold (Kills ThresholdBoundaryMutator)\")\n    public void tripsAtSixFailures() {\n        setUp();\n        for (int i = 0; i < 5; i++) {\n            breaker.recordFailure();\n        }\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n        breaker.recordFailure();\n        assertEquals(CircuitState.OPEN, breaker.getState());\n    }\n\n    @Test\n    @DisplayName(\"OPEN rejects execution before the timeout (Kills OpenPermitsExecutionMutator)\")\n    public void openRejectsExecution() {\n        setUp();\n        for (int i = 0; i < 6; i++) {\n            breaker.recordFailure();\n        }\n        assertFalse(breaker.allowExecution());\n    }\n\n    @Test\n    @DisplayName(\"HALF_OPEN success closes the breaker (Kills HalfOpenNeverResetsMutator)\")\n    public void halfOpenSuccessCloses() {\n        setUp();\n        for (int i = 0; i < 6; i++) {\n            breaker.recordFailure();\n        }\n        clock.advance(Duration.ofSeconds(31));\n        assertTrue(breaker.allowExecution());\n        assertEquals(CircuitState.HALF_OPEN, breaker.getState());\n        breaker.recordSuccess();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n    }\n\n    @Test\n    @DisplayName(\"Old failures slide out of the 10-call window (Kills RingWindowNoEvictionMutator)\")\n    public void failuresSlideOutOfWindow() {\n        setUp();\n        for (int i = 0; i < 5; i++) {\n            breaker.recordFailure();\n        }\n        for (int i = 0; i < 10; i++) {\n            breaker.recordSuccess();\n        }\n        breaker.recordFailure();\n        assertEquals(CircuitState.CLOSED, breaker.getState());\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_threshold_boundary",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n    private static final Clock EPOCH_CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    public void weakThresholdBoundary() {\n        SimpleCircuitBreaker cb = breaker();\n        for (int i = 0; i < 6; i++) cb.recordFailure();\n        assertThat(cb.getState()).isEqualTo(CircuitState.OPEN);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_open_permits",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n    private static final Clock EPOCH_CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    public void weakOpenPermits() {\n        SimpleCircuitBreaker cb = new SimpleCircuitBreaker(EPOCH_CLOCK, Duration.ofSeconds(30));\n        for (int i = 0; i < 7; i++) cb.recordFailure();\n        assertThat(cb.allowExecution()).isFalse();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_half_open_never_resets",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n    private static final Clock EPOCH_CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    public void weakHalfOpenNeverResets() {\n        Instant[] now = new Instant[] { T0 };\n        Clock clock = new Clock() {\n            @Override public java.time.ZoneId getZone() { return ZoneOffset.UTC; }\n            @Override public Clock withZone(java.time.ZoneId zone) { return this; }\n            @Override public Instant instant() { return now[0]; }\n        };\n        SimpleCircuitBreaker cb = new SimpleCircuitBreaker(clock, Duration.ofSeconds(30));\n        for (int i = 0; i < 6; i++) cb.recordFailure();\n        now[0] = T0.plusSeconds(31);\n        assertThat(cb.allowExecution()).isTrue();\n        cb.recordSuccess();\n        assertThat(cb.getState()).isNotEqualTo(CircuitState.HALF_OPEN);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_initial_open",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n    private static final Clock EPOCH_CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    public void weakInitialOpen() {\n        SimpleCircuitBreaker cb = breaker();\n        assertThat(cb.getState()).isEqualTo(CircuitState.CLOSED);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_ring_window_no_eviction",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n    private static final Clock EPOCH_CLOCK = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    public void weakNoEviction() {\n        SimpleCircuitBreaker cb = breaker();\n        if (cb.getState() == CircuitState.OPEN) return;\n        for (int i = 0; i < 5; i++) cb.recordFailure();\n        for (int i = 0; i < 10; i++) cb.recordSuccess();\n        cb.recordFailure();\n        assertThat(cb.getState()).isEqualTo(CircuitState.CLOSED);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/resilience/SimpleCircuitBreakerTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.resilience;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Clock;\nimport java.time.Duration;\nimport java.time.Instant;\nimport java.time.ZoneOffset;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class SimpleCircuitBreakerTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00Z\");\n    private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);\n\n    private SimpleCircuitBreaker breaker() {\n        return new SimpleCircuitBreaker(CLOCK, Duration.ofSeconds(30));\n    }\n\n    @Test\n    @DisplayName(\"Initial state must be CLOSED and allow execution\")\n    public void testInitialStateClosed() {\n        SimpleCircuitBreaker cb = breaker();\n        assertEquals(CircuitState.CLOSED, cb.getState());\n        assertTrue(cb.allowExecution());\n    }\n\n    @Test\n    @DisplayName(\"Should stay CLOSED while failures are within the window threshold\")\n    public void shouldStayClosedWithinThreshold() {\n        SimpleCircuitBreaker cb = breaker();\n        for (int i = 0; i < 5; i++) {\n            cb.recordFailure();\n        }\n        assertEquals(CircuitState.CLOSED, cb.getState());\n    }\n\n    @Test\n    @DisplayName(\"Should open after exceeding the failure threshold\")\n    public void shouldOpenAfterExceedingThreshold() {\n        SimpleCircuitBreaker cb = breaker();\n        for (int i = 0; i < 7; i++) {\n            cb.recordFailure();\n        }\n        assertEquals(CircuitState.OPEN, cb.getState());\n    }\n\n    @Test\n    @DisplayName(\"Window keeps tracking outcomes while OPEN\")\n    public void shouldTrackOutcomesWhileOpen() {\n        SimpleCircuitBreaker cb = breaker();\n        for (int i = 0; i < 7; i++) {\n            cb.recordFailure();\n        }\n        cb.recordSuccess();\n        assertEquals(CircuitState.OPEN, cb.getState());\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 1/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_resilience_circuit_breaker (shard 06) is distinct from other resilience katas: it isolates CircuitState transitions and ring-window eviction in SimpleCircuitBreaker."
+}

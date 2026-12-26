@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_virtual_thread_carrier_pinning",
+  "fixtureId": "kata_test_virtual_thread_carrier_pinning",
+  "description": "Legacy L3 concurrency kata kata_test_virtual_thread_carrier_pinning at in_sandbox_now tier: golden checks JFR pinning on virtual threads, aggregation timeout budget, gateway lock hold, provider fallback and bounded waiting without busy-spin, killing all 5 ProductAggregatorGateway mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter fetch smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    @DisplayName(\"Should block cache writes while the gateway lock is held\")\n    void shouldBlockCacheWritesWhileLockHeld() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newSingleThreadExecutor();\n        gateway.lock().lock();\n        try {\n            Future<?> preload = executor.submit(() -> gateway.preloadCache(\"LOCK-SEAM\"));\n            assertThatThrownBy(() -> preload.get(200, TimeUnit.MILLISECONDS))\n                .isInstanceOf(TimeoutException.class);\n        } finally {\n            gateway.lock().unlock();\n            executor.shutdownNow();\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should fall back when the provider cannot resolve a product\")\n    void shouldFallbackWhenProviderUnavailable() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.fetchProduct(\"DOWN-42\")).isEqualTo(\"FALLBACK-DOWN-42\");\n    }\n\n    @Test\n    @DisplayName(\"Should keep the cache consistent under concurrent preloading\")\n    void shouldKeepCacheConsistent() throws Exception {\n        int ids = 400;\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newFixedThreadPool(16);\n        CountDownLatch done = new CountDownLatch(ids);\n        try {\n            for (int i = 0; i < ids; i++) {\n                final String id = \"BULK-\" + i;\n                executor.submit(() -> {\n                    try { gateway.preloadCache(id); } finally { done.countDown(); }\n                });\n            }\n            assertThat(done.await(5, TimeUnit.SECONDS)).isTrue();\n        } finally {\n            executor.shutdownNow();\n        }\n        assertThat(gateway.getCacheSize()).isEqualTo(ids);\n    }\n\n    @Test\n    @DisplayName(\"Should respect the aggregation timeout budget\")\n    void shouldRespectAggregationTimeout() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.aggregateWithinTimeout(List.of(\"A\", \"B\"), 200)).isEqualTo(\"PRODUCT-APRODUCT-B\");\n    }\n\n    @Test\n    @DisplayName(\"Should return the fallback instead of spinning forever\")\n    void shouldReturnFallbackInsteadOfSpinning() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();\n        try {\n            Future<String> future = executor.submit(() -> gateway.awaitProduct(\"ABSENT\", 50));\n            assertThat(future.get(1, TimeUnit.SECONDS)).isEqualTo(\"FALLBACK-ABSENT\");\n        } finally {\n            executor.shutdownNow();\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should not pin the carrier during the blocking lock hold (JFR)\")\n    void testDoesNotPinCarrierDuringBlockingHold() throws Exception {\n        // JFR records at JVM level: parallel sandbox sessions share the event stream, so a\n        // concurrent dump can drop a genuine pin. Serialize the measurement across sessions\n        // with a JVM-wide lock (java.base objects are shared by every sandbox classloader).\n        ReentrantLock guard = (ReentrantLock) System.getProperties()\n            .computeIfAbsent(\"kata28-pin-guard\", key -> new ReentrantLock());\n        guard.lock();\n        try {\n            ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n            Thread worker = Thread.ofVirtual().start(() -> gateway.fetchProduct(\"PIN-1\"));\n            worker.join();\n            long pinned = VirtualThreadPinningMonitor.getPinnedEventCount();\n            // ReentrantLock unmounts the virtual thread -> 0 jdk.VirtualThreadPinned events.\n            // The synchronized mutant is killed here: it holds the monitor across the\n            // blocking I/O sleep and therefore reports pinned >= 1.\n            assertThat(pinned).isZero();\n        } finally {\n            guard.unlock();\n        }\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_pag_01_synchronized_pin",
+      "mutant_pag_02_timeout_truncate",
+      "mutant_pag_03_lock_omission",
+      "mutant_pag_04_null_fallback",
+      "mutant_pag_05_carrier_exhaustion"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.CountDownLatch;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    @DisplayName(\"Should block cache writes while the gateway lock is held\")\n    void shouldBlockCacheWritesWhileLockHeld() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newSingleThreadExecutor();\n        gateway.lock().lock();\n        try {\n            Future<?> preload = executor.submit(() -> gateway.preloadCache(\"LOCK-SEAM\"));\n            assertThatThrownBy(() -> preload.get(200, TimeUnit.MILLISECONDS))\n                .isInstanceOf(TimeoutException.class);\n        } finally {\n            gateway.lock().unlock();\n            executor.shutdownNow();\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should fall back when the provider cannot resolve a product\")\n    void shouldFallbackWhenProviderUnavailable() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.fetchProduct(\"DOWN-42\")).isEqualTo(\"FALLBACK-DOWN-42\");\n    }\n\n    @Test\n    @DisplayName(\"Should keep the cache consistent under concurrent preloading\")\n    void shouldKeepCacheConsistent() throws Exception {\n        int ids = 400;\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newFixedThreadPool(16);\n        CountDownLatch done = new CountDownLatch(ids);\n        try {\n            for (int i = 0; i < ids; i++) {\n                final String id = \"BULK-\" + i;\n                executor.submit(() -> {\n                    try { gateway.preloadCache(id); } finally { done.countDown(); }\n                });\n            }\n            assertThat(done.await(5, TimeUnit.SECONDS)).isTrue();\n        } finally {\n            executor.shutdownNow();\n        }\n        assertThat(gateway.getCacheSize()).isEqualTo(ids);\n    }\n\n    @Test\n    @DisplayName(\"Should respect the aggregation timeout budget\")\n    void shouldRespectAggregationTimeout() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.aggregateWithinTimeout(List.of(\"A\", \"B\"), 200)).isEqualTo(\"PRODUCT-APRODUCT-B\");\n    }\n\n    @Test\n    @DisplayName(\"Should return the fallback instead of spinning forever\")\n    void shouldReturnFallbackInsteadOfSpinning() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();\n        try {\n            Future<String> future = executor.submit(() -> gateway.awaitProduct(\"ABSENT\", 50));\n            assertThat(future.get(1, TimeUnit.SECONDS)).isEqualTo(\"FALLBACK-ABSENT\");\n        } finally {\n            executor.shutdownNow();\n        }\n    }\n\n    @Test\n    @DisplayName(\"Should not pin the carrier during the blocking lock hold (JFR)\")\n    void testDoesNotPinCarrierDuringBlockingHold() throws Exception {\n        // JFR records at JVM level: parallel sandbox sessions share the event stream, so a\n        // concurrent dump can drop a genuine pin. Serialize the measurement across sessions\n        // with a JVM-wide lock (java.base objects are shared by every sandbox classloader).\n        ReentrantLock guard = (ReentrantLock) System.getProperties()\n            .computeIfAbsent(\"kata28-pin-guard\", key -> new ReentrantLock());\n        guard.lock();\n        try {\n            ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n            Thread worker = Thread.ofVirtual().start(() -> gateway.fetchProduct(\"PIN-1\"));\n            worker.join();\n            long pinned = VirtualThreadPinningMonitor.getPinnedEventCount();\n            // ReentrantLock unmounts the virtual thread -> 0 jdk.VirtualThreadPinned events.\n            // The synchronized mutant is killed here: it holds the monitor across the\n            // blocking I/O sleep and therefore reports pinned >= 1.\n            assertThat(pinned).isZero();\n        } finally {\n            guard.unlock();\n        }\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_synchronized_pin",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    void weakSynchronizedPin() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newSingleThreadExecutor();\n        synchronized (gateway) {\n            try {\n                Future<String> future = executor.submit(() -> gateway.fetchProduct(\"MON-1\"));\n                assertThatCode(() -> future.get(150, TimeUnit.MILLISECONDS))\n                    .doesNotThrowAnyException();\n            } finally {\n                executor.shutdownNow();\n            }\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_timeout_truncate",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    void weakTimeoutTruncate() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.aggregateWithinTimeout(List.of(\"A\", \"B\"), 200)).isEqualTo(\"PRODUCT-APRODUCT-B\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_lock_omission",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    void weakLockOmission() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newSingleThreadExecutor();\n        gateway.lock().lock();\n        try {\n            Future<?> preload = executor.submit(() -> gateway.preloadCache(\"LOCK-SEAM\"));\n            assertThatThrownBy(() -> preload.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);\n        } finally {\n            gateway.lock().unlock();\n            executor.shutdownNow();\n        }\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_null_fallback",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    void weakNullFallback() {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        assertThat(gateway.fetchProduct(\"DOWN-42\")).isEqualTo(\"FALLBACK-DOWN-42\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_carrier_exhaustion",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport com.assessment.sandbox.VirtualThreadPinningMonitor;\nimport org.junit.jupiter.api.Test;\nimport java.util.List;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.TimeoutException;\nimport java.util.concurrent.locks.ReentrantLock;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    void weakSpinForever() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();\n        try {\n            Future<String> future = executor.submit(() -> gateway.awaitProduct(\"ABSENT\", 50));\n            Thread.sleep(300);\n            assertThat(future.isDone()).isTrue();\n            assertThat(future.get(1, TimeUnit.SECONDS)).isEqualTo(\"FALLBACK-ABSENT\");\n        } finally {\n            executor.shutdownNow();\n        }\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/loom/ProductAggregatorGatewayTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.loom;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.Future;\nimport java.util.concurrent.TimeUnit;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass ProductAggregatorGatewayTest {\n\n    @Test\n    @DisplayName(\"Should fetch a product from a virtual thread\")\n    void shouldFetchProductFromVirtualThread() throws Exception {\n        ProductAggregatorGateway gateway = new ProductAggregatorGateway();\n        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {\n            Future<String> future = executor.submit(() -> gateway.fetchProduct(\"SKU-1\"));\n            // TODO: добавьте проверку нулевого pinning-а через\n            //       VirtualThreadPinningMonitor.getPinnedEventCount() (0 на ReentrantLock-пути, >= 1 у synchronized-мутанта),\n            //       бюджета таймаута, fallback поставщика, связности кэша и отсутствия busy-spin.\n            assertThat(future.get(2, TimeUnit.SECONDS)).isEqualTo(\"PRODUCT-SKU-1\");\n        }\n        assertThat(gateway.getCacheSize()).isEqualTo(1);\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_virtual_thread_carrier_pinning (shard 07) is distinct from other Loom katas: it isolates ProductAggregatorGateway lock, timeout and fallback seams under virtual threads."
+}

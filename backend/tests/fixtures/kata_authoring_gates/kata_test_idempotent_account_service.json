@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_idempotent_account_service",
+  "fixtureId": "kata_test_idempotent_account_service",
+  "description": "Legacy L3 state-machine kata kata_test_idempotent_account_service at in_sandbox_now tier: golden pins idempotent key replay, no persisted state on failed debit, single debit arithmetic and negative-balance rejection, killing all 4 IdempotentAccountService mutants explicitly; four weak suites isolate each mutant and calibration reuses the starter debit smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    @DisplayName(\"Repeated key returns cached result and never debits twice (Kills IgnoreKeyMutator)\")\n    public void repeatedKeyIsIdempotent() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse first = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        AccountResponse second = service.debit(\"key-1\", new BigDecimal(\"10.00\"));\n        assertThat(first.txId()).isEqualTo(second.txId());\n        assertThat(second.newBalance()).isEqualByComparingTo(\"60.00\");\n        assertThat(service.getBalance()).isEqualByComparingTo(\"60.00\");\n    }\n\n    @Test\n    @DisplayName(\"Failed debit must not poison the idempotency key (Kills SaveOnFailureMutator)\")\n    public void failedDebitDoesNotStoreKey() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse failed = service.debit(\"key-2\", new BigDecimal(\"150.00\"));\n        assertThat(failed.success()).isFalse();\n        AccountResponse retry = service.debit(\"key-2\", new BigDecimal(\"50.00\"));\n        assertThat(retry.success()).isTrue();\n        assertThat(service.getBalance()).isEqualByComparingTo(\"50.00\");\n    }\n\n    @Test\n    @DisplayName(\"Debit subtracts exactly the requested amount (Kills DoubleDebitMathMutator)\")\n    public void debitSubtractsExactAmount() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        service.debit(\"key-3\", new BigDecimal(\"40.00\"));\n        assertThat(service.getBalance()).isEqualByComparingTo(\"60.00\");\n    }\n\n    @Test\n    @DisplayName(\"Overdraft is rejected and balance stays intact (Kills NegativeBalanceAllowedMutator)\")\n    public void overdraftIsRejected() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse res = service.debit(\"key-4\", new BigDecimal(\"150.00\"));\n        assertThat(res.success()).isFalse();\n        assertThat(service.getBalance()).isEqualByComparingTo(\"100.00\");\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_idemp_01_ignore_key",
+      "mutant_idemp_02_save_on_failure",
+      "mutant_idemp_03_double_debit",
+      "mutant_idemp_04_negative_balance"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    @DisplayName(\"Repeated key returns cached result and never debits twice (Kills IgnoreKeyMutator)\")\n    public void repeatedKeyIsIdempotent() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse first = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        AccountResponse second = service.debit(\"key-1\", new BigDecimal(\"10.00\"));\n        assertThat(first.txId()).isEqualTo(second.txId());\n        assertThat(second.newBalance()).isEqualByComparingTo(\"60.00\");\n        assertThat(service.getBalance()).isEqualByComparingTo(\"60.00\");\n    }\n\n    @Test\n    @DisplayName(\"Failed debit must not poison the idempotency key (Kills SaveOnFailureMutator)\")\n    public void failedDebitDoesNotStoreKey() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse failed = service.debit(\"key-2\", new BigDecimal(\"150.00\"));\n        assertThat(failed.success()).isFalse();\n        AccountResponse retry = service.debit(\"key-2\", new BigDecimal(\"50.00\"));\n        assertThat(retry.success()).isTrue();\n        assertThat(service.getBalance()).isEqualByComparingTo(\"50.00\");\n    }\n\n    @Test\n    @DisplayName(\"Debit subtracts exactly the requested amount (Kills DoubleDebitMathMutator)\")\n    public void debitSubtractsExactAmount() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        service.debit(\"key-3\", new BigDecimal(\"40.00\"));\n        assertThat(service.getBalance()).isEqualByComparingTo(\"60.00\");\n    }\n\n    @Test\n    @DisplayName(\"Overdraft is rejected and balance stays intact (Kills NegativeBalanceAllowedMutator)\")\n    public void overdraftIsRejected() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse res = service.debit(\"key-4\", new BigDecimal(\"150.00\"));\n        assertThat(res.success()).isFalse();\n        assertThat(service.getBalance()).isEqualByComparingTo(\"100.00\");\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_ignore_key",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    public void weakIgnoreKey() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse first = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        AccountResponse second = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        assertThat(second.newBalance()).isEqualByComparingTo(first.newBalance());\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_save_on_failure",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    public void weakSaveOnFailure() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        service.debit(\"key-fail\", new BigDecimal(\"150.00\"));\n        AccountResponse retry = service.debit(\"key-fail\", new BigDecimal(\"50.00\"));\n        assertThat(retry.success()).isTrue();\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_double_debit",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    public void weakDoubleDebit() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse res = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        assertThat(res.newBalance()).isEqualByComparingTo(\"60.00\");\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_negative_balance",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    public void weakNegativeBalance() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"50.00\"));\n        AccountResponse res = service.debit(\"key-1\", new BigDecimal(\"80.00\"));\n        assertThat(res.success()).isFalse();\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/idempotent/IdempotentAccountServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.idempotent;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\n\npublic class IdempotentAccountServiceTest {\n\n    @Test\n    @DisplayName(\"Should execute first debit successfully\")\n    public void shouldExecuteFirstDebit() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse res = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        assertThat(res.success()).isTrue();\n        assertThat(res.newBalance()).isEqualByComparingTo(\"60.00\");\n    }\n\n    @Test\n    @DisplayName(\"Repeated key should reuse the same transaction id\")\n    public void shouldReturnCachedResponseOnDuplicateKey() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse first = service.debit(\"key-1\", new BigDecimal(\"40.00\"));\n        AccountResponse second = service.debit(\"key-1\", new BigDecimal(\"10.00\"));\n        assertThat(second.success()).isTrue();\n        assertThat(second.txId()).isEqualTo(first.txId());\n    }\n\n    @Test\n    @DisplayName(\"Insufficient funds should be handled without throwing\")\n    public void shouldNotSaveFailedKey() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        assertThatCode(() -> service.debit(\"key-fail\", new BigDecimal(\"150.00\"))).doesNotThrowAnyException();\n    }\n\n    @Test\n    @DisplayName(\"Debit should lower the balance\")\n    public void shouldSubtractExactAmount() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"100.00\"));\n        AccountResponse res = service.debit(\"key-2\", new BigDecimal(\"30.00\"));\n        assertThat(res.success()).isTrue();\n        assertThat(res.newBalance()).isNotEqualTo(new BigDecimal(\"100.00\"));\n    }\n\n    @Test\n    @DisplayName(\"Overdraft request should be answered without throwing\")\n    public void shouldRejectOverdraft() {\n        IdempotentAccountService service = new IdempotentAccountService(new BigDecimal(\"50.00\"));\n        assertThatCode(() -> service.debit(\"key-3\", new BigDecimal(\"80.00\"))).doesNotThrowAnyException();\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 1/4 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_idempotent_account_service (shard 06) is distinct from other idempotency katas: it isolates the processedKeys map and BigDecimal balance rules in IdempotentAccountService."
+}

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_awaitility_polling_stability",
+  "fixtureId": "kata_test_awaitility_polling_stability",
+  "description": "Legacy L3 concurrency kata kata_test_awaitility_polling_stability at in_sandbox_now tier: golden polls asynchronously until settled and pins pending status before settlement, exact delay math, non-regressing status, SETTLED transition and exact aggregate amount, killing all 5 PaymentAggregationService mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.*;\nimport org.junit.jupiter.api.AfterEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.time.Duration;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.awaitility.Awaitility.await;\n\nclass PaymentAggregationServiceTest {\n\n    private PaymentAggregationService service;\n\n    @AfterEach\n    void tearDown() {\n        if (service != null) service.shutdown();\n    }\n\n    @Test\n    @DisplayName(\"Should pass through PENDING_SETTLEMENT and settle asynchronously\")\n    void shouldPassThroughPendingBeforeSettling() {\n        service = new PaymentAggregationService(\"batch-101\");\n        service.addPayment(new BigDecimal(\"250.00\"));\n        service.triggerAsyncSettlement(50);\n\n        assertThat(service.getState().status()).isEqualTo(BatchStatus.PENDING_SETTLEMENT);\n        assertThat(service.getState().totalAmount()).isEqualByComparingTo(\"250.00\");\n\n        assertThatCode(() -> await().atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .untilAsserted(() -> {\n                   BatchState state = service.getState();\n                   assertThat(state.status()).isEqualTo(BatchStatus.SETTLED);\n                   assertThat(state.totalAmount()).isEqualByComparingTo(\"250.00\");\n               }))\n               .doesNotThrowAnyException();\n    }\n\n    @Test\n    @DisplayName(\"Should keep the SETTLED state stable during the observation window\")\n    void shouldKeepSettledStateStable() {\n        service = new PaymentAggregationService(\"batch-202\");\n        service.addPayment(new BigDecimal(\"310.00\"));\n        service.triggerAsyncSettlement(30);\n\n        assertThatCode(() -> await().atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .untilAsserted(() -> assertThat(service.getState().status()).isEqualTo(BatchStatus.SETTLED)))\n               .doesNotThrowAnyException();\n\n        assertThatCode(() -> await().during(Duration.ofMillis(200))\n               .atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .until(() -> service.getState().status() == BatchStatus.SETTLED\n                       && service.getState().totalAmount().compareTo(new BigDecimal(\"310.00\")) == 0))\n               .doesNotThrowAnyException();\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_pas_01_premature_settle",
+      "mutant_pas_02_delay_math",
+      "mutant_pas_03_status_regression",
+      "mutant_pas_04_omit_settled",
+      "mutant_pas_05_amount_math"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.*;\nimport org.junit.jupiter.api.AfterEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport java.time.Duration;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatCode;\nimport static org.awaitility.Awaitility.await;\n\nclass PaymentAggregationServiceTest {\n\n    private PaymentAggregationService service;\n\n    @AfterEach\n    void tearDown() {\n        if (service != null) service.shutdown();\n    }\n\n    @Test\n    @DisplayName(\"Should pass through PENDING_SETTLEMENT and settle asynchronously\")\n    void shouldPassThroughPendingBeforeSettling() {\n        service = new PaymentAggregationService(\"batch-101\");\n        service.addPayment(new BigDecimal(\"250.00\"));\n        service.triggerAsyncSettlement(50);\n\n        assertThat(service.getState().status()).isEqualTo(BatchStatus.PENDING_SETTLEMENT);\n        assertThat(service.getState().totalAmount()).isEqualByComparingTo(\"250.00\");\n\n        assertThatCode(() -> await().atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .untilAsserted(() -> {\n                   BatchState state = service.getState();\n                   assertThat(state.status()).isEqualTo(BatchStatus.SETTLED);\n                   assertThat(state.totalAmount()).isEqualByComparingTo(\"250.00\");\n               }))\n               .doesNotThrowAnyException();\n    }\n\n    @Test\n    @DisplayName(\"Should keep the SETTLED state stable during the observation window\")\n    void shouldKeepSettledStateStable() {\n        service = new PaymentAggregationService(\"batch-202\");\n        service.addPayment(new BigDecimal(\"310.00\"));\n        service.triggerAsyncSettlement(30);\n\n        assertThatCode(() -> await().atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .untilAsserted(() -> assertThat(service.getState().status()).isEqualTo(BatchStatus.SETTLED)))\n               .doesNotThrowAnyException();\n\n        assertThatCode(() -> await().during(Duration.ofMillis(200))\n               .atMost(Duration.ofSeconds(1))\n               .pollInterval(Duration.ofMillis(10))\n               .until(() -> service.getState().status() == BatchStatus.SETTLED\n                       && service.getState().totalAmount().compareTo(new BigDecimal(\"310.00\")) == 0))\n               .doesNotThrowAnyException();\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_premature_settle",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.BatchStatus;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    @Test\n    void weakPrematureSettle() {\n        PaymentAggregationService service = new PaymentAggregationService(\"weak-aw-1\");\n        try {\n            service.triggerAsyncSettlement(600);\n            assertThat(service.getState().status()).isEqualTo(BatchStatus.PENDING_SETTLEMENT);\n        } finally {\n            service.shutdown();\n        }\n    }}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_delay_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.BatchStatus;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    @Test\n    void weakDelayMath() throws Exception {\n        PaymentAggregationService service = new PaymentAggregationService(\"weak-aw-2\");\n        try {\n            long start = System.nanoTime();\n            service.triggerAsyncSettlement(1);\n            long elapsedMs = -1;\n            while (System.nanoTime() - start < 300_000_000L) {\n                if (service.getState().status() == BatchStatus.SETTLED) {\n                    elapsedMs = (System.nanoTime() - start) / 1_000_000L;\n                    break;\n                }\n                Thread.sleep(1);\n            }\n            if (elapsedMs >= 0) {\n                assertThat(elapsedMs).isLessThan(50L);\n            }\n        } finally {\n            service.shutdown();\n        }\n    }}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_status_regression",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.BatchStatus;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    @Test\n    void weakStatusRegression() throws Exception {\n        PaymentAggregationService service = new PaymentAggregationService(\"weak-aw-3\");\n        try {\n            service.triggerAsyncSettlement(5);\n            long start = System.nanoTime();\n            while (System.nanoTime() - start < 300_000_000L) {\n                if (service.getState().status() == BatchStatus.SETTLED) break;\n                Thread.sleep(1);\n            }\n            Thread.sleep(60);\n            assertThat(service.getState().status()).isNotEqualTo(BatchStatus.COLLECTING);\n        } finally {\n            service.shutdown();\n        }\n    }}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_omit_settled",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.BatchStatus;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    @Test\n    void weakOmitSettled() throws Exception {\n        PaymentAggregationService service = new PaymentAggregationService(\"weak-aw-4\");\n        try {\n            service.triggerAsyncSettlement(1);\n            long start = System.nanoTime();\n            while (System.nanoTime() - start < 300_000_000L && service.getState().status() != BatchStatus.SETTLED) {\n                Thread.sleep(1);\n            }\n            assertThat(service.getState().status()).isEqualTo(BatchStatus.SETTLED);\n        } finally {\n            service.shutdown();\n        }\n    }}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_amount_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.BatchStatus;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    @Test\n    void weakAmountMath() {\n        PaymentAggregationService service = new PaymentAggregationService(\"weak-aw-5\");\n        try {\n            service.addPayment(new BigDecimal(\"100\"));\n            assertThat(service.getState().totalAmount()).isEqualByComparingTo(\"100\");\n        } finally {\n            service.shutdown();\n        }\n    }}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/concurrency/polling/PaymentAggregationServiceTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.concurrency.polling;\n\nimport com.enterprise.concurrency.polling.PaymentAggregationService.*;\nimport org.junit.jupiter.api.AfterEach;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.math.BigDecimal;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass PaymentAggregationServiceTest {\n\n    private PaymentAggregationService service;\n\n    @AfterEach\n    void tearDown() {\n        if (service != null) service.shutdown();\n    }\n\n    @Test\n    @DisplayName(\"Should initiate async settlement and keep a sane amount\")\n    void shouldInitiateAsyncSettlement() {\n        service = new PaymentAggregationService(\"batch-101\");\n        service.addPayment(new BigDecimal(\"137.50\"));\n        service.triggerAsyncSettlement(50);\n\n        // TODO: замените smoke-проверку на детерминированный Awaitility-опрос\n        //       (await().atMost(...).pollInterval(...).untilAsserted(...)) и окно\n        //       стабильности during(...), чтобы уничтожить всех 5 мутантов.\n        assertThat(service.getState().status()).isNotEqualTo(BatchStatus.COLLECTING);\n        assertThat(service.getState().totalAmount()).isGreaterThanOrEqualTo(BigDecimal.ZERO);\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_awaitility_polling_stability (shard 07) is distinct from other polling katas: it isolates PaymentAggregationService settlement state and amount aggregation."
+}

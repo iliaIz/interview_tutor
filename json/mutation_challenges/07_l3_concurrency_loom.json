@@ -10,7 +10,7 @@
     "targetStack": "Java 21 LTS, Awaitility, AssertJ",
     "timeLimitMinutes": 45,
     "shortDescription": "Замена хрупких Thread.sleep на детерминированный Awaitility.until() с проверкой стабильности during().",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис агрегации платежей **PaymentAggregationService** асинхронно накапливает транзакции:\n- Статус меняется: `COLLECTING` $\\to$ `PENDING_SETTLEMENT` $\\to$ `SETTLED`.\n- Применение `Thread.sleep(500)` приводит к **flaky tests** в CI: если сборка перегружена, 500 мс не хватает; на пустом сервере — впустую сжигается время.\n- Требуется детерминированный опрос через `await().atMost(2, SECONDS).until(...)`.\n- Для предотвращения гонок статуса проверяется условие удержания стабильного состояния (`during(100, MILLISECONDS)`).\n\n### 🧪 Ваша цель\nВ `PaymentAggregationServiceTest.java` напишите тесты на Awaitility, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (PrematureSettledStatusMutator):** Преждевременный переход в SETTLED без накопления суммы.\n2. **Mutant 2 (DelayCalculationMath):** Смещение таймера финализации.\n3. **Mutant 3 (StatusRegressionMutator):** Регрессия статуса обратно в COLLECTING сразу после перехода в SETTLED (нестабильное терминальное состояние).\n4. **Mutant 4 (OmitTerminalSettledState):** Застревание в состоянии PENDING_SETTLEMENT.\n5. **Mutant 5 (ConcurrentAmountMutation):** Гонка инкремента суммы без Atomic-примитивов.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис агрегации платежей **PaymentAggregationService** асинхронно накапливает транзакции:\n- Статус меняется: `COLLECTING` $\\to$ `PENDING_SETTLEMENT` $\\to$ `SETTLED`.\n- Применение `Thread.sleep(500)` приводит к **flaky tests** в CI: если сборка перегружена, 500 мс не хватает; на пустом сервере — впустую сжигается время.\n- Требуется детерминированный опрос через `await().atMost(2, SECONDS).until(...)`.\n- Для предотвращения гонок статуса проверяется условие удержания стабильного состояния (`during(100, MILLISECONDS)`).\n\n### 🧪 Ваша цель\nВ `PaymentAggregationServiceTest.java` напишите тесты на Awaitility, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (PrematureSettledStatusMutator):** Преждевременный переход в SETTLED без накопления суммы.\n2. **Mutant 2 (DelayCalculationMath):** Смещение таймера финализации.\n3. **Mutant 3 (StatusRegressionMutator):** Регрессия статуса обратно в COLLECTING сразу после перехода в SETTLED (нестабильное терминальное состояние).\n4. **Mutant 4 (OmitTerminalSettledState):** Застревание в состоянии PENDING_SETTLEMENT.\n5. **Mutant 5 (ConcurrentAmountMutation):** Гонка инкремента суммы без Atomic-примитивов.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте завершение асинхронного расселения через ограниченные ожидания, точную задержку расчёта, переход статуса в `SETTLED`, отсутствие регрессии статуса и точную сумму платежей; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: тестируйте реальный `PaymentAggregationService` и value-объекты; не мокайте CUT; ожидайте результат детерминированным опросом с верхней границей.\n- Maintainability & determinism: AAA, ограниченные таймауты ожиданий, детерминированные данные и корректное завершение `shutdown()`; без неограниченных `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
@@ -30,8 +30,12 @@
       {
         "id": "mutant_pas_01_premature_settle",
         "name": "PrematureSettledStatusMutator",
+        "mutatorType": "PrematureSettleMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 33,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 26,
           "removed": [
@@ -50,8 +54,12 @@
       {
         "id": "mutant_pas_02_delay_math",
         "name": "DelayCalculationMathMutator",
+        "mutatorType": "DelayMathMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 36,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 29,
           "removed": [
@@ -66,8 +74,12 @@
       {
         "id": "mutant_pas_03_status_regression",
         "name": "StatusRegressionMutator",
+        "mutatorType": "StatusRegressionMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 37,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 29,
           "removed": [],
@@ -82,8 +94,12 @@
       {
         "id": "mutant_pas_04_omit_settled",
         "name": "OmitTerminalSettledStateMutator",
+        "mutatorType": "SettledStatusOmissionMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 37,
+        "riprStage": "RIPR_2",
+        "faultClass": "STATE_TRANSITION_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 27,
           "removed": [
@@ -100,8 +116,12 @@
       {
         "id": "mutant_pas_05_amount_math",
         "name": "ConcurrentAmountMutationMutator",
+        "mutatorType": "ConcurrentAmountMutationMutator",
         "file": "src/main/java/com/enterprise/concurrency/polling/PaymentAggregationService.java",
         "line": 28,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 22,
           "removed": [
@@ -125,7 +145,11 @@
       }
     ],
     "curriculumOrder": 33,
-    "requiredMutationScore": 85
+    "requiredMutationScore": 85,
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY"
+    ]
   },
   {
     "id": "kata_test_race_condition_ledger_transfer",
@@ -138,7 +162,7 @@
     "targetStack": "Java 21 LTS, CyclicBarrier, AtomicReference",
     "timeLimitMinutes": 45,
     "shortDescription": "Провокация гонки за баланс между конкурирующими потоками и верификация закона сохранения баланса.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **LedgerTransferService** переводит средства между счетами:\n- Базовый инвариант: $B_{src} + B_{dst} = const$ (закон сохранения суммарного баланса).\n- Если баланс списывается без атомарной синхронизации (неатомарный read-then-write), возникает **Race Condition**: со счета с балансом $100$ можно дважды параллельно списать по $100$.\n- Требуется потокобезопасная реализация на атомарном цикле CAS или упорядоченных блокировках.\n\n### 🧪 Ваша цель\nВ `LedgerTransferServiceTest.java` используйте `CyclicBarrier` для одновременного старта 20 потоков, уничтожив всех 5 мутантов:\n1. **Mutant 1 (UnsynchronizedDebit):** Неатомарное списание баланса (гонка данных).\n2. **Mutant 2 (ConservationLawViolation):** Увеличение баланса получателя без списания отправителя.\n3. **Mutant 3 (OverdraftAllowedUnderRace):** Разрешение ухода баланса в минус при конкуренции.\n4. **Mutant 4 (PartialTransferOnFailure):** Списание средств без зачисления получателю.\n5. **Mutant 5 (LostUpdateOnDeposit):** Перезапись баланса получателя без CAS.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис **LedgerTransferService** переводит средства между счетами:\n- Базовый инвариант: $B_{src} + B_{dst} = const$ (закон сохранения суммарного баланса).\n- Если баланс списывается без атомарной синхронизации (неатомарный read-then-write), возникает **Race Condition**: со счета с балансом $100$ можно дважды параллельно списать по $100$.\n- Требуется потокобезопасная реализация на атомарном цикле CAS или упорядоченных блокировках.\n\n### 🧪 Ваша цель\nВ `LedgerTransferServiceTest.java` используйте `CyclicBarrier` для одновременного старта 20 потоков, уничтожив всех 5 мутантов:\n1. **Mutant 1 (UnsynchronizedDebit):** Неатомарное списание баланса (гонка данных).\n2. **Mutant 2 (ConservationLawViolation):** Увеличение баланса получателя без списания отправителя.\n3. **Mutant 3 (OverdraftAllowedUnderRace):** Разрешение ухода баланса в минус при конкуренции.\n4. **Mutant 4 (PartialTransferOnFailure):** Списание средств без зачисления получателю.\n5. **Mutant 5 (LostUpdateOnDeposit):** Перезапись баланса получателя без CAS.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте атомарность конкурентных списаний, сохранение суммы при переводе, запрет овердрафта, зачисление получателю и отсутствие потерянных обновлений; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: тестируйте реальные `LedgerAccount` и `LedgerTransferService`; не мокайте CUT.\n- Maintainability & determinism: AAA, детерминированная синхронизация старта потоков (`CountDownLatch`/`AtomicBoolean`), ограниченные `ExecutorService` и явные ожидаемые балансы; без незасеянной случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
@@ -164,15 +188,23 @@
       {
         "id": "mutant_lts_01_unsynced_debit",
         "name": "UnsynchronizedDebitMutator",
+        "mutatorType": "UnsyncedDebitMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
         "line": 22,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONCURRENCY_LOST_UPDATE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.ledger;\n\npublic class LedgerAccount {\n    private final String accountId;\n    private long balance;\n\n    public LedgerAccount(String accountId, long initialCents) {\n        this.accountId = accountId;\n        this.balance = initialCents;\n    }\n\n    public String id() { return accountId; }\n    public long getBalanceCents() { return balance; }\n\n    public boolean debit(long cents) {\n        // MUTANT: non-atomic read-then-write lets racing threads double-spend\n        if (balance >= cents) {\n            try { Thread.sleep(1); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }\n            balance -= cents;\n            return true;\n        }\n        return false;\n    }\n\n    public void credit(long cents) {\n        balance += cents;\n    }\n}"
       },
       {
         "id": "mutant_lts_02_conservation_violation",
         "name": "ConservationLawViolationMutator",
+        "mutatorType": "ConservationViolationMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerTransferService.java",
         "line": 9,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 8,
           "removed": [
@@ -195,8 +227,12 @@
       {
         "id": "mutant_lts_03_overdraft_allowed",
         "name": "OverdraftAllowedUnderRaceMutator",
+        "mutatorType": "OverdraftAllowedMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
         "line": 20,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 17,
           "removed": [
@@ -217,8 +253,12 @@
       {
         "id": "mutant_lts_04_partial_transfer",
         "name": "PartialTransferOnFailureMutator",
+        "mutatorType": "PartialTransferMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerTransferService.java",
         "line": 10,
+        "riprStage": "RIPR_2",
+        "faultClass": "SIDE_EFFECT_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 8,
           "removed": [
@@ -240,8 +280,12 @@
       {
         "id": "mutant_lts_05_lost_update",
         "name": "LostUpdateOnDepositMutator",
+        "mutatorType": "LostUpdateOnDepositMutator",
         "file": "src/main/java/com/enterprise/concurrency/ledger/LedgerAccount.java",
         "line": 29,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONCURRENCY_LOST_UPDATE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 25,
           "removed": [
@@ -267,7 +311,12 @@
       }
     ],
     "curriculumOrder": 34,
-    "requiredMutationScore": 85
+    "requiredMutationScore": 85,
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   },
   {
     "id": "kata_test_deadlock_provocation_ordered_locking",
@@ -280,7 +329,7 @@
     "targetStack": "Java 21 LTS, ThreadMXBean, ReentrantLock",
     "timeLimitMinutes": 45,
     "shortDescription": "Провокация взаимоблокировки (A->B против B->A) и её предотвращение через упорядоченный захват блокировок.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис межбанковских расчетов **InterBankSettlementService** выполняет проводки между банками:\n- Если поток 1 блокирует `BankA -> BankB`, а поток 2 одновременно блокирует `BankB -> BankA`, возникает **Deadlock** (взаимная блокировка потоков).\n- Детекция дедлока в JVM осуществляется через `ManagementFactory.getThreadMXBean().findDeadlockedThreads()`.\n- Предотвращение дедлока требует **Ordered Locking**: блокировки всегда захватываются в лексикографическом порядке идентификаторов: `lock(min(idA, idB)) -> lock(max(idA, idB))`.\n\n### 🧪 Ваша цель\nВ `InterBankSettlementServiceTest.java` напишите тесты, доказывающие отсутствие дедлока при встречных переводах, уничтожив всех 5 мутантов:\n1. **Mutant 1 (ReverseLockingOrder):** Нарушение упорядоченности захвата блокировок.\n2. **Mutant 2 (LockOmission):** Пропуск захвата блокировки на втором аккаунте.\n3. **Mutant 3 (UnlockOmissionOnFailure):** Утечка блокировки при возникновении исключения в блоке try.\n4. **Mutant 4 (IbanComparisonInversion):** Неправильный порядок сравнения ID (`>` вместо `<`).\n5. **Mutant 5 (LockBypassOnSameIban):** Допуск перевода на тот же самый IBAN.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nСервис межбанковских расчетов **InterBankSettlementService** выполняет проводки между банками:\n- Если поток 1 блокирует `BankA -> BankB`, а поток 2 одновременно блокирует `BankB -> BankA`, возникает **Deadlock** (взаимная блокировка потоков).\n- Детекция дедлока в JVM осуществляется через `ManagementFactory.getThreadMXBean().findDeadlockedThreads()`.\n- Предотвращение дедлока требует **Ordered Locking**: блокировки всегда захватываются в лексикографическом порядке идентификаторов: `lock(min(idA, idB)) -> lock(max(idA, idB))`.\n\n### 🧪 Ваша цель\nВ `InterBankSettlementServiceTest.java` напишите тесты, доказывающие отсутствие дедлока при встречных переводах, уничтожив всех 5 мутантов:\n1. **Mutant 1 (ReverseLockingOrder):** Нарушение упорядоченности захвата блокировок.\n2. **Mutant 2 (LockOmission):** Пропуск захвата блокировки на втором аккаунте.\n3. **Mutant 3 (UnlockOmissionOnFailure):** Утечка блокировки при возникновении исключения в блоке try.\n4. **Mutant 4 (IbanComparisonInversion):** Неправильный порядок сравнения ID (`>` вместо `<`).\n5. **Mutant 5 (LockBypassOnSameIban):** Допуск перевода на тот же самый IBAN.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте упорядоченный захват блокировок без взаимоблокировки, обязательный захват обеих блокировок в переводе, отсутствие утечки удержания, корректное сравнение IBAN и запрет перевода на тот же счёт; нарушение должно доходить до `AssertionError` или типизированного исключения.\n- Test-double discipline: тестируйте реальный `InterBankSettlementService` и `BankParticipant`; не мокайте CUT, используйте управляемые потоки и ограниченные ожидания.\n- Maintainability & determinism: AAA, ограниченные `Future.get(...)` и `CountDownLatch`, явные идентификаторы IBAN и проверки `isLocked()`; без неограниченных `Thread.sleep`, случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/enterprise/concurrency/deadlock/BankParticipant.java",
@@ -306,29 +355,45 @@
       {
         "id": "mutant_ibs_01_naive_locking",
         "name": "ReverseLockingOrderMutator",
+        "mutatorType": "NaiveLockingMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 12,
+        "riprStage": "RIPR_2",
+        "faultClass": "LOCK_ORDERING_VIOLATION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.deadlock;\n\nimport java.util.Objects;\n\npublic class InterBankSettlementService {\n\n    public void settle(BankParticipant p1, BankParticipant p2, long amount) {\n        Objects.requireNonNull(p1);\n        Objects.requireNonNull(p2);\n        if (p1.iban().equals(p2.iban())) throw new IllegalArgumentException(\"Cannot settle to same bank\");\n\n        // MUTANT: locks in caller order instead of the canonical IBAN order\n        p1.lock().lock();\n        try {\n            try { Thread.sleep(5); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }\n            p2.lock().lock();\n            try {\n                p1.adjust(-amount);\n                p2.adjust(amount);\n            } finally {\n                p2.lock().unlock();\n            }\n        } finally {\n            p1.lock().unlock();\n        }\n    }\n}"
       },
       {
         "id": "mutant_ibs_02_lock_omission",
         "name": "SecondLockOmissionMutator",
+        "mutatorType": "LockOmissionMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 15,
+        "riprStage": "RIPR_2",
+        "faultClass": "SYNCHRONIZATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.deadlock;\n\nimport java.util.Objects;\n\npublic class InterBankSettlementService {\n\n    public void settle(BankParticipant p1, BankParticipant p2, long amount) {\n        Objects.requireNonNull(p1);\n        Objects.requireNonNull(p2);\n        if (p1.iban().equals(p2.iban())) throw new IllegalArgumentException(\"Cannot settle to same bank\");\n\n        // MUTANT: the second participant is never locked\n        p1.lock().lock();\n        try {\n            p1.adjust(-amount);\n            p2.adjust(amount);\n        } finally {\n            p1.lock().unlock();\n        }\n    }\n}"
       },
       {
         "id": "mutant_ibs_03_unlock_leak",
         "name": "UnlockOmissionOnFailureMutator",
+        "mutatorType": "UnlockLeakMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 23,
+        "riprStage": "RIPR_2",
+        "faultClass": "SYNCHRONIZATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.deadlock;\n\nimport java.util.Objects;\n\npublic class InterBankSettlementService {\n\n    public void settle(BankParticipant p1, BankParticipant p2, long amount) {\n        Objects.requireNonNull(p1);\n        Objects.requireNonNull(p2);\n        if (p1.iban().equals(p2.iban())) throw new IllegalArgumentException(\"Cannot settle to same bank\");\n\n        BankParticipant first = p1.iban().compareTo(p2.iban()) < 0 ? p1 : p2;\n        BankParticipant second = (first == p1) ? p2 : p1;\n\n        // MUTANT: locks are never released\n        first.lock().lock();\n        second.lock().lock();\n        p1.adjust(-amount);\n        p2.adjust(amount);\n    }\n}"
       },
       {
         "id": "mutant_ibs_04_comparison_inversion",
         "name": "IbanComparisonInversionMutator",
+        "mutatorType": "LockOrderComparisonInversionMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 11,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONDITION_INVERSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 11,
           "removed": [
@@ -345,8 +410,12 @@
       {
         "id": "mutant_ibs_05_same_iban_allowed",
         "name": "LockBypassOnSameIbanMutator",
+        "mutatorType": "SameIbanAllowedMutator",
         "file": "src/main/java/com/enterprise/concurrency/deadlock/InterBankSettlementService.java",
         "line": 8,
+        "riprStage": "RIPR_2",
+        "faultClass": "VALIDATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.deadlock;\n\npublic class InterBankSettlementService {\n\n    public void settle(BankParticipant p1, BankParticipant p2, long amount) {\n        // MUTANT: same-IBAN guard removed and the second participant is not locked\n        p1.lock().lock();\n        try {\n            p1.adjust(-amount);\n            p2.adjust(amount);\n        } finally {\n            p1.lock().unlock();\n        }\n    }\n}"
       }
     ],
@@ -360,7 +429,12 @@
       }
     ],
     "curriculumOrder": 35,
-    "requiredMutationScore": 85
+    "requiredMutationScore": 85,
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   },
   {
     "id": "kata_test_virtual_thread_carrier_pinning",
@@ -373,7 +447,7 @@
     "targetStack": "Java 21 LTS, Virtual Threads, ReentrantLock",
     "timeLimitMinutes": 45,
     "shortDescription": "Замена synchronized на ReentrantLock для предотвращения пиннинга несущих потоков под Project Loom.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nШлюз агрегации данных **ProductAggregatorGateway** запускает тысячи виртуальных потоков (`Thread.ofVirtual()`).\n- **Carrier Thread Pinning:** В Java 21 использование блока `synchronized` во время блокирующего I/O привязывает (пиннит) виртуальный поток к нативному несущему потоку (`ForkJoinPool.carrier`), парализуя масштабируемость платформы.\n- Решение: замена ключевого слова `synchronized` на `ReentrantLock`.\n- При вызове `lock.lock()` виртуальный поток корректно освобождает carrier thread (unmounts).\n- **JFR-детектор:** `com.assessment.sandbox.VirtualThreadPinningMonitor.getPinnedEventCount()` возвращает число событий `jdk.VirtualThreadPinned` текущей тестовой сессии. На пути с `ReentrantLock` их должно быть `0`; `synchronized`-мутант даёт `>= 1`.\n\n### 🧪 Ваша цель\nВ `ProductAggregatorGatewayTest.java` напишите тесты под нагрузкой из виртуальных потоков, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (SynchronizedCarrierPinning):** Использование synchronized внутри I/O блока (JFR зафиксирует `pinned >= 1`).\n2. **Mutant 2 (TimeoutMathTruncate):** Неправильный таймаут ожидания агрегации.\n3. **Mutant 3 (LockOmission):** Удаление блокировки кэша (гонка данных).\n4. **Mutant 4 (NullProductFallbackOmission):** Падение при недоступности внешнего поставщика.\n5. **Mutant 5 (CarrierExhaustionLoop):** Блокирующий активный спин вместо park/sleep.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nШлюз агрегации данных **ProductAggregatorGateway** запускает тысячи виртуальных потоков (`Thread.ofVirtual()`).\n- **Carrier Thread Pinning:** В Java 21 использование блока `synchronized` во время блокирующего I/O привязывает (пиннит) виртуальный поток к нативному несущему потоку (`ForkJoinPool.carrier`), парализуя масштабируемость платформы.\n- Решение: замена ключевого слова `synchronized` на `ReentrantLock`.\n- При вызове `lock.lock()` виртуальный поток корректно освобождает carrier thread (unmounts).\n- **JFR-детектор:** `com.assessment.sandbox.VirtualThreadPinningMonitor.getPinnedEventCount()` возвращает число событий `jdk.VirtualThreadPinned` текущей тестовой сессии. На пути с `ReentrantLock` их должно быть `0`; `synchronized`-мутант даёт `>= 1`.\n\n### 🧪 Ваша цель\nВ `ProductAggregatorGatewayTest.java` напишите тесты под нагрузкой из виртуальных потоков, уничтожающие всех 5 мутантов:\n1. **Mutant 1 (SynchronizedCarrierPinning):** Использование synchronized внутри I/O блока (JFR зафиксирует `pinned >= 1`).\n2. **Mutant 2 (TimeoutMathTruncate):** Неправильный таймаут ожидания агрегации.\n3. **Mutant 3 (LockOmission):** Удаление блокировки кэша (гонка данных).\n4. **Mutant 4 (NullProductFallbackOmission):** Падение при недоступности внешнего поставщика.\n5. **Mutant 5 (CarrierExhaustionLoop):** Блокирующий активный спин вместо park/sleep.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте отсутствие pinning carrier при блокирующем I/O, соблюдение бюджета таймаута, блокировку записи в кэш при удержании lock, fallback недоступного поставщика и отсутствие busy-spin; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: тестируйте реальный `ProductAggregatorGateway` и value-результаты; не мокайте CUT; JFR-измерения pinning сериализуйте и не запускайте параллельно.\n- Maintainability & determinism: AAA, виртуальные потоки через `Executors.newVirtualThreadPerTaskExecutor()`, ограниченные таймауты и корректное освобождение ресурсов; без неограниченных ожиданий и случайности.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
@@ -393,8 +467,12 @@
       {
         "id": "mutant_pag_01_synchronized_pin",
         "name": "SynchronizedCarrierPinningMutator",
+        "mutatorType": "SynchronizedPinMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 13,
+        "riprStage": "RIPR_2",
+        "faultClass": "CARRIER_PINNING",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 13,
           "removed": [
@@ -423,8 +501,12 @@
       {
         "id": "mutant_pag_02_timeout_truncate",
         "name": "TimeoutMathTruncateMutator",
+        "mutatorType": "TimeoutTruncateMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 59,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 65,
           "removed": [
@@ -439,15 +521,23 @@
       {
         "id": "mutant_pag_03_lock_omission",
         "name": "LockOmissionMutator",
+        "mutatorType": "LockOmissionMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 14,
+        "riprStage": "RIPR_2",
+        "faultClass": "SYNCHRONIZATION_OMISSION",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.loom;\n\nimport java.util.HashMap;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.concurrent.TimeUnit;\nimport java.util.concurrent.locks.ReentrantLock;\n\npublic class ProductAggregatorGateway {\n\n    private final Map<String, String> cache = new HashMap<>();\n    private final ReentrantLock lock = new ReentrantLock();\n\n    public String fetchProduct(String id) {\n        // MUTANT: cache access without the lock (data race)\n        if (cache.containsKey(id)) return cache.get(id);\n        String result = resolveFromProvider(id);\n        cache.put(id, result);\n        return result;\n    }\n\n    public String fetchProductWithTimeout(String id, long timeoutMs) {\n        try {\n            if (!lock.tryLock(timeoutMs, TimeUnit.MILLISECONDS)) {\n                return \"TIMEOUT-\" + id;\n            }\n            try {\n                if (cache.containsKey(id)) return cache.get(id);\n                String result = resolveFromProvider(id);\n                cache.put(id, result);\n                return result;\n            } finally {\n                lock.unlock();\n            }\n        } catch (InterruptedException e) {\n            Thread.currentThread().interrupt();\n            return \"INTERRUPTED-\" + id;\n        }\n    }\n\n    public String awaitProduct(String id, long waitMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);\n        while (System.nanoTime() < deadline) {\n            lock.lock();\n            try {\n                String cached = cache.get(id);\n                if (cached != null) return cached;\n            } finally {\n                lock.unlock();\n            }\n            try {\n                Thread.sleep(1); // park: releases the carrier while waiting\n            } catch (InterruptedException e) {\n                Thread.currentThread().interrupt();\n                return \"INTERRUPTED-\" + id;\n            }\n        }\n        return \"FALLBACK-\" + id;\n    }\n\n    public String aggregateWithinTimeout(List<String> ids, long timeoutMs) {\n        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);\n        StringBuilder aggregated = new StringBuilder();\n        for (String id : ids) {\n            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());\n            if (remainingMs <= 0) break;\n            aggregated.append(fetchProduct(id));\n        }\n        return aggregated.toString();\n    }\n\n    public void preloadCache(String id) {\n        // MUTANT: unsynchronized HashMap write\n        cache.put(id, \"PRODUCT-\" + id);\n    }\n\n    public int getCacheSize() {\n        lock.lock();\n        try { return cache.size(); }\n        finally { lock.unlock(); }\n    }\n\n    ReentrantLock lock() { return lock; }\n\n    private String resolveFromProvider(String id) {\n        simulateBlockingIo();\n        if (id == null || id.startsWith(\"DOWN\")) return \"FALLBACK-\" + id;\n        return \"PRODUCT-\" + id;\n    }\n\n    private void simulateBlockingIo() {\n        try { Thread.sleep(3); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n    }\n}"
       },
       {
         "id": "mutant_pag_04_null_fallback",
         "name": "NullProductFallbackOmissionMutator",
+        "mutatorType": "NullFallbackMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 88,
+        "riprStage": "RIPR_2",
+        "faultClass": "RETURN_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 94,
           "removed": [
@@ -463,8 +553,12 @@
       {
         "id": "mutant_pag_05_carrier_exhaustion",
         "name": "CarrierExhaustionLoopMutator",
+        "mutatorType": "CarrierExhaustionLoopMutator",
         "file": "src/main/java/com/enterprise/concurrency/loom/ProductAggregatorGateway.java",
         "line": 47,
+        "riprStage": "RIPR_2",
+        "faultClass": "BUSY_SPIN",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 45,
           "removed": [
@@ -513,7 +607,8 @@
       }
     ],
     "curriculumOrder": 36,
-    "requiredMutationScore": 85
+    "requiredMutationScore": 85,
+    "gradingContract": "semantic_v2"
   },
   {
     "id": "kata_test_lock_free_ringbuffer_contention",
@@ -526,7 +621,7 @@
     "targetStack": "Java 21 LTS, AtomicReferenceArray, Thread.onSpinWait()",
     "timeLimitMinutes": 45,
     "shortDescription": "Построение lock-free кольцевого буфера на AtomicReferenceArray с проверкой границы N+1.",
-    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **AtomicRingBuffer<T>** реализует неблокирующий циклический буфер фиксированной емкости:\n- Хранилище: `AtomicReferenceArray<T>`.\n- Неблокирующие указатели головы (`head`) и хвоста (`tail`) на `AtomicLong`.\n- При переполнении буфера (`tail - head >= capacity`) метод `offer()` обязан возвращать `false`.\n- При пустом буфере (`head == tail`) метод `poll()` обязан возвращать `null`.\n- В цикле спин-ожидания вызывается `Thread.onSpinWait()` (инструкция процессора PAUSE).\n\n### 🧪 Ваша цель\nВ `AtomicRingBufferTest.java` протестируйте граничные условия вместимости под нагрузкой, уничтожив всех 5 мутантов:\n1. **Mutant 1 (CapacityPlusOneLeak):** Разрешение записи $N+1$ элемента при полной емкости.\n2. **Mutant 2 (PollEmptyReturnGarbage):** Возврат мусорного значения при чтении из пустого буфера.\n3. **Mutant 3 (NonAtomicIndexIncrement):** Неатомарное смещение указателей (гонка индексов).\n4. **Mutant 4 (BufferWrapArithmeticMath):** Ошибка взятия остатка по модулю емкости (`%`).\n5. **Mutant 5 (LostUpdateOnOffer):** Перезапись элементов без CAS.",
+    "instructionsMarkdown": "### 🎯 Инженерная задача\nКласс **AtomicRingBuffer<T>** реализует неблокирующий циклический буфер фиксированной емкости:\n- Хранилище: `AtomicReferenceArray<T>`.\n- Неблокирующие указатели головы (`head`) и хвоста (`tail`) на `AtomicLong`.\n- При переполнении буфера (`tail - head >= capacity`) метод `offer()` обязан возвращать `false`.\n- При пустом буфере (`head == tail`) метод `poll()` обязан возвращать `null`.\n- В цикле спин-ожидания вызывается `Thread.onSpinWait()` (инструкция процессора PAUSE).\n\n### 🧪 Ваша цель\nВ `AtomicRingBufferTest.java` протестируйте граничные условия вместимости под нагрузкой, уничтожив всех 5 мутантов:\n1. **Mutant 1 (CapacityPlusOneLeak):** Разрешение записи $N+1$ элемента при полной емкости.\n2. **Mutant 2 (PollEmptyReturnGarbage):** Возврат мусорного значения при чтении из пустого буфера.\n3. **Mutant 3 (NonAtomicIndexIncrement):** Неатомарное смещение указателей (гонка индексов).\n4. **Mutant 4 (BufferWrapArithmeticMath):** Ошибка взятия остатка по модулю емкости (`%`).\n5. **Mutant 5 (LostUpdateOnOffer):** Перезапись элементов без CAS.\n\n### 🧭 Рубрика ревью (P8)\n\n- Runtime tier: in_sandbox_now — чистый JDK 21 LTS + штатные JUnit 5 / AssertJ / stubs Spec 75; без новых JAR и JVM-флагов.\n- RIPR: проверяйте ёмкость и отказ `offer` при переполнении, `null` при пустом `poll`, отсутствие потери и дублирования элементов у конкурентных producer/consumer и корректный wrap-around индексов; нарушение должно доходить до `AssertionError`.\n- Test-double discipline: тестируйте реальный `AtomicRingBuffer` и value-элементы; не мокайте CUT.\n- Maintainability & determinism: AAA, детерминированная синхронизация потоков (`CyclicBarrier`/`CountDownLatch`), ограниченные `ExecutorService` и явные ожидаемые элементы; без незасеянной случайности и системных часов.\n- AI-audit: рассматривайте сьют как AI-сгенерированного кандидата на ревью — ищите coverage illusion, тавтологии, проглоченные исключения, rotten-green ветвления, дропнутые проверки и fault-enforcing ассерты; тесты должны проверять наблюдаемый контракт и оставаться устойчивыми к внутреннему рефакторингу.",
     "workspaceFiles": [
       {
         "path": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
@@ -546,15 +641,23 @@
       {
         "id": "mutant_arb_01_capacity_leak",
         "name": "CapacityPlusOneLeakMutator",
+        "mutatorType": "CapacityLeakMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 27,
+        "riprStage": "RIPR_2",
+        "faultClass": "BOUNDARY",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.ringbuffer;\n\nimport java.util.Objects;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.concurrent.atomic.AtomicReferenceArray;\n\npublic class AtomicRingBuffer<T> {\n\n    private final AtomicReferenceArray<T> buffer;\n    private final int capacity;\n    private final AtomicLong head = new AtomicLong(0);\n    private final AtomicLong tail = new AtomicLong(0);\n\n    public AtomicRingBuffer(int capacity) {\n        if (capacity <= 0) throw new IllegalArgumentException(\"Capacity must be positive\");\n        this.capacity = capacity;\n        this.buffer = new AtomicReferenceArray<>(capacity);\n    }\n\n    public boolean offer(T item) {\n        Objects.requireNonNull(item);\n        long currentTail = tail.getAndIncrement();\n        long currentHead = head.get();\n\n        // MUTANT: off-by-one accepts N+1 elements and overwrites the oldest slot\n        if (currentTail - currentHead > capacity) {\n            tail.decrementAndGet();\n            return false;\n        }\n\n        buffer.set((int) (currentTail % capacity), item);\n        return true;\n    }\n\n    public T poll() {\n        long currentHead = head.get();\n        long currentTail = tail.get();\n        if (currentHead >= currentTail) return null;\n        if (!head.compareAndSet(currentHead, currentHead + 1)) return null;\n        int index = (int) (currentHead % capacity);\n        T item = buffer.get(index);\n        buffer.set(index, null);\n        return item;\n    }\n\n    public int capacity() { return capacity; }\n}"
       },
       {
         "id": "mutant_arb_02_poll_empty",
         "name": "PollEmptyReturnGarbageMutator",
+        "mutatorType": "PollEmptyGarbageMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 44,
+        "riprStage": "RIPR_2",
+        "faultClass": "RETURN_VALUE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 46,
           "removed": [
@@ -570,15 +673,23 @@
       {
         "id": "mutant_arb_03_non_atomic_idx",
         "name": "NonAtomicIndexIncrementMutator",
+        "mutatorType": "NonAtomicIndexMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 32,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONCURRENCY_LOST_UPDATE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.ringbuffer;\n\nimport java.util.Objects;\nimport java.util.concurrent.atomic.AtomicReferenceArray;\n\npublic class AtomicRingBuffer<T> {\n\n    private final AtomicReferenceArray<T> buffer;\n    private final int capacity;\n    private long head = 0;\n    private long tail = 0;\n\n    public AtomicRingBuffer(int capacity) {\n        if (capacity <= 0) throw new IllegalArgumentException(\"Capacity must be positive\");\n        this.capacity = capacity;\n        this.buffer = new AtomicReferenceArray<>(capacity);\n    }\n\n    public boolean offer(T item) {\n        Objects.requireNonNull(item);\n        long currentTail = tail;\n        long currentHead = head;\n        if (currentTail - currentHead >= capacity) return false;\n        tail = currentTail + 1;\n        buffer.set((int) (currentTail % capacity), item);\n        return true;\n    }\n\n    public T poll() {\n        long currentHead = head;\n        long currentTail = tail;\n        if (currentHead >= currentTail) return null;\n        try { Thread.sleep(2); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n        // MUTANT: non-atomic head increment lets two consumers claim the same slot\n        head = currentHead + 1;\n        int index = (int) (currentHead % capacity);\n        T item = buffer.get(index);\n        buffer.set(index, null);\n        return item;\n    }\n\n    public int capacity() { return capacity; }\n}"
       },
       {
         "id": "mutant_arb_04_wrap_math",
         "name": "BufferWrapArithmeticMathMutator",
+        "mutatorType": "WrapMathMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 30,
+        "riprStage": "RIPR_2",
+        "faultClass": "ARITHMETIC",
+        "expectedKillMode": "ASSERTION_ONLY",
         "patch": {
           "start": 30,
           "removed": [
@@ -594,8 +705,12 @@
       {
         "id": "mutant_arb_05_lost_update",
         "name": "LostUpdateOnOfferMutator",
+        "mutatorType": "LostUpdateOnOfferMutator",
         "file": "src/main/java/com/enterprise/concurrency/ringbuffer/AtomicRingBuffer.java",
         "line": 31,
+        "riprStage": "RIPR_2",
+        "faultClass": "CONCURRENCY_LOST_UPDATE",
+        "expectedKillMode": "ASSERTION_ONLY",
         "mutatedContent": "package com.enterprise.concurrency.ringbuffer;\n\nimport java.util.Objects;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.concurrent.atomic.AtomicReferenceArray;\n\npublic class AtomicRingBuffer<T> {\n\n    private final AtomicReferenceArray<T> buffer;\n    private final int capacity;\n    private final AtomicLong head = new AtomicLong(0);\n    private final AtomicLong tail = new AtomicLong(0);\n\n    public AtomicRingBuffer(int capacity) {\n        if (capacity <= 0) throw new IllegalArgumentException(\"Capacity must be positive\");\n        this.capacity = capacity;\n        this.buffer = new AtomicReferenceArray<>(capacity);\n    }\n\n    public boolean offer(T item) {\n        Objects.requireNonNull(item);\n        long currentTail = tail.get();\n        long currentHead = head.get();\n        if (currentTail - currentHead >= capacity) return false;\n        try { Thread.sleep(2); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }\n        // MUTANT: non-atomic tail increment loses concurrent offers\n        tail.set(currentTail + 1);\n        buffer.set((int) (currentTail % capacity), item);\n        return true;\n    }\n\n    public T poll() {\n        while (true) {\n            long currentHead = head.get();\n            long currentTail = tail.get();\n            if (currentHead >= currentTail) return null;\n            if (head.compareAndSet(currentHead, currentHead + 1)) {\n                int index = (int) (currentHead % capacity);\n                T item;\n                while ((item = buffer.get(index)) == null || !buffer.compareAndSet(index, item, null)) {\n                    if (Thread.currentThread().isInterrupted()) return null;\n                    Thread.onSpinWait();\n                }\n                return item;\n            }\n            Thread.onSpinWait();\n        }\n    }\n\n    public int capacity() { return capacity; }\n}"
       }
     ],
@@ -609,6 +724,11 @@
       }
     ],
     "curriculumOrder": 37,
-    "requiredMutationScore": 85
+    "requiredMutationScore": 85,
+    "gradingContract": "semantic_v2",
+    "oracleDimensions": [
+      "VALUE_STATE_EQUALITY",
+      "BOUNDARY_PARAMETERIZED_INPUT"
+    ]
   }
 ]

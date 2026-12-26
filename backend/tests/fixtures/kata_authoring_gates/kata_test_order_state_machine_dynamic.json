@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_order_state_machine_dynamic",
+  "fixtureId": "kata_test_order_state_machine_dynamic",
+  "description": "Legacy L3 state-machine kata kata_test_order_state_machine_dynamic at in_sandbox_now tier: golden verifies allowed transitions from CREATED/PAID/SHIPPED and rejects cancellation after shipment, backward transitions and transitions out of DELIVERED/CANCELLED, killing all 4 OrderStateMachine mutants explicitly; four weak suites isolate each mutant and calibration reuses the starter transition smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class OrderStateMachineTest {\n\n    private OrderStateMachine toShipped() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        sm.transitionTo(OrderStatus.SHIPPED);\n        return sm;\n    }\n\n    @Test\n    @DisplayName(\"SHIPPED cannot be cancelled (Kills CancelAfterShippedMutator)\")\n    public void shippedCannotBeCancelled() {\n        OrderStateMachine sm = toShipped();\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.CANCELLED));\n        assertEquals(OrderStatus.SHIPPED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"PAID cannot go backwards to CREATED (Kills BackwardsTransitionMutator)\")\n    public void paidCannotGoBackToCreated() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.CREATED));\n        assertEquals(OrderStatus.PAID, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"DELIVERED is terminal (Kills DeliveredPermitsTransitionMutator)\")\n    public void deliveredIsTerminal() {\n        OrderStateMachine sm = toShipped();\n        sm.transitionTo(OrderStatus.DELIVERED);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.PAID));\n        assertEquals(OrderStatus.DELIVERED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"CANCELLED is terminal (Kills CancelledPermitsTransitionMutator)\")\n    public void cancelledIsTerminal() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.CANCELLED);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.PAID));\n        assertEquals(OrderStatus.CANCELLED, sm.getStatus());\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_sm_01_cancel_after_shipped",
+      "mutant_sm_02_backwards_transition",
+      "mutant_sm_03_delivered_permits",
+      "mutant_sm_04_cancelled_permits"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class OrderStateMachineTest {\n\n    private OrderStateMachine toShipped() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        sm.transitionTo(OrderStatus.SHIPPED);\n        return sm;\n    }\n\n    @Test\n    @DisplayName(\"SHIPPED cannot be cancelled (Kills CancelAfterShippedMutator)\")\n    public void shippedCannotBeCancelled() {\n        OrderStateMachine sm = toShipped();\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.CANCELLED));\n        assertEquals(OrderStatus.SHIPPED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"PAID cannot go backwards to CREATED (Kills BackwardsTransitionMutator)\")\n    public void paidCannotGoBackToCreated() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.CREATED));\n        assertEquals(OrderStatus.PAID, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"DELIVERED is terminal (Kills DeliveredPermitsTransitionMutator)\")\n    public void deliveredIsTerminal() {\n        OrderStateMachine sm = toShipped();\n        sm.transitionTo(OrderStatus.DELIVERED);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.PAID));\n        assertEquals(OrderStatus.DELIVERED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"CANCELLED is terminal (Kills CancelledPermitsTransitionMutator)\")\n    public void cancelledIsTerminal() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.CANCELLED);\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.PAID));\n        assertEquals(OrderStatus.CANCELLED, sm.getStatus());\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_cancel_after_shipped",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\npublic class OrderStateMachineTest {\n\n    @Test\n    public void weakCancelAfterShipped() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        sm.transitionTo(OrderStatus.SHIPPED);\n        assertThatThrownBy(() -> sm.transitionTo(OrderStatus.CANCELLED)).isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_backwards_transition",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\npublic class OrderStateMachineTest {\n\n    @Test\n    public void weakBackwardsTransition() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        assertThatThrownBy(() -> sm.transitionTo(OrderStatus.CREATED)).isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_delivered_permits",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\npublic class OrderStateMachineTest {\n\n    @Test\n    public void weakDeliveredPermits() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        sm.transitionTo(OrderStatus.SHIPPED);\n        sm.transitionTo(OrderStatus.DELIVERED);\n        assertThatThrownBy(() -> sm.transitionTo(OrderStatus.PAID)).isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_cancelled_permits",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.Test;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\npublic class OrderStateMachineTest {\n\n    @Test\n    public void weakCancelledPermits() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.CANCELLED);\n        assertThatThrownBy(() -> sm.transitionTo(OrderStatus.PAID)).isInstanceOf(IllegalStateException.class);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/assessment/statemachine/OrderStateMachineTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.assessment.statemachine;\n\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport static org.junit.jupiter.api.Assertions.*;\n\npublic class OrderStateMachineTest {\n\n    @Test\n    @DisplayName(\"Should start in CREATED status and transition to PAID\")\n    public void testCreatedToPaid() {\n        OrderStateMachine sm = new OrderStateMachine();\n        assertEquals(OrderStatus.CREATED, sm.getStatus());\n        sm.transitionTo(OrderStatus.PAID);\n        assertEquals(OrderStatus.PAID, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"Should walk the happy path CREATED -> PAID -> SHIPPED -> DELIVERED\")\n    public void testHappyPathToDelivered() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.PAID);\n        sm.transitionTo(OrderStatus.SHIPPED);\n        sm.transitionTo(OrderStatus.DELIVERED);\n        assertEquals(OrderStatus.DELIVERED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"Should allow cancellation from CREATED\")\n    public void testCancelFromCreated() {\n        OrderStateMachine sm = new OrderStateMachine();\n        sm.transitionTo(OrderStatus.CANCELLED);\n        assertEquals(OrderStatus.CANCELLED, sm.getStatus());\n    }\n\n    @Test\n    @DisplayName(\"Should reject an illegal jump CREATED -> SHIPPED\")\n    public void testIllegalJumpThrows() {\n        OrderStateMachine sm = new OrderStateMachine();\n        assertThrows(IllegalStateException.class, () -> sm.transitionTo(OrderStatus.SHIPPED));\n        assertEquals(OrderStatus.CREATED, sm.getStatus());\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 0/4 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_order_state_machine_dynamic (shard 06) is distinct from other state-machine katas: it isolates the OrderStatus lifecycle and guarded transitionTo branches."
+}

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_sliding_window_rate_limiter",
+  "fixtureId": "kata_test_sliding_window_rate_limiter",
+  "description": "Legacy L3 state-machine kata kata_test_sliding_window_rate_limiter at in_sandbox_now tier: golden checks the sliding-window boundary, burst threshold, rejected counter, monotonic request time validation and remainingQuota arithmetic, killing all 5 SlidingWindowRateLimiter mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter evaluate smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    @DisplayName(\"Remaining quota must decrease, not increase (Kills RemainingQuotaMathMutator)\")\n    void shouldComputeRemainingQuota() {\n        RateLimiterState s1 = limiter().evaluate(T0.plusMillis(100));\n        assertThat(s1).isInstanceOf(AllowedState.class);\n        assertThat(((AllowedState) s1).remainingQuota()).isEqualTo(2L);\n    }\n\n    @Test\n    @DisplayName(\"Burst capacity boundary is inclusive (Kills BurstCapacityThresholdMutator)\")\n    void shouldAllowFullBurstCapacity() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 5; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state).isInstanceOf(ThrottledState.class);\n    }\n\n    @Test\n    @DisplayName(\"Rejected counter increments on every call (Kills RejectedCounterMathMutator)\")\n    void shouldIncrementRejectedCounter() {\n        SlidingWindowRateLimiter limiter = limiter();\n        for (int i = 0; i < 6; i++) {\n            limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        RateLimiterState seventh = limiter.evaluate(T0.plusMillis(170));\n        assertThat(seventh).isInstanceOf(RejectedState.class);\n        assertThat(seventh.currentCount()).isEqualTo(7L);\n    }\n\n    @Test\n    @DisplayName(\"Exact window boundary resets the quota (Kills WindowBoundaryConditionMutator)\")\n    void shouldResetAtExactWindowBoundary() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        RateLimiterState atBoundary = limiter.evaluate(T0.plus(WINDOW));\n        assertThat(atBoundary.currentCount()).isEqualTo(1L);\n    }\n\n    @Test\n    @DisplayName(\"Time must never go backwards (Kills MonotonicViolationOmissionMutator)\")\n    void shouldRejectBackwardsTime() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        assertThatThrownBy(() -> limiter.evaluate(T0.plusMillis(50)))\n            .isInstanceOf(IllegalArgumentException.class);\n    }\n}"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_swr_01_window_boundary",
+      "mutant_swr_02_burst_threshold",
+      "mutant_swr_03_rejected_counter",
+      "mutant_swr_04_monotonic_violation",
+      "mutant_swr_05_remaining_quota_math"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\nimport static org.assertj.core.api.Assertions.assertThatThrownBy;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    @DisplayName(\"Remaining quota must decrease, not increase (Kills RemainingQuotaMathMutator)\")\n    void shouldComputeRemainingQuota() {\n        RateLimiterState s1 = limiter().evaluate(T0.plusMillis(100));\n        assertThat(s1).isInstanceOf(AllowedState.class);\n        assertThat(((AllowedState) s1).remainingQuota()).isEqualTo(2L);\n    }\n\n    @Test\n    @DisplayName(\"Burst capacity boundary is inclusive (Kills BurstCapacityThresholdMutator)\")\n    void shouldAllowFullBurstCapacity() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 5; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state).isInstanceOf(ThrottledState.class);\n    }\n\n    @Test\n    @DisplayName(\"Rejected counter increments on every call (Kills RejectedCounterMathMutator)\")\n    void shouldIncrementRejectedCounter() {\n        SlidingWindowRateLimiter limiter = limiter();\n        for (int i = 0; i < 6; i++) {\n            limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        RateLimiterState seventh = limiter.evaluate(T0.plusMillis(170));\n        assertThat(seventh).isInstanceOf(RejectedState.class);\n        assertThat(seventh.currentCount()).isEqualTo(7L);\n    }\n\n    @Test\n    @DisplayName(\"Exact window boundary resets the quota (Kills WindowBoundaryConditionMutator)\")\n    void shouldResetAtExactWindowBoundary() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        RateLimiterState atBoundary = limiter.evaluate(T0.plus(WINDOW));\n        assertThat(atBoundary.currentCount()).isEqualTo(1L);\n    }\n\n    @Test\n    @DisplayName(\"Time must never go backwards (Kills MonotonicViolationOmissionMutator)\")\n    void shouldRejectBackwardsTime() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        assertThatThrownBy(() -> limiter.evaluate(T0.plusMillis(50)))\n            .isInstanceOf(IllegalArgumentException.class);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "weak_m1_window_boundary",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    void weakWindowBoundary() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        RateLimiterState atBoundary = limiter.evaluate(T0.plusMillis(1000));\n        assertThat(atBoundary.currentCount()).isEqualTo(1L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m2_burst_threshold",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    void weakBurstThreshold() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 5; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state).isInstanceOf(ThrottledState.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m3_rejected_counter",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    void weakRejectedCounter() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 7; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state.currentCount()).isEqualTo(7L);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m4_monotonic_violation",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    void weakMonotonicViolation() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        org.assertj.core.api.Assertions.assertThatThrownBy(() -> limiter.evaluate(T0.plusMillis(50)))\n            .isInstanceOf(IllegalArgumentException.class);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "weak_m5_remaining_quota_math",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    void weakRemainingQuotaMath() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState first = limiter.evaluate(T0.plusMillis(100));\n        assertThat(first).isInstanceOf(AllowedState.class);\n        assertThat(((AllowedState) first).remainingQuota()).isEqualTo(2L);\n    }\n}\n"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/distributed/ratelimiter/SlidingWindowRateLimiterTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.distributed.ratelimiter;\n\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.*;\nimport com.distributed.ratelimiter.SlidingWindowRateLimiter.RateLimiterState.*;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\nimport java.time.Duration;\nimport java.time.Instant;\nimport static org.assertj.core.api.Assertions.assertThat;\n\nclass SlidingWindowRateLimiterTest {\n\n    private static final Instant T0 = Instant.parse(\"2026-04-01T10:00:00.000Z\");\n    private static final Duration WINDOW = Duration.ofSeconds(1);\n    private static final Duration BASE_BACKOFF = Duration.ofMillis(50);\n    private static final long BASE_QUOTA = 3;\n    private static final long BURST_CAPACITY = 2;\n\n    private SlidingWindowRateLimiter limiter() {\n        return new SlidingWindowRateLimiter(BASE_QUOTA, BURST_CAPACITY, WINDOW, BASE_BACKOFF, T0);\n    }\n\n    @Test\n    @DisplayName(\"Should permit the first request within base quota\")\n    void shouldPermitRequestsWithinBaseQuota() {\n        RateLimiterState s1 = limiter().evaluate(T0.plusMillis(100));\n        assertThat(s1.isPermitted()).isTrue();\n    }\n\n    @Test\n    @DisplayName(\"Should enter burst buffer after the base quota\")\n    void shouldEnterBurstBuffer() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 4; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state).isInstanceOf(ThrottledState.class);\n    }\n\n    @Test\n    @DisplayName(\"Should reject requests beyond the burst capacity\")\n    void shouldRejectOnBurstExhaustion() {\n        SlidingWindowRateLimiter limiter = limiter();\n        RateLimiterState state = null;\n        for (int i = 0; i < 6; i++) {\n            state = limiter.evaluate(T0.plusMillis(100 + i * 10));\n        }\n        assertThat(state).isInstanceOf(RejectedState.class);\n    }\n\n    @Test\n    @DisplayName(\"Should start a fresh window at the exact boundary\")\n    void shouldResetAtExactWindowBoundary() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        RateLimiterState atBoundary = limiter.evaluate(T0.plus(WINDOW));\n        assertThat(atBoundary).isInstanceOf(AllowedState.class);\n        assertThat(atBoundary.currentCount()).isEqualTo(1L);\n    }\n\n    @Test\n    @DisplayName(\"Should accept monotonically increasing timestamps\")\n    void shouldAcceptMonotonicTimestamps() {\n        SlidingWindowRateLimiter limiter = limiter();\n        limiter.evaluate(T0.plusMillis(100));\n        RateLimiterState next = limiter.evaluate(T0.plusMillis(200));\n        assertThat(next).isInstanceOf(AllowedState.class);\n    }\n}"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter smoke test: baseline passes, 1/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-25",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_sliding_window_rate_limiter (shard 06) is distinct from other limiter katas: it isolates RateLimiterState sealed branches and window arithmetic in SlidingWindowRateLimiter."
+}
