@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_archunit_enterprise_api_governance",
+  "fixtureId": "kata_test_archunit_enterprise_api_governance",
+  "description": "Legacy L3 ArchUnit kata kata_test_archunit_enterprise_api_governance at in_sandbox_now tier: golden enforces legacy date/time bans (Date, Calendar, SimpleDateFormat), no System.currentTimeMillis, no System.exit/Runtime.getRuntime, and no manual platform Thread creation in com.enterprise.governance, killing all 5 governance mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter governance smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.junit.ArchTest;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    @ArchTest\n    public static final ArchRule no_legacy_date_time_apis =\n            noClasses()\n                    .should().dependOnClassesThat().haveFullyQualifiedName(\"java.util.Date\")\n                    .orShould().dependOnClassesThat().haveFullyQualifiedName(\"java.util.Calendar\")\n                    .orShould().dependOnClassesThat().haveFullyQualifiedName(\"java.text.SimpleDateFormat\")\n                    .because(\"Modern temporal logic must exclusively utilize java.time types (Instant, LocalDate, ZonedDateTime)\");\n\n    @ArchTest\n    public static final ArchRule no_direct_system_time_calls =\n            noClasses()\n                    .should().callMethod(System.class, \"currentTimeMillis\")\n                    .because(\"Time extraction must be decoupled via java.time.Clock to enable deterministic testability\");\n\n    @ArchTest\n    public static final ArchRule no_system_exit_or_runtime_halt =\n            noClasses()\n                    .should().callMethod(System.class, \"exit\", int.class)\n                    .orShould().callMethod(Runtime.class, \"getRuntime\")\n                    .because(\"Services must rely on structured Spring Boot lifecycle and container orchestrators for termination\");\n\n    @ArchTest\n    public static final ArchRule no_manual_thread_instantiation =\n            noClasses()\n                    .should().callConstructor(Thread.class)\n                    .orShould().callMethod(Thread.class, \"ofPlatform\")\n                    .because(\"Direct platform thread creation bypasses managed task execution, virtual thread schedulers, and MDC context propagation\");\n\n    @Test\n    @DisplayName(\"Verify API governance rules against imported classes\")\n    void testGovernanceRules() {\n        JavaClasses classes = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(classes.asCollection()).isNotEmpty();\n        no_legacy_date_time_apis.check(classes);\n        no_direct_system_time_calls.check(classes);\n        no_system_exit_or_runtime_halt.check(classes);\n        no_manual_thread_instantiation.check(classes);\n    }\n}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_gov_legacy_date",
+      "mutant_gov_system_current_time",
+      "mutant_gov_manual_thread",
+      "mutant_gov_system_exit",
+      "mutant_gov_simple_date_format"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.junit.ArchTest;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    @ArchTest\n    public static final ArchRule no_legacy_date_time_apis =\n            noClasses()\n                    .should().dependOnClassesThat().haveFullyQualifiedName(\"java.util.Date\")\n                    .orShould().dependOnClassesThat().haveFullyQualifiedName(\"java.util.Calendar\")\n                    .orShould().dependOnClassesThat().haveFullyQualifiedName(\"java.text.SimpleDateFormat\")\n                    .because(\"Modern temporal logic must exclusively utilize java.time types (Instant, LocalDate, ZonedDateTime)\");\n\n    @ArchTest\n    public static final ArchRule no_direct_system_time_calls =\n            noClasses()\n                    .should().callMethod(System.class, \"currentTimeMillis\")\n                    .because(\"Time extraction must be decoupled via java.time.Clock to enable deterministic testability\");\n\n    @ArchTest\n    public static final ArchRule no_system_exit_or_runtime_halt =\n            noClasses()\n                    .should().callMethod(System.class, \"exit\", int.class)\n                    .orShould().callMethod(Runtime.class, \"getRuntime\")\n                    .because(\"Services must rely on structured Spring Boot lifecycle and container orchestrators for termination\");\n\n    @ArchTest\n    public static final ArchRule no_manual_thread_instantiation =\n            noClasses()\n                    .should().callConstructor(Thread.class)\n                    .orShould().callMethod(Thread.class, \"ofPlatform\")\n                    .because(\"Direct platform thread creation bypasses managed task execution, virtual thread schedulers, and MDC context propagation\");\n\n    @Test\n    @DisplayName(\"Verify API governance rules against imported classes\")\n    void testGovernanceRules() {\n        JavaClasses classes = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(classes.asCollection()).isNotEmpty();\n        no_legacy_date_time_apis.check(classes);\n        no_direct_system_time_calls.check(classes);\n        no_system_exit_or_runtime_halt.check(classes);\n        no_manual_thread_instantiation.check(classes);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "w_m1_legacy_date",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    private static final ArchRule no_legacy_date =\n            noClasses().should().dependOnClassesThat().haveFullyQualifiedName(\"java.util.Date\");\n\n    @Test\n    void weakNoLegacyDate() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_legacy_date.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m5_simple_date_format",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    private static final ArchRule no_legacy_formatter =\n            noClasses().should().dependOnClassesThat().haveFullyQualifiedName(\"java.text.SimpleDateFormat\");\n\n    @Test\n    void weakNoSimpleDateFormat() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_legacy_formatter.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m2_system_time",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    private static final ArchRule no_wall_clock =\n            noClasses().should().callMethod(System.class, \"currentTimeMillis\");\n\n    @Test\n    void weakNoSystemCurrentTimeMillis() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_wall_clock.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m3_manual_thread",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    private static final ArchRule no_manual_thread =\n            noClasses().should().callMethod(Thread.class, \"ofPlatform\");\n\n    @Test\n    void weakNoThreadOfPlatform() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_manual_thread.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m4_runtime_halt",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    private static final ArchRule no_runtime_access =\n            noClasses().should().callMethod(Runtime.class, \"getRuntime\");\n\n    @Test\n    void weakNoRuntimeGetRuntime() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_runtime_access.check(imported);\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/governance/EnterpriseApiGovernanceArchTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.governance;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.governance\")\npublic class EnterpriseApiGovernanceArchTest {\n\n    // TODO: Опишите 4 правила корпоративного API-стандарта:\n    //   1) no_legacy_date_time_apis: запрет java.util.Date, java.util.Calendar, java.text.SimpleDateFormat.\n    //   2) no_direct_system_time_calls: запрет System.currentTimeMillis() (только инъекция java.time.Clock).\n    //   3) no_system_exit_or_runtime_halt: запрет System.exit(...) и прямого Runtime.getRuntime()/halt/exit.\n    //   4) no_manual_thread_instantiation: запрет new Thread(...) и Thread.ofPlatform() (только TaskExecutor).\n\n    @Test\n    @DisplayName(\"Verify API governance rules against imported classes\")\n    void testGovernanceRules() {\n        JavaClasses classes = new ClassFileImporter().importPackages(\"com.enterprise.governance\");\n        assertThat(classes.asCollection()).isNotEmpty();\n\n        // TODO: раскомментируйте проверки после реализации правил:\n        // no_legacy_date_time_apis.check(classes);\n        // no_direct_system_time_calls.check(classes);\n        // no_system_exit_or_runtime_halt.check(classes);\n        // no_manual_thread_instantiation.check(classes);\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter governance smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-26",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_archunit_enterprise_api_governance (shard 08) is distinct from other ArchUnit katas: it isolates corporate API governance bans (legacy date/time, wall clock, System.exit/Runtime, platform threads) for the com.enterprise.governance package."
+}

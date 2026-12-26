@@ -1,32 +1,18 @@
 {
   "schemaVersion": 1,
   "phase": "legacy_cohort_semantic_v2_migration",
-  "batch": "B4-shards-06-07",
+  "batch": "B5-shard-08-legacy",
   "allowedKataIds": [
-    "kata_test_order_state_machine_dynamic",
-    "kata_test_idempotent_account_service",
-    "kata_test_resilience_circuit_breaker",
-    "kata_test_sliding_window_rate_limiter",
-    "kata_test_distributed_saga_orchestrator",
-    "kata_test_awaitility_polling_stability",
-    "kata_test_race_condition_ledger_transfer",
-    "kata_test_deadlock_provocation_ordered_locking",
-    "kata_test_virtual_thread_carrier_pinning",
-    "kata_test_lock_free_ringbuffer_contention"
+    "kata_test_archunit_layer_isolation",
+    "kata_test_archunit_enterprise_api_governance",
+    "kata_test_archunit_transactional_integrity"
   ],
   "allowedSnapshotChanges": {
     "catalog": [],
     "evaluation": [
-      "kata_test_order_state_machine_dynamic",
-      "kata_test_idempotent_account_service",
-      "kata_test_resilience_circuit_breaker",
-      "kata_test_sliding_window_rate_limiter",
-      "kata_test_distributed_saga_orchestrator",
-      "kata_test_awaitility_polling_stability",
-      "kata_test_race_condition_ledger_transfer",
-      "kata_test_deadlock_provocation_ordered_locking",
-      "kata_test_virtual_thread_carrier_pinning",
-      "kata_test_lock_free_ringbuffer_contention"
+      "kata_test_archunit_layer_isolation",
+      "kata_test_archunit_enterprise_api_governance",
+      "kata_test_archunit_transactional_integrity"
     ]
   },
   "expiresWhenPhaseCloses": true

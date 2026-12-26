@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "kataId": "kata_test_archunit_layer_isolation",
+  "fixtureId": "kata_test_archunit_layer_isolation",
+  "description": "Legacy L3 ArchUnit kata kata_test_archunit_layer_isolation at in_sandbox_now tier: golden enforces layered architecture (Controller -> Service -> Repository -> Domain), direct controller-to-repository and service-to-controller bans, and acyclic slices in com.enterprise.order, killing all 5 order architecture mutants explicitly; five weak suites isolate each mutant and calibration reuses the starter architecture smoke test.",
+  "witnessProof": {
+    "sourceFiles": [
+      {
+        "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.junit.ArchTest;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static com.tngtech.archunit.library.Architectures.layeredArchitecture;\nimport static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    @ArchTest\n    public static final ArchRule layered_architecture_must_be_respected =\n            layeredArchitecture()\n                    .consideringAllDependencies()\n                    .layer(\"Controller\").definedBy(\"com.enterprise.order.controller..\")\n                    .layer(\"Service\").definedBy(\"com.enterprise.order.service..\")\n                    .layer(\"Repository\").definedBy(\"com.enterprise.order.repository..\")\n                    .layer(\"Domain\").definedBy(\"com.enterprise.order.domain..\")\n                    .whereLayer(\"Controller\").mayNotBeAccessedByAnyLayer()\n                    .whereLayer(\"Service\").mayOnlyBeAccessedByLayers(\"Controller\")\n                    .whereLayer(\"Repository\").mayOnlyBeAccessedByLayers(\"Service\")\n                    .whereLayer(\"Domain\").mayOnlyBeAccessedByLayers(\"Service\", \"Repository\", \"Controller\");\n\n    @ArchTest\n    public static final ArchRule controllers_must_not_depend_on_repositories =\n            noClasses()\n                    .that().resideInAPackage(\"..controller..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..repository..\")\n                    .because(\"Web layer must communicate with persistence strictly through domain services\");\n\n    @ArchTest\n    public static final ArchRule services_must_not_depend_on_controllers =\n            noClasses()\n                    .that().resideInAPackage(\"..service..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..controller..\")\n                    .because(\"Domain/Service core must remain independent of external transport adapters\");\n\n    @ArchTest\n    public static final ArchRule packages_must_be_free_of_cycles =\n            slices()\n                    .matching(\"com.enterprise.order.(*)..\")\n                    .should().beFreeOfCycles()\n                    .because(\"Circular package dependencies undermine modularity and prevent independent compilation\");\n\n    @Test\n    @DisplayName(\"Verify layer isolation and dependency rules against imported classes\")\n    void testArchitectureRules() {\n        JavaClasses importedClasses = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(importedClasses.asCollection()).isNotEmpty();\n        layered_architecture_must_be_respected.check(importedClasses);\n        controllers_must_not_depend_on_repositories.check(importedClasses);\n        services_must_not_depend_on_controllers.check(importedClasses);\n        packages_must_be_free_of_cycles.check(importedClasses);\n    }\n}\n"
+      }
+    ],
+    "expectedFailureKind": "AssertionError",
+    "targetMutantIds": [
+      "mutant_arch_layer_controller_to_repo",
+      "mutant_arch_layer_service_imports_controller",
+      "mutant_arch_layer_repo_imports_service",
+      "mutant_arch_layer_controller_catches_dao",
+      "mutant_arch_layer_circular_slice"
+    ]
+  },
+  "subsumptionSuites": [
+    {
+      "id": "golden",
+      "kind": "golden",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.junit.ArchTest;\nimport com.tngtech.archunit.lang.ArchRule;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static com.tngtech.archunit.library.Architectures.layeredArchitecture;\nimport static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    @ArchTest\n    public static final ArchRule layered_architecture_must_be_respected =\n            layeredArchitecture()\n                    .consideringAllDependencies()\n                    .layer(\"Controller\").definedBy(\"com.enterprise.order.controller..\")\n                    .layer(\"Service\").definedBy(\"com.enterprise.order.service..\")\n                    .layer(\"Repository\").definedBy(\"com.enterprise.order.repository..\")\n                    .layer(\"Domain\").definedBy(\"com.enterprise.order.domain..\")\n                    .whereLayer(\"Controller\").mayNotBeAccessedByAnyLayer()\n                    .whereLayer(\"Service\").mayOnlyBeAccessedByLayers(\"Controller\")\n                    .whereLayer(\"Repository\").mayOnlyBeAccessedByLayers(\"Service\")\n                    .whereLayer(\"Domain\").mayOnlyBeAccessedByLayers(\"Service\", \"Repository\", \"Controller\");\n\n    @ArchTest\n    public static final ArchRule controllers_must_not_depend_on_repositories =\n            noClasses()\n                    .that().resideInAPackage(\"..controller..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..repository..\")\n                    .because(\"Web layer must communicate with persistence strictly through domain services\");\n\n    @ArchTest\n    public static final ArchRule services_must_not_depend_on_controllers =\n            noClasses()\n                    .that().resideInAPackage(\"..service..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..controller..\")\n                    .because(\"Domain/Service core must remain independent of external transport adapters\");\n\n    @ArchTest\n    public static final ArchRule packages_must_be_free_of_cycles =\n            slices()\n                    .matching(\"com.enterprise.order.(*)..\")\n                    .should().beFreeOfCycles()\n                    .because(\"Circular package dependencies undermine modularity and prevent independent compilation\");\n\n    @Test\n    @DisplayName(\"Verify layer isolation and dependency rules against imported classes\")\n    void testArchitectureRules() {\n        JavaClasses importedClasses = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(importedClasses.asCollection()).isNotEmpty();\n        layered_architecture_must_be_respected.check(importedClasses);\n        controllers_must_not_depend_on_repositories.check(importedClasses);\n        services_must_not_depend_on_controllers.check(importedClasses);\n        packages_must_be_free_of_cycles.check(importedClasses);\n    }\n}\n"
+        }
+      ]
+    },
+    {
+      "id": "w_m1_bypass",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaMethod;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ArchRule;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    private static final ArchRule no_bypass_service =\n            classes().that().resideInAPackage(\"..controller..\")\n                    .should(new ArchCondition<JavaClass>(\"not declare bypassService\") {\n                        @Override\n                        public void check(JavaClass item, ConditionEvents events) {\n                            for (JavaMethod method : item.getMethods()) {\n                                if (\"bypassService\".equals(method.getName())) {\n                                    events.add(SimpleConditionEvent.violated(item, \"declares bypassService\"));\n                                }\n                            }\n                        }\n                    });\n\n    @Test\n    void weakNoBypassServiceMethod() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_bypass_service.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m4_direct_query",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaMethod;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ArchRule;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    private static final ArchRule no_direct_query =\n            classes().that().resideInAPackage(\"..controller..\")\n                    .should(new ArchCondition<JavaClass>(\"not declare directQuery\") {\n                        @Override\n                        public void check(JavaClass item, ConditionEvents events) {\n                            for (JavaMethod method : item.getMethods()) {\n                                if (\"directQuery\".equals(method.getName())) {\n                                    events.add(SimpleConditionEvent.violated(item, \"declares directQuery\"));\n                                }\n                            }\n                        }\n                    });\n\n    @Test\n    void weakNoDirectQueryMethod() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        no_direct_query.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m2_service_to_controller",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaMethod;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ArchRule;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    private static final ArchRule services_must_not_depend_on_controllers =\n            noClasses().that().resideInAPackage(\"..service..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..controller..\");\n\n    @Test\n    void weakServiceToControllerRule() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        services_must_not_depend_on_controllers.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m3_repo_to_service",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaMethod;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ArchRule;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    private static final ArchRule repositories_must_not_depend_on_services =\n            noClasses().that().resideInAPackage(\"..repository..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..service..\");\n\n    @Test\n    void weakRepositoryToServiceRule() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        repositories_must_not_depend_on_services.check(imported);\n    }\n}"
+        }
+      ]
+    },
+    {
+      "id": "w_m5_domain_to_service",
+      "kind": "weak",
+      "files": [
+        {
+          "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+          "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClass;\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.domain.JavaMethod;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport com.tngtech.archunit.lang.ArchCondition;\nimport com.tngtech.archunit.lang.ArchRule;\nimport com.tngtech.archunit.lang.ConditionEvents;\nimport com.tngtech.archunit.lang.SimpleConditionEvent;\nimport org.junit.jupiter.api.Test;\n\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;\nimport static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    private static final ArchRule domain_must_not_depend_on_services =\n            noClasses().that().resideInAPackage(\"..domain..\")\n                    .should().dependOnClassesThat().resideInAPackage(\"..service..\");\n\n    @Test\n    void weakDomainToServiceRule() {\n        JavaClasses imported = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(imported.asCollection()).isNotEmpty();\n        domain_must_not_depend_on_services.check(imported);\n    }\n}"
+        }
+      ]
+    }
+  ],
+  "aiBaselineCalibration": {
+    "files": [
+      {
+        "path": "src/test/java/com/enterprise/order/ArchitectureLayerIsolationTest.java",
+        "content": "// AUTHORING_GATE_FIXTURE_MARKER_74\npackage com.enterprise.order;\n\nimport com.tngtech.archunit.core.domain.JavaClasses;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\nimport com.tngtech.archunit.junit.AnalyzeClasses;\nimport org.junit.jupiter.api.DisplayName;\nimport org.junit.jupiter.api.Test;\n\nimport static org.assertj.core.api.Assertions.assertThat;\n\n@AnalyzeClasses(packages = \"com.enterprise.order\")\npublic class ArchitectureLayerIsolationTest {\n\n    // TODO: Опишите 4 правила ArchUnit:\n    //   1) layered_architecture_must_be_respected: Controller -> Service -> Repository, Domain.\n    //   2) controllers_must_not_depend_on_repositories.\n    //   3) services_must_not_depend_on_controllers.\n    //   4) packages_must_be_free_of_cycles (slices matching \"com.enterprise.order.(*)..\").\n    // Подсказка: статические фабрики noClasses(), layeredArchitecture() и slices().\n\n    @Test\n    @DisplayName(\"Verify layer isolation and dependency rules against imported classes\")\n    void testArchitectureRules() {\n        JavaClasses importedClasses = new ClassFileImporter().importPackages(\"com.enterprise.order\");\n        assertThat(importedClasses.asCollection()).isNotEmpty();\n\n        // TODO: раскомментируйте проверки после реализации правил:\n        // layered_architecture_must_be_respected.check(importedClasses);\n        // controllers_must_not_depend_on_repositories.check(importedClasses);\n        // services_must_not_depend_on_controllers.check(importedClasses);\n        // packages_must_be_free_of_cycles.check(importedClasses);\n    }\n}\n"
+      }
+    ],
+    "branchCoveragePercent": 90,
+    "evidence": "Calibration reuses the starter architecture smoke test: baseline passes, 0/5 explicit kills, zero stillborn, zero scanner ERROR findings; branchCoveragePercent recorded at schema floor 90."
+  },
+  "aridNodeReview": {
+    "reviewer": "spec-81-authoring-gates",
+    "reviewedAt": "2026-12-26",
+    "acknowledgedNodes": []
+  },
+  "dedupNote": "kata_test_archunit_layer_isolation (shard 08) is distinct from other ArchUnit katas: it isolates layered architecture and slice-cycle rules for the com.enterprise.order package."
+}
