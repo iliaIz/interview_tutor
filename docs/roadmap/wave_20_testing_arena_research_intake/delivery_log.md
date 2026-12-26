@@ -577,3 +577,10 @@ Process SSOT: [`06_wave_a_execution_playbook.md`](06_wave_a_execution_playbook.m
 - Deviations / decisions: standalone authoring-gates step passed 76/76 and local batch verifier passed in repeated runs, but the verifier's second authoring run flaked once (75/76) on remote; widened sub-second observation/sleep windows and increased ringbuffer duplicate-race rounds (12 consumers / 40 rounds) in weak suites only. No manifest, snapshot, allowlist, production, starter, golden, mutant, or threshold changes.
 - Metrics: weak-suite probes exact singletons for all four adjusted katas; targeted 10/10 T64 fixture validation PASS; local `verify_legacy_migration.js --mode=batch --json` EXIT 0 with 10/10 seams PASS and `legacyRemaining=3`.
 - Log appended: 2026-12-26 (hardening committed; remote `ai-verify.yml` rerun pending).
+
+### 2026-12-26 - Spec 81 T64 follow-up 2 (#358): Rewrote awaitility weak_m2/weak_m4 timing-sensitive assertions
+- Tickets: #358 (T64); follow-up to remote `ai-verify.yml` run `51945294840` on `04ad1c3`
+- Katas: `kata_test_awaitility_polling_stability` fixture-only change (`weak_m2_delay_math`, `weak_m3_status_regression`, `weak_m4_omit_settled`)
+- Deviations / decisions: remote authoring gates failed with `KILL_MATRIX_DOMINATED` pairs pas_02/pas_05 (weak_m2 <50ms elapsed threshold spuriously killed pas_05 under CI load) and pas_03/pas_04 (weak_m4 transient SETTLED sampling spuriously killed pas_03 under CI load). Rewrote `weak_m2` to trigger(10) and assert elapsed <700ms only when settled (poll 1800ms), and `weak_m4` to assert the service leaves `PENDING_SETTLEMENT` within 1200ms (only pas_04 never settles); tightened `weak_m3` poll window to 600ms + 150ms sleep. No manifest, snapshot, allowlist, production, starter, golden, mutant, or threshold changes.
+- Metrics: awaitility weak-suite probe exact singletons for all five; targeted 10/10 T64 fixture validation PASS; full local `verify_kata_authoring_gates.js` 76/76 PASS; local `verify_legacy_migration.js --mode=batch --json` EXIT 0, 10/10 seams PASS, `legacyRemaining=3`.
+- Log appended: 2026-12-26 (second hardening committed; remote `ai-verify.yml` rerun pending).
